@@ -179,16 +179,7 @@ async def insert_in_progress_key(engine, *, user_id: str, key: str, route: str, 
 
 # --------------------------------------------------------------------------- Payments fake
 def make_fake_payments_client():
-    """`FakePaymentsClient` contador y guionable (tarea 4.2). Hoy falla: el puerto `PaymentsClient` no existe."""
-    from app.application.ports import PaymentsClient
-
-    class FakePaymentsClient(PaymentsClient):
-        def __init__(self):
-            self.calls = 0
-            self.circuit_open = False  # simula el Circuit Breaker abierto (se consulta antes de persistir)
-
-        async def create_payment(self, *, order_id: str, amount_minor: int, currency: str) -> dict:
-            self.calls += 1
-            return {"payment_id": str(uuid.uuid4()), "status": "SUCCEEDED"}
+    """`FakePaymentsClient` contador y guionable (tarea 4.2), importado de forma diferida."""
+    from tests.fakes_ticketing import FakePaymentsClient
 
     return FakePaymentsClient()

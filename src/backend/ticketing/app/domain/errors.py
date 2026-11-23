@@ -46,3 +46,36 @@ class InvalidTransition(DomainError):
 class UnhandledPaymentState(DomainError):
     code = "UNHANDLED_PAYMENT_STATE"
     default_message = "Combinación orden/hold no prevista para un pago exitoso"
+
+
+class HoldNotFound(DomainError):
+    code = "HOLD_NOT_FOUND"
+    default_message = "El hold no existe o no pertenece al usuario"
+
+
+class OrderNotFound(DomainError):
+    code = "ORDER_NOT_FOUND"
+    default_message = "La orden no existe o no pertenece al usuario"
+
+
+class SeatNotFound(DomainError):
+    code = "SEAT_NOT_FOUND"
+    default_message = "El asiento no existe en el evento"
+
+
+class PaymentsUnavailable(DomainError):
+    """Circuit Breaker abierto: fail closed (D8). `retry_after` en segundos para el header Retry-After."""
+
+    code = "PAYMENTS_UNAVAILABLE"
+    default_message = "El servicio de pagos no está disponible"
+
+    def __init__(self, retry_after: int = 1, message: str | None = None):
+        super().__init__(message)
+        self.retry_after = max(1, int(retry_after))
+
+
+class PaymentsCallFailed(DomainError):
+    """La llamada a Payments falló (timeout, conexión o 5xx) después de persistir la orden (D7)."""
+
+    code = "PAYMENTS_CALL_FAILED"
+    default_message = "Falló la llamada a Payments"

@@ -1,0 +1,174 @@
+"""Tarea 4.3: hold_service (crear, liberar, expirar) con fakes; no distingue la modalidad de inventario."""
+
+import inspect
+import uuid
+from datetime import timedelta
+
+import pytest
+
+from app.domain.errors import HoldNotFound, LimitExceeded, SeatUnavailable, StaleVersion, ZoneSoldOut
+from app.domain.hold import HoldStatus
+from app.domain.identity import Identity
+from app.domain.ids import HoldId, SeatId, ZoneId
+from tests.fakes_ticketing import FakeUnitOfWork, InMemoryDb
+from tests.support_ticketing import USER_A, USER_B, only_ticketing
+
+pytestmark = only_ticketing
+
+EVENT = uuid.uuid4()
+ALICE, BOB = Identity(USER_A), Identity(USER_B)
+
+
+@pytest.fixture
+def db():
+    d = InMemoryDb()
+    d.seats = [SeatId.new() for _ in range(8)]
+    for seat in d.seats:
+        d.add_seat(EVENT, seat, 1500)
+    d.zone = ZoneId.new()
+    d.add_zone(d.zone, capacity=10, price_minor=800)
+    return d
+
+
+@pytest.fixture
+def service(db, clock):
+    from app.application.hold_service import HoldService
+
+    return HoldService(uow_factory=lambda: FakeUnitOfWork(db), clock=clock)
+
+
+@pytest.mark.asyncio
+async def test_crear_hold_de_asientos_lo_persiste_y_reserva(service, db, clock):
+    """
+    GIVEN asientos libres
+    WHEN un cliente crea un hold con dos asientos
+    THEN el hold queda HELD (vence en 10 min), persistido, con los asientos retenidos
+    """
+    hold = await service.create_hold(ALICE, event_id=EVENT, seat_ids=db.seats[:2], zones=())
+    assert hold.status == HoldStatus.HELD and hold.version == 1
+    assert hold.held_until == clock.now() + timedelta(minutes=10)
+    assert str(hold.user_id) == USER_A
+    assert db.holds[hold.hold_id].seat_ids == tuple(db.seats[:2])
+    assert {k[1] for k in db.seat_active} == set(db.seats[:2])
+
+
+@pytest.mark.asyncio
+async def test_crear_hold_de_zona_decrementa_el_cupo(service, db):
+    """
+    GIVEN una zona con 10 entradas
+    WHEN se crea un hold de 3 entradas
+    THEN available baja a 7
+    """
+    await service.create_hold(ALICE, event_id=EVENT, seat_ids=(), zones=[(db.zone, 3)])
+    assert db.zone_available[db.zone] == 7
+
+
+@pytest.mark.asyncio
+async def test_hold_mixto_usa_el_mismo_camino_para_asientos_y_zonas(service, db):
+    """
+    GIVEN un pedido con asientos y zona a la vez
+    WHEN se crea el hold
+    THEN ambas modalidades se reservan en una sola operación
+    """
+    await service.create_hold(ALICE, event_id=EVENT, seat_ids=db.seats[:1], zones=[(db.zone, 2)])
+    assert len(db.seat_active) == 1 and db.zone_available[db.zone] == 8
+
+
+def test_el_servicio_no_distingue_la_modalidad_de_inventario():
+    """
+    GIVEN el código de hold_service
+    WHEN se inspecciona
+    THEN no referencia SeatInventory ni ZoneInventory (solo InventoryStrategy a través del UnitOfWork)
+    """
+    import app.application.hold_service as module
+
+    source = inspect.getsource(module)
+    assert "SeatInventory" not in source and "ZoneInventory" not in source
+
+
+@pytest.mark.asyncio
+async def test_si_un_asiento_esta_ocupado_nada_queda_retenido_ni_persistido(service, db):
+    """
+    GIVEN el segundo asiento ya retenido por otro cliente
+    WHEN se pide un hold con [libre, ocupado]
+    THEN falla con SeatUnavailable y no queda ni hold ni asiento retenido por el segundo pedido
+    """
+    await service.create_hold(BOB, event_id=EVENT, seat_ids=db.seats[1:2], zones=())
+    with pytest.raises(SeatUnavailable):
+        await service.create_hold(ALICE, event_id=EVENT, seat_ids=db.seats[:2], zones=())
+    assert len(db.holds) == 1 and len(db.seat_active) == 1
+
+
+@pytest.mark.asyncio
+async def test_zona_agotada_revierte_incluso_los_asientos_ya_reservados(service, db):
+    """
+    GIVEN una zona con solo 5 entradas libres y un asiento libre en el mismo pedido
+    WHEN se crea un hold mixto que pide 6 entradas
+    THEN falla con ZoneSoldOut y el rollback también libera el asiento
+    """
+    await service.create_hold(BOB, event_id=EVENT, seat_ids=(), zones=[(db.zone, 5)])
+    with pytest.raises(ZoneSoldOut):
+        await service.create_hold(ALICE, event_id=EVENT, seat_ids=db.seats[:1], zones=[(db.zone, 6)])
+    assert len(db.holds) == 1 and db.seat_active == {} and db.zone_available[db.zone] == 5
+
+
+@pytest.mark.asyncio
+async def test_los_limites_se_validan_antes_de_tocar_el_inventario(service, db):
+    """
+    GIVEN un pedido de 7 asientos
+    WHEN se crea el hold
+    THEN falla con LimitExceeded y no se abre ninguna reserva
+    """
+    with pytest.raises(LimitExceeded):
+        await service.create_hold(ALICE, event_id=EVENT, seat_ids=db.seats[:7], zones=())
+    assert db.seat_active == {} and db.holds == {}
+
+
+@pytest.mark.asyncio
+async def test_liberar_restituye_el_inventario(service, db):
+    """
+    GIVEN un hold de un asiento y 3 entradas de zona
+    WHEN el dueño lo libera con la versión vigente
+    THEN queda RELEASED (version 2), el asiento se libera y el cupo vuelve a 10
+    """
+    hold = await service.create_hold(ALICE, event_id=EVENT, seat_ids=db.seats[:1], zones=[(db.zone, 3)])
+    released = await service.release_hold(ALICE, hold.hold_id, expected_version=1)
+    assert (released.status, released.version) == (HoldStatus.RELEASED, 2)
+    assert db.seat_active == {} and db.zone_available[db.zone] == 10
+    assert db.holds[hold.hold_id].status == HoldStatus.RELEASED
+
+
+@pytest.mark.asyncio
+async def test_liberar_con_version_vieja_o_hold_ajeno_falla(service, db):
+    """
+    GIVEN un hold de Alice
+    WHEN se libera con If-Match viejo, o lo intenta Bob, o el id no existe
+    THEN StaleVersion, HoldNotFound y HoldNotFound; el hold sigue HELD
+    """
+    hold = await service.create_hold(ALICE, event_id=EVENT, seat_ids=db.seats[:1], zones=())
+    with pytest.raises(StaleVersion):
+        await service.release_hold(ALICE, hold.hold_id, expected_version=7)
+    with pytest.raises(HoldNotFound):
+        await service.release_hold(BOB, hold.hold_id, expected_version=1)
+    with pytest.raises(HoldNotFound):
+        await service.release_hold(ALICE, HoldId.new(), expected_version=1)
+    assert db.holds[hold.hold_id].status == HoldStatus.HELD
+
+
+@pytest.mark.asyncio
+async def test_expirar_procesa_solo_los_vencidos_y_restituye_una_vez(service, db, clock):
+    """
+    GIVEN un hold vencido de zona (3 entradas) y otro vigente
+    WHEN corre la expiración dos veces
+    THEN el vencido pasa a EXPIRED y devuelve su cupo una sola vez; el vigente no se toca
+    """
+    old = await service.create_hold(ALICE, event_id=EVENT, seat_ids=(), zones=[(db.zone, 3)])
+    clock.advance(minutes=11)
+    fresh = await service.create_hold(BOB, event_id=EVENT, seat_ids=db.seats[:1], zones=())
+
+    assert await service.expire_due() == 1
+    assert await service.expire_due() == 0
+    assert db.holds[old.hold_id].status == HoldStatus.EXPIRED and db.holds[old.hold_id].version == 2
+    assert db.holds[fresh.hold_id].status == HoldStatus.HELD
+    assert db.zone_available[db.zone] == 10
+    assert len(db.seat_active) == 1

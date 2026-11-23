@@ -1,10 +1,19 @@
+import uuid
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
+from enum import StrEnum
 
 from starlette.requests import Request
 
+from app.domain.hold import Hold, HoldStatus
 from app.domain.identity import Identity
+from app.domain.ids import HoldId, OrderId
 from app.domain.models import ComponentStatus
+from app.domain.money import Money
+from app.domain.order import Order
+from app.domain.refund import Refund
 
 
 class InfrastructureHealthPort(ABC):
@@ -33,3 +42,170 @@ class IdentityPort(ABC):
     @abstractmethod
     def current(self, request: Request) -> Identity:
         """Identidad del request; lanza error de autenticación si no hay."""
+
+
+# --------------------------------------------------------------------------- inventario (ADR 011)
+class InventoryStrategy(ABC):
+    """Reserva, confirma o libera inventario de un hold. Cada estrategia atiende solo su parte del hold
+    (asientos o zonas) y no hace nada si el hold no la incluye: el caso de uso no distingue la modalidad."""
+
+    @abstractmethod
+    async def reserve(self, hold: Hold, now: datetime) -> None:
+        """Retiene el inventario. Todo o nada. Lanza SeatNotFound, SeatUnavailable o ZoneSoldOut."""
+
+    @abstractmethod
+    async def confirm(self, hold: Hold) -> None:
+        """HELD -> SOLD."""
+
+    @abstractmethod
+    async def release(self, hold: Hold, final_status: HoldStatus) -> None:
+        """HELD -> RELEASED o EXPIRED, restituyendo el cupo de zona."""
+
+    @abstractmethod
+    async def price(self, hold: Hold) -> Money:
+        """Importe de la parte del hold que atiende esta estrategia (cero si no la incluye)."""
+
+
+class SeatInventory(InventoryStrategy, ABC):
+    """Asientos numerados: asignación única activa por (evento, asiento)."""
+
+
+class ZoneInventory(InventoryStrategy, ABC):
+    """Zonas generales: decremento atómico condicional del cupo."""
+
+
+# --------------------------------------------------------------------------- repositorios
+class HoldRepository(ABC):
+    @abstractmethod
+    async def add(self, hold: Hold) -> None: ...
+
+    @abstractmethod
+    async def get(self, hold_id: HoldId) -> Hold | None: ...
+
+    @abstractmethod
+    async def save(self, hold: Hold, expected_version: int) -> None:
+        """Lock optimista: persiste solo si la versión guardada es `expected_version` (si no, StaleVersion)."""
+
+    @abstractmethod
+    async def list_due(self, now: datetime, limit: int) -> list[Hold]:
+        """Holds HELD con held_until < now."""
+
+
+class OrderRepository(ABC):
+    @abstractmethod
+    async def add(self, order: Order) -> None: ...
+
+    @abstractmethod
+    async def get(self, order_id: OrderId) -> Order | None: ...
+
+    @abstractmethod
+    async def get_by_hold(self, hold_id: HoldId) -> Order | None: ...
+
+    @abstractmethod
+    async def save(self, order: Order, expected_version: int) -> None:
+        """Lock optimista (StaleVersion)."""
+
+
+class RefundRepository(ABC):
+    @abstractmethod
+    async def add(self, refund: Refund) -> bool:
+        """Inserta; devuelve False si ya existía el `refund_id` (ON CONFLICT DO NOTHING)."""
+
+    @abstractmethod
+    async def get(self, refund_id: uuid.UUID) -> Refund | None: ...
+
+
+# --------------------------------------------------------------------------- idempotencia (D6)
+@dataclass(frozen=True)
+class IdempotencyRequest:
+    user_id: str
+    method: str
+    route: str
+    key: str
+    request_hash: str
+
+
+class IdempotencyOutcome(StrEnum):
+    STARTED = "STARTED"  # primera vez (o clave vencida): procesar
+    REPLAY = "REPLAY"  # COMPLETED con el mismo hash: devolver la respuesta almacenada
+    IN_PROGRESS = "IN_PROGRESS"  # en curso y vigente: 409 con Retry-After
+    REUSED = "REUSED"  # mismo key, otro hash: 422
+
+
+@dataclass(frozen=True)
+class IdempotencyDecision:
+    outcome: IdempotencyOutcome
+    response_status: int | None = None
+    response_body: dict | None = None
+    retry_after: int | None = None
+
+
+class IdempotencyStore(ABC):
+    @abstractmethod
+    async def begin(self, request: IdempotencyRequest, now: datetime) -> IdempotencyDecision:
+        """Reserva la clave (IN_PROGRESS, 30 s) o informa qué hacer. Las claves de más de 24 h se tratan como nuevas."""
+
+    @abstractmethod
+    async def complete(
+        self, request: IdempotencyRequest, response_status: int, response_body: dict, now: datetime
+    ) -> None:
+        """Guarda la respuesta; se ejecuta en la transacción del efecto de negocio."""
+
+    @abstractmethod
+    async def release(self, request: IdempotencyRequest) -> None:
+        """Borra la fila: la clave no se consume (503 y 5xx)."""
+
+
+# --------------------------------------------------------------------------- Payments (D7, D8)
+class PaymentsClient(ABC):
+    """Cliente de Payments (el Circuit Breaker lo decora)."""
+
+    @abstractmethod
+    async def ensure_available(self) -> None:
+        """Consulta el breaker ANTES de persistir. Lanza PaymentsUnavailable(retry_after) si está abierto."""
+
+    @abstractmethod
+    async def create_payment(self, *, order_id: str, amount_minor: int, currency: str) -> dict:
+        """POST /payments con Idempotency-Key = order_id. Devuelve {"payment_id", "status"}.
+        Lanza PaymentsCallFailed ante timeout, error de conexión o 5xx."""
+
+
+# --------------------------------------------------------------------------- eventos confiables (D9)
+class Outbox(ABC):
+    @abstractmethod
+    async def add(self, event_type: str, aggregate_id: str, payload: dict) -> None:
+        """Registra el evento en la misma transacción que el cambio de estado."""
+
+
+class InboxGuard(ABC):
+    @abstractmethod
+    async def first_time(self, message_id: str, consumer: str) -> bool:
+        """True la primera vez que se ve (message_id, consumer); False en una redelivery."""
+
+
+# --------------------------------------------------------------------------- unidad de trabajo
+class UnitOfWork(ABC):
+    """Transacción corta. Expone los repositorios y el Outbox ligados a ella."""
+
+    holds: HoldRepository
+    orders: OrderRepository
+    refunds: RefundRepository
+    outbox: Outbox
+    inbox: InboxGuard
+    idempotency: IdempotencyStore
+    inventory: Sequence[InventoryStrategy]
+
+    async def __aenter__(self) -> "UnitOfWork":
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb) -> None:
+        if exc_type is None:
+            await self.commit()
+        else:
+            await self.rollback()
+
+    @abstractmethod
+    async def commit(self) -> None: ...
+
+    @abstractmethod
+    async def rollback(self) -> None: ...

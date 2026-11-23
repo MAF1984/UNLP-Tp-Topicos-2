@@ -1,0 +1,252 @@
+"""Tareas 4.4 y 4.5: order_service con fakes (consulta al breaker, transacción única, llamada fuera de ella, 202)."""
+
+import uuid
+from datetime import timedelta
+
+import pytest
+
+from app.application.ports import IdempotencyOutcome, IdempotencyRequest
+from app.domain.errors import (
+    HoldAlreadyExtended,
+    HoldExpired,
+    HoldNotFound,
+    PaymentsCallFailed,
+    PaymentsUnavailable,
+)
+from app.domain.hold import HoldStatus
+from app.domain.identity import Identity
+from app.domain.ids import OrderId, SeatId, ZoneId
+from app.domain.order import OrderStatus
+from tests.fakes_ticketing import FakePaymentsClient, FakeUnitOfWork, InMemoryDb
+from tests.support_ticketing import USER_A, USER_B, only_ticketing
+
+pytestmark = only_ticketing
+
+EVENT = uuid.uuid4()
+ALICE, BOB = Identity(USER_A), Identity(USER_B)
+
+
+@pytest.fixture
+def db():
+    d = InMemoryDb()
+    d.seats = [SeatId.new() for _ in range(4)]
+    for seat in d.seats:
+        d.add_seat(EVENT, seat, 1500)
+    d.zone = ZoneId.new()
+    d.add_zone(d.zone, capacity=10, price_minor=800)
+    return d
+
+
+@pytest.fixture
+def payments(db):
+    return FakePaymentsClient(db)
+
+
+@pytest.fixture
+def holds(db, clock):
+    from app.application.hold_service import HoldService
+
+    return HoldService(uow_factory=lambda: FakeUnitOfWork(db), clock=clock)
+
+
+@pytest.fixture
+def orders(db, clock, payments):
+    from app.application.order_service import OrderService
+
+    return OrderService(uow_factory=lambda: FakeUnitOfWork(db), payments=payments, clock=clock)
+
+
+async def _hold(holds, identity=ALICE, db=None):
+    return await holds.create_hold(identity, event_id=EVENT, seat_ids=db.seats[:2], zones=[(db.zone, 2)])
+
+
+def _key(key=None):
+    return IdempotencyRequest(user_id=USER_A, method="POST", route="/orders", key=key or str(uuid.uuid4()), request_hash="h")
+
+
+# ------------------------------------------------------------------ 4.4
+@pytest.mark.asyncio
+async def test_crear_orden_responde_202_pending_y_extiende_el_hold(orders, holds, db, payments, clock):
+    """
+    GIVEN un hold vigente de 2 asientos (1500) y 2 entradas de zona (800)
+    WHEN el dueño crea la orden
+    THEN responde 202 con la orden PENDING_PAYMENT (total 4600), el hold se extiende 3 min una vez
+         y Payments se llama una sola vez con order_id como clave y el total correcto
+    """
+    hold = await _hold(holds, db=db)
+    original_until = hold.held_until
+
+    result = await orders.create_order(ALICE, hold.hold_id)
+
+    assert result.status_code == 202
+    assert result.body["status"] == "PENDING_PAYMENT" and result.body["version"] == 1
+    order = db.orders[OrderId.parse(result.body["order_id"])]
+    assert (order.status, order.total.amount_minor, str(order.user_id)) == (OrderStatus.PENDING_PAYMENT, 4600, USER_A)
+    stored_hold = db.holds[hold.hold_id]
+    assert (stored_hold.extension_count, stored_hold.held_until) == (1, original_until + timedelta(minutes=3))
+    assert stored_hold.status == HoldStatus.HELD
+    assert payments.calls == 1
+    assert payments.last_call == {"order_id": result.body["order_id"], "amount_minor": 4600, "currency": "ARS"}
+
+
+@pytest.mark.asyncio
+async def test_la_orden_solo_cambia_de_estado_por_eventos_aunque_payments_diga_succeeded(orders, holds, db):
+    """
+    GIVEN Payments que responde SUCCEEDED de forma síncrona
+    WHEN se crea la orden
+    THEN se registra el payment_id (version 2) pero la orden sigue PENDING_PAYMENT y el hold HELD
+    """
+    hold = await _hold(holds, db=db)
+    result = await orders.create_order(ALICE, hold.hold_id)
+
+    order = db.orders[OrderId.parse(result.body["order_id"])]
+    assert order.payment_id == f"pay-{result.body['order_id']}"
+    assert (order.status, order.version) == (OrderStatus.PENDING_PAYMENT, 2)
+    assert db.holds[hold.hold_id].status == HoldStatus.HELD
+
+
+@pytest.mark.asyncio
+async def test_consulta_el_breaker_antes_de_persistir(orders, holds, db, payments):
+    """
+    GIVEN el breaker de Payments abierto
+    WHEN se crea la orden
+    THEN lanza PaymentsUnavailable con retry_after, sin orden, sin extender el hold y sin llamar a Payments
+    """
+    hold = await _hold(holds, db=db)
+    payments.circuit_open = True
+
+    with pytest.raises(PaymentsUnavailable) as excinfo:
+        await orders.create_order(ALICE, hold.hold_id)
+
+    assert excinfo.value.retry_after >= 1
+    assert db.orders == {} and payments.calls == 0
+    assert db.holds[hold.hold_id].extension_count == 0
+
+
+@pytest.mark.asyncio
+async def test_la_llamada_a_payments_ocurre_fuera_de_la_transaccion_y_despues_de_persistir(orders, holds, db, payments):
+    """
+    GIVEN un FakePaymentsClient que inspecciona el estado al ser llamado
+    WHEN se crea la orden
+    THEN al llamar a Payments no hay transacción abierta y la orden y la extensión ya estaban persistidas
+    """
+    hold = await _hold(holds, db=db)
+    seen = {}
+    original = payments.create_payment
+
+    async def spy(**kwargs):
+        seen["orders"] = len(db.orders)
+        seen["extension"] = db.holds[hold.hold_id].extension_count
+        return await original(**kwargs)
+
+    payments.create_payment = spy
+    await orders.create_order(ALICE, hold.hold_id)
+
+    assert seen == {"orders": 1, "extension": 1}
+    assert payments.calls_inside_transaction == 0
+
+
+@pytest.mark.asyncio
+async def test_completa_la_clave_de_idempotencia_con_la_respuesta_202(orders, holds, db, clock):
+    """
+    GIVEN una clave K reservada (IN_PROGRESS)
+    WHEN se crea la orden con esa clave
+    THEN la clave queda COMPLETED con la respuesta 202, y un begin posterior hace REPLAY de esa respuesta
+    """
+    hold = await _hold(holds, db=db)
+    request = _key()
+    uow = FakeUnitOfWork(db)
+    assert (await uow.idempotency.begin(request, clock.now())).outcome == IdempotencyOutcome.STARTED
+
+    result = await orders.create_order(ALICE, hold.hold_id, idempotency=request)
+
+    replay = await uow.idempotency.begin(request, clock.now())
+    assert (replay.outcome, replay.response_status, replay.response_body) == (
+        IdempotencyOutcome.REPLAY, 202, result.body,
+    )
+
+
+@pytest.mark.asyncio
+async def test_hold_ajeno_o_inexistente_responde_not_found(orders, holds, db):
+    """
+    GIVEN un hold de Alice
+    WHEN Bob intenta ordenarlo, o se usa un id que no existe
+    THEN HoldNotFound en ambos casos y no se crea ninguna orden
+    """
+    from app.domain.ids import HoldId
+
+    hold = await _hold(holds, db=db)
+    with pytest.raises(HoldNotFound):
+        await orders.create_order(BOB, hold.hold_id)
+    with pytest.raises(HoldNotFound):
+        await orders.create_order(ALICE, HoldId.new())
+    assert db.orders == {}
+
+
+@pytest.mark.asyncio
+async def test_hold_vencido_responde_expired_y_no_se_ordena(orders, holds, db, clock):
+    """
+    GIVEN un hold cuyo held_until ya pasó
+    WHEN se crea la orden
+    THEN lanza HoldExpired, sin orden, sin extensión y sin llamar a Payments
+    """
+    hold = await _hold(holds, db=db)
+    clock.advance(minutes=11)
+
+    with pytest.raises(HoldExpired):
+        await orders.create_order(ALICE, hold.hold_id)
+
+    assert db.orders == {} and db.holds[hold.hold_id].extension_count == 0
+
+
+@pytest.mark.asyncio
+async def test_hold_ya_expirado_por_el_job_responde_expired(orders, holds, db, clock):
+    """
+    GIVEN un hold que el job de expiración ya pasó a EXPIRED
+    WHEN se crea la orden
+    THEN lanza HoldExpired
+    """
+    hold = await _hold(holds, db=db)
+    clock.advance(minutes=11)
+    await holds.expire_due()
+
+    with pytest.raises(HoldExpired):
+        await orders.create_order(ALICE, hold.hold_id)
+
+
+@pytest.mark.asyncio
+async def test_segunda_orden_sobre_el_mismo_hold_responde_already_extended(orders, holds, db):
+    """
+    GIVEN un hold ya extendido por una primera orden
+    WHEN se pide otra orden sobre el mismo hold
+    THEN lanza HoldAlreadyExtended y no se crea una segunda orden
+    """
+    hold = await _hold(holds, db=db)
+    await orders.create_order(ALICE, hold.hold_id)
+
+    with pytest.raises(HoldAlreadyExtended):
+        await orders.create_order(ALICE, hold.hold_id)
+
+    assert len(db.orders) == 1
+
+
+# ------------------------------------------------------------------ 4.5
+@pytest.mark.asyncio
+async def test_si_payments_falla_tras_persistir_la_orden_sigue_pendiente_y_se_responde_202(orders, holds, db, payments):
+    """
+    GIVEN una llamada a Payments que falla (timeout/conexión/5xx) después de persistir la orden
+    WHEN se crea la orden
+    THEN responde 202 igual, la orden sigue PENDING_PAYMENT sin payment_id, el hold sigue HELD
+         y el intento inicial queda contado (payment_attempts = 1)
+    """
+    hold = await _hold(holds, db=db)
+    payments.script.append(PaymentsCallFailed())
+
+    result = await orders.create_order(ALICE, hold.hold_id)
+
+    assert result.status_code == 202 and result.body["status"] == "PENDING_PAYMENT"
+    order = db.orders[OrderId.parse(result.body["order_id"])]
+    assert (order.status, order.payment_id, order.payment_attempts) == (OrderStatus.PENDING_PAYMENT, None, 1)
+    assert db.holds[hold.hold_id].status == HoldStatus.HELD
+    assert db.holds[hold.hold_id].extension_count == 1
+    assert db.outbox == []  # no hay compensación inmediata: la resuelve la saga
