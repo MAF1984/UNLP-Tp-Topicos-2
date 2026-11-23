@@ -114,9 +114,9 @@ Convenciones:
 
 ## 11. Gateway y contratos
 
-- [ ] 11.1 Test y luego el ruteo en el Gateway de `/holds` y `/orders` hacia Ticketing, reescribiendo `X-User-Id`, `X-User-Role` y propagando `X-Request-ID`; verificar con un test que un `X-User-Id` enviado por el cliente externo sea descartado.
-- [ ] 11.2 Tests de contrato: las rutas y los códigos de Ticketing y Payments coinciden con los OpenAPI de 1.6 y los eventos publicados cumplen el envelope de D9; verificar en verde.
-- [ ] 11.3 Documentar en `src/backend/gateway/README.md` (o el existente) el contrato de headers internos y el ruteo nuevo; verificar siguiendo el documento con `curl` contra el Gateway.
+- [x] 11.1 Test y luego el ruteo en el Gateway de `/holds` y `/orders` hacia Ticketing, reescribiendo `X-User-Id`, `X-User-Role` y propagando `X-Request-ID`; verificar con un test que un `X-User-Id` enviado por el cliente externo sea descartado.
+- [x] 11.2 Tests de contrato: las rutas y los códigos de Ticketing y Payments coinciden con los OpenAPI de 1.6 y los eventos publicados cumplen el envelope de D9; verificar en verde. Implementado: cada servicio sirve exactamente las rutas y métodos de su OpenAPI (comparados contra el esquema que genera la app), el Gateway solo expone rutas documentadas por Ticketing y ninguna de Payments, y los eventos reales de ambos cumplen el envelope de D9 (campos, versión igual al sufijo del tipo, `occurred_at` con zona horaria).
+- [x] 11.3 Documentar en `src/backend/gateway/README.md` (o el existente) el contrato de headers internos y el ruteo nuevo; verificar siguiendo el documento con `curl` contra el Gateway.
 
 ## 12. Integración y cierre
 

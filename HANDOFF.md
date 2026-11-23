@@ -24,13 +24,13 @@ de otra sección, mirá `git log` y `tasks.md`: la verdad está ahí; este archi
 | 7 Outbox, inbox y RabbitMQ | hecha | `e725489` |
 | 8 Payments | hecha | `d24a4ce` (+ `d659d8e` reembolso en tres pasos, `5e205f7` backoff y un refund activo por pago) |
 | 9 Circuit Breaker y cliente de Payments | hecha | `a9c21fc` |
-| 10 Órdenes y saga en Ticketing | hecha | `81272e0` |
-| 11 Gateway y contratos | pendiente | |
+| 10 Órdenes y saga en Ticketing | hecha | `81272e0` (+ `87775e6` HOLD_HAS_ORDER y reintento de deadlocks) |
+| 11 Gateway y contratos | hecha | ver `git log` (`feat(gateway): ruteo…`) |
 | 12 Integración y cierre | pendiente | |
 
 ## Tests (todo vía Docker)
 
-- Ticketing: `docker compose run --rm ticketing pytest tests/<archivo>`. Hoy: **389 passed, 0 rojos** (la sección 2 completa quedó en verde).
+- Ticketing: `docker compose run --rm ticketing pytest tests/<archivo>`. Hoy: **391 passed, 0 rojos** (la sección 2 completa quedó en verde).
 - Payments: `docker compose run --rm payments pytest tests` → 126 passed.
 - Lint: `docker compose run --rm ticketing ruff check .` (config única en el `pyproject.toml` de la raíz).
 - Cada servicio solo colecta sus tests (`collect_ignore_glob` en `src/backend/tests/conftest.py` según `SERVICE_NAME`);
@@ -96,3 +96,11 @@ Cada vez que se verifica en vivo, hay que limpiar los datos de prueba y purgar l
 - `src/backend/ticketing/` y `src/backend/payments/`: `main.py` (fábrica `create_app`), `app/{domain,application,infrastructure}`, `alembic/`, `openapi.yaml`, `README.md`.
 - `src/backend/tests/`: tests de los tres servicios, fakes (`fakes*.py`), contratos compartidos (`contract_*.py`) y soporte (`support_*.py`).
 - `docker/init-db/`: esquemas y roles por servicio. `docker-compose.yml`: servicios y variables.
+
+## Gateway (sección 11)
+- Rutas: `POST /holds`, `DELETE /holds/{uuid}`, `POST /orders`, `GET /orders/{uuid}` hacia Ticketing; `/payments` y `/webhooks/gateway` dan 404. Detalle en `src/backend/gateway/README.md` y D2.
+- Identidad siempre reescrita desde el token; `Authorization`, cookies y `X-User-*` del cliente no se reenvían. Solo `CUSTOMER` compra (403 si no).
+- **Autenticación provisoria:** `GATEWAY_AUTH_MODE=none` (código: rechaza todo) o `dev` (`Bearer dev:<uuid>:<ROL>`, sin validar firma; es el valor de `docker-compose.yml`). Pendiente: JWT real cuando Identity entregue el contrato (ADR 010).
+- Tests del Gateway: `test_gateway_*.py` (29 + contrato). CI del Gateway reproducido desde la raíz: 31 passed. `pyyaml` agregado a `gateway/requirements.txt` (el pipeline no se tocó).
+- Contratos: `test_contract_routes.py`, `test_payments_contract_routes.py`, `test_gateway_contract.py`, `test_contract_events.py`, `test_payments_contract_events.py` (envelope en `envelope_contract.py`).
+- Trampa de zsh: escribir `${U}:ADMIN` y no `$U:ADMIN` (`:A` es un modificador).

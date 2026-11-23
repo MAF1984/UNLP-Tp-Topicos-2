@@ -87,6 +87,10 @@ services:
       RABBITMQ_PORT: 5672
       RABBITMQ_USER: ${RABBITMQ_USER:-guest}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
+      TICKETING_URL: http://ticketing:8000
+      # none (por defecto del código) rechaza todo; dev acepta "Authorization: Bearer dev:<uuid>:<ROL>" SIN validar firma.
+      # SOLO desarrollo: se reemplaza por la validación del JWT cuando Identity la entregue (ADR 010).
+      GATEWAY_AUTH_MODE: ${GATEWAY_AUTH_MODE:-dev}
     ports:
       - "8000:8000"
     depends_on:
