@@ -4,10 +4,11 @@ from fastapi import APIRouter, Header, Request
 from pydantic import BaseModel, Field
 
 from app.application.hold_service import HoldService
+from app.application.views import hold_view
 from app.domain.errors import Forbidden, IfMatchRequired, InvalidRequest
-from app.domain.hold import Hold
 from app.domain.identity import Identity
 from app.domain.ids import HoldId, SeatId, ZoneId
+from app.infrastructure.api.idempotency import run_idempotent
 
 router = APIRouter(tags=["Holds"])
 
@@ -30,31 +31,25 @@ def _purchaser(request: Request) -> Identity:
     return identity
 
 
-def _view(hold: Hold) -> dict:
-    return {
-        "hold_id": str(hold.hold_id),
-        "event_id": str(hold.event_id),
-        "status": hold.status.value,
-        "held_until": hold.held_until.isoformat(),
-        "extension_count": hold.extension_count,
-        "version": hold.version,
-    }
-
-
 @router.post("/holds", status_code=201, summary="Crear un hold de asientos y/o cupos de zona")
 async def create_hold(request: Request, body: CreateHoldRequest):
     identity = _purchaser(request)
     service: HoldService = request.app.state.hold_service
-    try:
-        hold = await service.create_hold(
-            identity,
-            event_id=body.event_id,
-            seat_ids=[SeatId(s) for s in body.seat_ids],
-            zones=[(ZoneId(z.section_id), z.quantity) for z in body.zones],
-        )
-    except ValueError as error:  # p. ej. hold sin asientos ni zonas
-        raise InvalidRequest(str(error)) from error
-    return _view(hold)
+
+    async def action(idempotency):
+        try:
+            hold = await service.create_hold(
+                identity,
+                event_id=body.event_id,
+                seat_ids=[SeatId(s) for s in body.seat_ids],
+                zones=[(ZoneId(z.section_id), z.quantity) for z in body.zones],
+                idempotency=idempotency,
+            )
+        except ValueError as error:  # p. ej. hold sin asientos ni zonas
+            raise InvalidRequest(str(error)) from error
+        return 201, hold_view(hold)
+
+    return await run_idempotent(request, identity, action, required=True)
 
 
 @router.delete("/holds/{hold_id}", summary="Liberar un hold (If-Match con la versión vigente)")
@@ -65,4 +60,10 @@ async def release_hold(request: Request, hold_id: uuid.UUID, if_match: str | Non
     except ValueError as error:
         raise IfMatchRequired() from error
     service: HoldService = request.app.state.hold_service
-    return _view(await service.release_hold(identity, HoldId(hold_id), expected_version))
+
+    async def action(idempotency):
+        hold = await service.release_hold(identity, HoldId(hold_id), expected_version, idempotency=idempotency)
+        return 200, hold_view(hold)
+
+    # Aquí la clave es opcional: If-Match ya protege la operación (lock optimista por versión).
+    return await run_idempotent(request, identity, action, required=False)

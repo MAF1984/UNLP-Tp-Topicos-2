@@ -1,7 +1,8 @@
 import uuid
 from collections.abc import Callable, Sequence
 
-from app.application.ports import Clock, UnitOfWork
+from app.application.ports import Clock, IdempotencyRequest, UnitOfWork
+from app.application.views import hold_view
 from app.domain.errors import HoldNotFound, InvalidTransition, StaleVersion
 from app.domain.hold import Hold, HoldStatus
 from app.domain.identity import Identity
@@ -25,6 +26,7 @@ class HoldService:
         event_id: uuid.UUID,
         seat_ids: Sequence[SeatId],
         zones: Sequence[tuple[ZoneId, int]],
+        idempotency: IdempotencyRequest | None = None,
     ) -> Hold:
         now = self._clock.now()
         async with self._uow_factory() as uow:
@@ -42,9 +44,17 @@ class HoldService:
             await uow.holds.add(hold)  # las líneas de inventario referencian al hold
             for strategy in uow.inventory:
                 await strategy.reserve(hold, now)
+            if idempotency is not None:  # la respuesta se guarda en la misma transacción del efecto (D6)
+                await uow.idempotency.complete(idempotency, 201, hold_view(hold), now)
         return hold
 
-    async def release_hold(self, identity: Identity, hold_id: HoldId, expected_version: int) -> Hold:
+    async def release_hold(
+        self,
+        identity: Identity,
+        hold_id: HoldId,
+        expected_version: int,
+        idempotency: IdempotencyRequest | None = None,
+    ) -> Hold:
         async with self._uow_factory() as uow:
             hold = await uow.holds.get(hold_id)
             if hold is None or str(hold.user_id) != identity.user_id:
@@ -53,6 +63,8 @@ class HoldService:
             await uow.holds.save(hold, expected_version)
             for strategy in uow.inventory:
                 await strategy.release(hold, HoldStatus.RELEASED)
+            if idempotency is not None:
+                await uow.idempotency.complete(idempotency, 200, hold_view(hold), self._clock.now())
         return hold
 
     async def expire_due(self, limit: int = 100) -> int:

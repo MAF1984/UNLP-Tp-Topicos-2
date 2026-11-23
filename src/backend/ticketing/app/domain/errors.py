@@ -104,3 +104,24 @@ class InvalidRequest(DomainError):
 class IfMatchRequired(DomainError):
     code = "IF_MATCH_REQUIRED"
     default_message = "Falta el header If-Match con la versión del hold"
+
+
+class IdempotencyKeyRequired(DomainError):
+    code = "IDEMPOTENCY_KEY_REQUIRED"
+    default_message = "Falta el header Idempotency-Key o no es un UUID válido"
+
+
+class IdempotencyKeyReused(DomainError):
+    code = "IDEMPOTENCY_KEY_REUSED"
+    default_message = "La Idempotency-Key ya se usó con otro payload"
+
+
+class IdempotencyInProgress(DomainError):
+    """Hay una solicitud con la misma clave todavía en curso: 409 con Retry-After."""
+
+    code = "IDEMPOTENCY_IN_PROGRESS"
+    default_message = "Hay una solicitud con esta Idempotency-Key en curso"
+
+    def __init__(self, retry_after: int = 1, message: str | None = None):
+        super().__init__(message)
+        self.retry_after = max(1, int(retry_after))

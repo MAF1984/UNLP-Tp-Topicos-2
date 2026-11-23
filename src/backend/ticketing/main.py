@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from app.application.hold_service import HoldService
 from app.application.ports import Clock, IdentityPort, PaymentsClient
 from app.infrastructure.adapters.identity_header import HeaderIdentityAdapter
+from app.infrastructure.adapters.postgres.idempotency import PostgresIdempotencyStore
 from app.infrastructure.adapters.postgres.uow import PostgresUnitOfWork
 from app.infrastructure.adapters.system_clock import SystemClock
 from app.infrastructure.api.errors import register_error_handlers
@@ -46,6 +47,7 @@ def create_app(
     app.state.payments_client = payments_client  # lo usa OrderService (tarea 10.2)
     if engine is not None:
         app.state.hold_service = HoldService(uow_factory=lambda: PostgresUnitOfWork(engine), clock=clock)
+        app.state.idempotency_store = PostgresIdempotencyStore(engine)  # begin/release en su propia transacción
 
     # Middleware transversal: X-Request-ID y bitácora HTTP (ADR 005)
     app.add_middleware(RequestLoggingMiddleware)

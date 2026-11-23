@@ -5,6 +5,7 @@ bloque falla, de modo que el rollback también revierte el inventario.
 """
 
 import copy
+import math
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -156,23 +157,29 @@ class FakeIdempotencyStore(IdempotencyStore):
         return (r.user_id, r.method, r.route, r.key)
 
     async def begin(self, request: IdempotencyRequest, now: datetime) -> IdempotencyDecision:
-        row = self._db.idempotency.get(self._pk(request))
-        if row is not None and now >= row["created_at"] + IDEMPOTENCY_RETENTION:
-            row = None  # retención de 24 h vencida: se trata como nueva
-        if row is None or (row["status"] == "IN_PROGRESS" and row["locked_until"] <= now):
-            self._db.idempotency[self._pk(request)] = {
-                "request_hash": request.request_hash, "status": "IN_PROGRESS", "locked_until": now + IDEMPOTENCY_LOCK,
-                "created_at": now if row is None else row["created_at"], "response_status": None, "response_body": None,
-            }
-            return IdempotencyDecision(IdempotencyOutcome.STARTED)
+        pk, started = self._pk(request), IdempotencyDecision(IdempotencyOutcome.STARTED)
+        row = self._db.idempotency.get(pk)
+        if row is None or now >= row["created_at"] + IDEMPOTENCY_RETENTION:  # inexistente o retención vencida
+            self._db.idempotency[pk] = self._new_row(request, now)
+            return started
         if row["request_hash"] != request.request_hash:
             return IdempotencyDecision(IdempotencyOutcome.REUSED)
         if row["status"] == "COMPLETED":
             return IdempotencyDecision(
                 IdempotencyOutcome.REPLAY, response_status=row["response_status"], response_body=row["response_body"]
             )
-        remaining = max(1, int((row["locked_until"] - now).total_seconds()))
-        return IdempotencyDecision(IdempotencyOutcome.IN_PROGRESS, retry_after=remaining)
+        if row["locked_until"] > now:
+            remaining = max(1, math.ceil((row["locked_until"] - now).total_seconds()))
+            return IdempotencyDecision(IdempotencyOutcome.IN_PROGRESS, retry_after=remaining)
+        row["locked_until"] = now + IDEMPOTENCY_LOCK  # lock vencido: se retoma
+        return started
+
+    @staticmethod
+    def _new_row(request: IdempotencyRequest, now: datetime) -> dict:
+        return {
+            "request_hash": request.request_hash, "status": "IN_PROGRESS", "locked_until": now + IDEMPOTENCY_LOCK,
+            "created_at": now, "response_status": None, "response_body": None,
+        }
 
     async def complete(self, request: IdempotencyRequest, response_status: int, response_body: dict, now: datetime) -> None:
         row = self._db.idempotency[self._pk(request)]
@@ -180,6 +187,12 @@ class FakeIdempotencyStore(IdempotencyStore):
 
     async def release(self, request: IdempotencyRequest) -> None:
         self._db.idempotency.pop(self._pk(request), None)
+
+    async def purge_expired(self, now: datetime) -> int:
+        old = [pk for pk, row in self._db.idempotency.items() if now >= row["created_at"] + IDEMPOTENCY_RETENTION]
+        for pk in old:
+            del self._db.idempotency[pk]
+        return len(old)
 
 
 class FakeOutbox(Outbox):

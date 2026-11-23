@@ -150,8 +150,9 @@ def make_app(clock, engine):
         kwargs = {"clock": clock}
         if service == "ticketing":
             from app.infrastructure.adapters.identity_fake import FakeIdentityAdapter
+            from tests.support_ticketing import USER_A
 
-            kwargs["identity"] = FakeIdentityAdapter()
+            kwargs["identity"] = FakeIdentityAdapter(user_id=USER_A)  # el usuario A de los tests
             kwargs["engine"] = engine
         kwargs.update(overrides)
         return create_app(**kwargs)

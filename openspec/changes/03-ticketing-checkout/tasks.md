@@ -61,11 +61,11 @@ Convenciones:
 
 ## 6. Idempotencia en PostgreSQL
 
-- [ ] 6.1 Migración de `idempotency_key` (PK `(user_id, method, route, key)`, `locked_until`); verificar con `\d`.
-- [ ] 6.2 Implementar `IdempotencyStore` Postgres: `begin` en transacción propia con `ON CONFLICT DO NOTHING`, comparación de hash, `complete`, `release`, retoma de `IN_PROGRESS` vencido; verificar con tests de integración de cada rama.
-- [ ] 6.3 Implementar la dependencia/middleware FastAPI que envuelve las mutaciones (retención de 24 h, `Retry-After`, no almacenar 5xx/503); verificar en verde 2.6.
-- [ ] 6.4 Test y luego la limpieza de claves de más de 24 h dentro del ciclo de fondo; verificar en verde.
-- [ ] 6.5 Test de que la idempotencia funciona sin ninguna conexión a Redis (el servicio arranca sin `REDIS_*`); verificar en verde.
+- [x] 6.1 Migración de `idempotency_key` (PK `(user_id, method, route, key)`, `locked_until`); verificar con `\d`.
+- [x] 6.2 Implementar `IdempotencyStore` Postgres: `begin` en transacción propia con `ON CONFLICT DO NOTHING`, comparación de hash, `complete`, `release`, retoma de `IN_PROGRESS` vencido; verificar con tests de integración de cada rama.
+- [x] 6.3 Implementar la dependencia/middleware FastAPI que envuelve las mutaciones (retención de 24 h, `Retry-After`, no almacenar 5xx/503); verificar en verde 2.6.
+- [x] 6.4 Test y luego la limpieza de claves de más de 24 h dentro del ciclo de fondo; verificar en verde.
+- [x] 6.5 Test de que la idempotencia funciona sin ninguna conexión a Redis (el servicio arranca sin `REDIS_*`); verificar en verde.
 
 ## 7. Outbox e inbox
 
@@ -109,7 +109,7 @@ Convenciones:
 - [ ] 10.7 Test y luego el pago tardío: asiento libre → readquirir y `PAID`; asiento vendido a otro → `FAILED_LATE_PAYMENT`, fila `refund` y `payments.refund.requested.v1` con `payment_id` y `refund_id`, una única asignación `SOLD`, sin segundo reembolso ante redelivery; pago exitoso sobre una orden en estado final (`PAID` por otro pago, `FAILED`, `FAILED_LATE_PAYMENT`): orden e inventario sin cambios, `refund` con `refund_id` determinístico, `payments.refund.requested.v1` por Outbox y log con `order_id` y `payment_id`, sin excepción; la redelivery del `payment_id` que ya pagó la orden no genera reembolso; verificar en verde contra PostgreSQL con una compra concurrente de otro cliente.
 - [ ] 10.8 Test y luego `UNKNOWN`: dentro del TTL la orden sigue `PENDING_PAYMENT` y el hold no se libera; resolución posterior → `PAID`/`FAILED`; vencido el TTL → `EXPIRED` e inventario liberado; éxito posterior → pago tardío; verificar en verde.
 - [ ] 10.9 Test y luego el consumidor de `payments.refund.completed.v1` y `failed.v1` que solo registra el resultado en `refund`, sin tocar orden ni inventario, e idempotente ante repetición; verificar en verde.
-- [ ] 10.10 Test y luego el job de expiración (cada 30 s, `pg_try_advisory_xact_lock`, lotes con `SKIP LOCKED`): holds y asignaciones `EXPIRED`, `available += qty`, orden `EXPIRED` con Outbox; verificar en verde y que dos instancias en paralelo no dupliquen el efecto. **La ruta perezosa de D5 (`expire_holds` al reservar) y este job comparten la expiración de la orden: hold, líneas, cupo, orden `PENDING_PAYMENT` → `EXPIRED` y `ticketing.order.failed.v1` por Outbox en la misma transacción; test: un hold expirado por otra reserva deja la orden `EXPIRED` y un `payment.succeeded` posterior entra por pago tardío, no por `UnhandledPaymentState`.** El servicio se expone como `ExpirationService` en `app/application/expiration_service.py`, con `async run_once()` accesible en `app.state.expiration_service`: es lo que asume el test de 2.9 (liberación y expiración simultáneas).
+- [ ] 10.10 Test y luego el job de expiración (cada 30 s, `pg_try_advisory_xact_lock`, lotes con `SKIP LOCKED`): holds y asignaciones `EXPIRED`, `available += qty`, orden `EXPIRED` con Outbox; verificar en verde y que dos instancias en paralelo no dupliquen el efecto. **La ruta perezosa de D5 (`expire_holds` al reservar) y este job comparten la expiración de la orden: hold, líneas, cupo, orden `PENDING_PAYMENT` → `EXPIRED` y `ticketing.order.failed.v1` por Outbox en la misma transacción; test: un hold expirado por otra reserva deja la orden `EXPIRED` y un `payment.succeeded` posterior entra por pago tardío, no por `UnhandledPaymentState`.** El ciclo también invoca `IdempotencyCleanupService.run_once()` (6.4) para borrar las claves de más de 24 h. El servicio se expone como `ExpirationService` en `app/application/expiration_service.py`, con `async run_once()` accesible en `app.state.expiration_service`: es lo que asume el test de 2.9 (liberación y expiración simultáneas).
 - [ ] 10.11 Test de resolución de `StaleVersion` entre confirmación de pago y expiración simultáneas: gana una y la otra relee y reintenta; verificar en verde contra PostgreSQL.
 
 ## 11. Gateway y contratos

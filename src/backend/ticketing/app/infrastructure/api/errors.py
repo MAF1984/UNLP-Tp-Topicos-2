@@ -4,7 +4,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from app.domain.errors import DomainError, PaymentsUnavailable
+from app.domain.errors import DomainError
 
 STATUS_BY_CODE = {
     "UNAUTHENTICATED": 401,
@@ -39,7 +39,8 @@ def error_response(request: Request, status: int, code: str, message: str, heade
 def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(DomainError)
     async def _domain_error(request: Request, error: DomainError) -> JSONResponse:
-        headers = {"Retry-After": str(error.retry_after)} if isinstance(error, PaymentsUnavailable) else None
+        retry_after = getattr(error, "retry_after", None)  # PaymentsUnavailable e IdempotencyInProgress
+        headers = {"Retry-After": str(retry_after)} if retry_after else None
         return error_response(request, STATUS_BY_CODE.get(error.code, 500), error.code, str(error), headers)
 
     @app.exception_handler(RequestValidationError)

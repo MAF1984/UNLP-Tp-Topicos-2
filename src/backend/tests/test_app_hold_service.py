@@ -215,3 +215,51 @@ async def test_un_asiento_inexistente_se_detecta_al_cotizar_y_no_deja_rastros(se
     with pytest.raises(SeatNotFound):
         await service.create_hold(ALICE, event_id=EVENT, seat_ids=[SeatId.new()], zones=())
     assert db.holds == {} and db.seat_active == {}
+
+
+def _idem(key="k1"):
+    from app.application.ports import IdempotencyRequest
+
+    return IdempotencyRequest(user_id=USER_A, method="POST", route="/holds", key=key, request_hash="h")
+
+
+@pytest.mark.asyncio
+async def test_crear_hold_completa_la_clave_en_la_misma_transaccion(service, db, clock):
+    """
+    GIVEN una clave K reservada
+    WHEN se crea el hold con esa clave
+    THEN K queda COMPLETED con la respuesta 201 del hold; si la reserva falla, K sigue IN_PROGRESS (rollback)
+    """
+    from app.application.ports import IdempotencyOutcome
+
+    idem, uow = _idem(), FakeUnitOfWork(db)
+    await uow.idempotency.begin(idem, clock.now())
+    hold = await service.create_hold(ALICE, event_id=EVENT, seat_ids=db.seats[:1], zones=(), idempotency=idem)
+    replay = await uow.idempotency.begin(idem, clock.now())
+    assert (replay.outcome, replay.response_status) == (IdempotencyOutcome.REPLAY, 201)
+    assert replay.response_body["hold_id"] == str(hold.hold_id) and replay.response_body["status"] == "HELD"
+
+    failing = _idem("k2")
+    await uow.idempotency.begin(failing, clock.now())
+    with pytest.raises(SeatUnavailable):
+        await service.create_hold(BOB, event_id=EVENT, seat_ids=db.seats[:1], zones=(), idempotency=failing)
+    assert (await uow.idempotency.begin(failing, clock.now())).outcome == IdempotencyOutcome.IN_PROGRESS
+
+
+@pytest.mark.asyncio
+async def test_liberar_hold_completa_la_clave_con_200(service, db, clock):
+    """
+    GIVEN un hold y una clave K reservada
+    WHEN se libera con K
+    THEN K queda COMPLETED con 200 y el hold RELEASED
+    """
+    from app.application.ports import IdempotencyOutcome
+
+    hold = await service.create_hold(ALICE, event_id=EVENT, seat_ids=db.seats[:1], zones=())
+    idem, uow = _idem("k3"), FakeUnitOfWork(db)
+    await uow.idempotency.begin(idem, clock.now())
+    await service.release_hold(ALICE, hold.hold_id, expected_version=1, idempotency=idem)
+    replay = await uow.idempotency.begin(idem, clock.now())
+    assert (replay.outcome, replay.response_status, replay.response_body["status"]) == (
+        IdempotencyOutcome.REPLAY, 200, "RELEASED",
+    )

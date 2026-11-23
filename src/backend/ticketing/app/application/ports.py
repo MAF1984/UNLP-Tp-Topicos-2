@@ -166,6 +166,10 @@ class IdempotencyStore(ABC):
     async def release(self, request: IdempotencyRequest) -> None:
         """Borra la fila: la clave no se consume (503 y 5xx)."""
 
+    @abstractmethod
+    async def purge_expired(self, now: datetime) -> int:
+        """Borra las claves de más de 24 h (retención de D6) y devuelve cuántas borró."""
+
 
 # --------------------------------------------------------------------------- Payments (D7, D8)
 class PaymentsClient(ABC):

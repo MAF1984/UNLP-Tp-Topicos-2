@@ -7,7 +7,6 @@ import pytest
 
 from app.application.ports import (
     Clock,
-    IdempotencyOutcome,
     IdempotencyRequest,
     IdentityPort,
     InboxGuard,
@@ -32,6 +31,7 @@ from app.domain.money import Money
 from app.domain.order import Order
 from app.domain.refund import Refund
 from app.infrastructure.adapters.identity_fake import FakeIdentityAdapter
+from tests.contract_idempotency import check_branches, check_lock_and_retention, check_purge
 from tests.fakes import FakeClock
 from tests.fakes_ticketing import (
     FakeInboxGuard,
@@ -148,47 +148,23 @@ async def test_refund_repository_ignora_el_segundo_insert(db):
 @pytest.mark.asyncio
 async def test_idempotency_store_cubre_las_ramas_de_d6(db, clock):
     """
-    GIVEN el almacén de idempotencia
+    GIVEN el almacén de idempotencia en memoria
     WHEN se recorren las ramas de D6
-    THEN: STARTED -> IN_PROGRESS (Retry-After >= 1) -> REPLAY tras complete; otro hash -> REUSED;
-          release libera la clave; otro usuario es independiente
+    THEN cumple el contrato compartido con el adaptador PostgreSQL
     """
-    store = FakeUnitOfWork(db).idempotency
-    assert (await store.begin(_req(), clock.now())).outcome == IdempotencyOutcome.STARTED
-
-    in_progress = await store.begin(_req(), clock.now())
-    assert in_progress.outcome == IdempotencyOutcome.IN_PROGRESS and in_progress.retry_after >= 1
-
-    await store.complete(_req(), 202, {"order_id": "o1"}, clock.now())
-    replay = await store.begin(_req(), clock.now())
-    assert (replay.outcome, replay.response_status, replay.response_body) == (
-        IdempotencyOutcome.REPLAY, 202, {"order_id": "o1"},
-    )
-    assert (await store.begin(_req(body_hash="otro"), clock.now())).outcome == IdempotencyOutcome.REUSED
-    assert (await store.begin(_req(user="u2"), clock.now())).outcome == IdempotencyOutcome.STARTED
-
-    await store.release(_req())
-    assert (await store.begin(_req(), clock.now())).outcome == IdempotencyOutcome.STARTED
+    await check_branches(FakeUnitOfWork(db).idempotency, clock)
 
 
 @pytest.mark.asyncio
-async def test_idempotency_store_retoma_locks_vencidos_y_vence_a_las_24_horas(db, clock):
+async def test_idempotency_store_retoma_locks_vencidos_vence_a_las_24_horas_y_purga(db, clock):
     """
-    GIVEN una clave IN_PROGRESS cuyo lock venció, y una clave COMPLETED de hace más de 24 h
-    WHEN se vuelve a llamar begin
-    THEN ambas se tratan como nuevas (STARTED), según el Clock
+    GIVEN una clave IN_PROGRESS con lock vencido y claves COMPLETED de más de 24 h
+    WHEN se vuelve a llamar begin o purge_expired
+    THEN se retoma, vence y se purga según el Clock (contrato compartido)
     """
     store = FakeUnitOfWork(db).idempotency
-    await store.begin(_req(key="a"), clock.now())
-    await store.begin(_req(key="b"), clock.now())
-    await store.complete(_req(key="b"), 202, {}, clock.now())
-
-    clock.advance(seconds=31)
-    assert (await store.begin(_req(key="a"), clock.now())).outcome == IdempotencyOutcome.STARTED  # retoma
-    assert (await store.begin(_req(key="b"), clock.now())).outcome == IdempotencyOutcome.REPLAY
-
-    clock.advance(hours=24)
-    assert (await store.begin(_req(key="b"), clock.now())).outcome == IdempotencyOutcome.STARTED
+    await check_lock_and_retention(store, clock)
+    await check_purge(FakeUnitOfWork(InMemoryDb()).idempotency, FakeClock())
 
 
 # ------------------------------------------------------------------ Outbox / Inbox

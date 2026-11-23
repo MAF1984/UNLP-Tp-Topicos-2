@@ -2,6 +2,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncTransactio
 
 from app.application.ports import UnitOfWork
 from app.infrastructure.adapters.postgres.hold_repository import PostgresHoldRepository
+from app.infrastructure.adapters.postgres.idempotency import PostgresIdempotencyStore
 from app.infrastructure.adapters.postgres.inventory import PostgresSeatInventory, PostgresZoneInventory
 
 
@@ -26,12 +27,12 @@ class PostgresUnitOfWork(UnitOfWork):
         self.refunds = _Pending("refunds", "10.1")
         self.outbox = _Pending("outbox", "7.3")
         self.inbox = _Pending("inbox", "7.3")
-        self.idempotency = _Pending("idempotency", "6.2")
 
     async def __aenter__(self) -> "PostgresUnitOfWork":
         self._conn = await self._engine.connect()
         self._tx = await self._conn.begin()
         self.holds = PostgresHoldRepository(self._conn)
+        self.idempotency = PostgresIdempotencyStore(self._engine, conn=self._conn)
         self.inventory = (PostgresSeatInventory(self._conn), PostgresZoneInventory(self._conn))
         return self
 

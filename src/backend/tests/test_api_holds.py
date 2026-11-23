@@ -68,7 +68,9 @@ async def test_crear_y_liberar_con_headers_de_identidad_y_propiedad(header_app, 
     """
     event = await seed_event(engine, make_event(seats=("A1",)))
     async with open_client(header_app) as client:
-        created = await client.post("/holds", json=hold_payload(event, seats=("A1",)), headers=headers())
+        created = await client.post(
+            "/holds", json=hold_payload(event, seats=("A1",)), headers={**headers(), "Idempotency-Key": str(uuid.uuid4())}
+        )
         assert created.status_code == 201, created.text
         body = created.json()
         assert body["status"] == "HELD" and body["version"] == 1 and body["extension_count"] == 0
