@@ -346,7 +346,6 @@ async def test_si_la_llamada_inicial_falla_se_programa_el_primer_reintento_a_2_s
     """
     hold = await _hold(holds, db=db)
     seen = {}
-    original = payments.create_payment
 
     async def failing(**kwargs):
         seen["lease"] = db.orders[OrderId.parse(kwargs["order_id"])].next_payment_attempt_at
@@ -360,7 +359,6 @@ async def test_si_la_llamada_inicial_falla_se_programa_el_primer_reintento_a_2_s
     delay = (order.next_payment_attempt_at - clock.now()).total_seconds()
     assert (order.status, order.payment_attempts, order.payment_id) == (OrderStatus.PENDING_PAYMENT, 1, None)
     assert 1.5 <= delay <= 2.5
-    assert original is not None
 
 
 @pytest.mark.asyncio

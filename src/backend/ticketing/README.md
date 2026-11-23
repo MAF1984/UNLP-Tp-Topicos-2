@@ -89,3 +89,26 @@ Un valor inválido (tasa fuera de (0, 1], ventana menor que el mínimo, etc.) ha
 detener `payments` (`docker compose stop payments`), enviar compras hasta que el circuito abra y volver a iniciarlo.
 
 Variables: `DATABASE_URL` (rol `ticketing_svc`, limitado al esquema `ticketing`) y `DB_POOL_SIZE` (por defecto 20).
+
+## Verificación de extremo a extremo y rendimiento (sección 12)
+
+```bash
+scripts/e2e_checkout.sh                       # 5 recorridos por el Gateway con el mock de Payments en cada modo
+docker compose run --rm ticketing pytest tests -m adr_criteria     # criterios de verificación de los ADR 002 y 009
+docker compose run --rm --no-deps -v "$PWD/src/backend/e2e:/e2e" ticketing python /e2e/perf_smoke.py 200 10
+```
+
+`scripts/e2e_checkout.sh` (con `GATEWAY_AUTH_MODE=dev`, solo para la prueba) deja la orden en el estado esperado:
+`success` → `PAID` con tickets; `reject` → `FAILED` y el asiento queda libre; `timeout` (el cobro tuvo éxito) → `PAID`
+tras la consulta de Payments; `late_confirmation` → `PAID` por el webhook; `timeout` (el cobro falló) → `FAILED`.
+No cubre un pago que llega después de vencer el hold: eso lo cubren `test_payment_events*.py`.
+
+**p95 medido** (stack de Compose en una notebook de desarrollo, por el Gateway, 200 solicitudes, 10 hilos, usuarios
+distintos, mock de Payments en `success`; dos corridas el 2026-11-23):
+
+| Operación | Meta (ADR 012) | Corrida 1 | Corrida 2 |
+|---|---|---|---|
+| `POST /holds` (1 entrada de zona) | p95 < 400 ms | 57 ms | 39 ms |
+| `POST /orders` (incluye la llamada a Payments) | p95 < 800 ms | 45 ms | 76 ms |
+
+Es una prueba de humo: la validación con carga real es de la Etapa III.

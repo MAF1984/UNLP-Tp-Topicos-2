@@ -84,6 +84,7 @@ async def test_repetir_la_clave_responde_200_y_la_misma_clave_con_otro_payload_4
 
 
 @pytest.mark.asyncio
+@pytest.mark.adr_criteria
 async def test_diez_solicitudes_en_paralelo_con_la_misma_clave_cobran_una_sola_vez(make_client, engine):
     """
     GIVEN la misma clave y payload
@@ -127,6 +128,7 @@ async def test_get_payment_200_y_404(make_client):
 
 
 @pytest.mark.asyncio
+@pytest.mark.adr_criteria
 async def test_webhook_firma_valida_confirma_y_repetido_5_veces_cambia_una_vez(make_client, engine, clock):
     """
     GIVEN un pago PENDING (late_confirmation) y un webhook payment.succeeded firmado

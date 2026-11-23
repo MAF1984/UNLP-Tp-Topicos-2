@@ -77,6 +77,7 @@ async def test_pago_tardio_con_inventario_libre_vende_los_asientos_y_el_cupo_de_
 
 
 @pytest.mark.asyncio
+@pytest.mark.adr_criteria
 async def test_pago_tardio_contra_una_compra_concurrente_de_otro_cliente_deja_un_unico_vendedor_del_asiento(engine, pg_uow, clock):
     """
     GIVEN una orden EXPIRED y otro cliente que pide el mismo asiento a la vez que llega el pago tardío
@@ -175,3 +176,23 @@ async def test_dos_confirmaciones_del_mismo_pago_en_paralelo_dejan_una_sola_vent
     assert await scalar(engine, "SELECT count(*) FROM ticket") == 2
     assert await scalar(engine, "SELECT count(*) FROM outbox WHERE type = 'ticketing.order.paid.v1'") == 1
     assert await scalar(engine, "SELECT count(*) FROM outbox WHERE type = 'payments.refund.requested.v1'") == 0
+
+
+@pytest.mark.adr_criteria
+@pytest.mark.asyncio
+async def test_el_mismo_mensaje_entregado_3_veces_contra_postgresql_produce_un_solo_efecto(engine, pg_uow, clock):
+    """
+    GIVEN un payment.succeeded que el broker entrega 3 veces (a la vez y con el mismo message_id)
+    WHEN se procesa contra PostgreSQL
+    THEN exactamente una entrega aplica el efecto: orden PAID, 2 tickets, un evento order.paid, un solo registro en el inbox
+         y las invariantes de inventario se cumplen
+    """
+    event, hold, order_id = await pending_order(pg_uow, engine, clock)
+    message = succeeded(order_id)
+    results = await asyncio.gather(*[process(pg_uow, clock, message) for _ in range(3)])
+    assert sorted(results) == [False, False, True]
+    assert await scalar(engine, "SELECT status FROM orders WHERE order_id = :o", o=order_id.value) == "PAID"
+    assert await scalar(engine, "SELECT count(*) FROM ticket") == 2
+    assert await scalar(engine, "SELECT count(*) FROM outbox WHERE type = 'ticketing.order.paid.v1'") == 1
+    assert await scalar(engine, "SELECT count(*) FROM inbox WHERE message_id = :m", m=message["message_id"]) == 1
+    await assert_inventory_invariants(engine)

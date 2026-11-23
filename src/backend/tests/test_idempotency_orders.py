@@ -30,6 +30,7 @@ async def _hold_id(client, engine, seat="A1") -> str:
 
 
 @pytest.mark.asyncio
+@pytest.mark.adr_criteria
 async def test_misma_clave_10_veces_en_paralelo_crea_una_orden_y_un_cobro(make_app, engine):
     """
     GIVEN un hold vigente y un Payments fake contador

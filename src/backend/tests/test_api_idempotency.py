@@ -6,7 +6,6 @@ import pytest
 
 from app.domain.errors import PaymentsUnavailable
 from tests.support_ticketing import (
-    USER_A,
     assert_error,
     hold_payload,
     make_event,
@@ -112,7 +111,6 @@ async def test_liberar_un_hold_acepta_la_clave_pero_no_la_exige(client, engine):
 
     assert first.status_code == 200 and (again.status_code, again.json()) == (200, first.json())
     assert bare.status_code == 200 and bare.json()["status"] == "RELEASED"
-    assert USER_A  # la clave se almacena por usuario
 
 
 @pytest.mark.asyncio

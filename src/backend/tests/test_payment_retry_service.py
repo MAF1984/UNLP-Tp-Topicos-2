@@ -81,8 +81,8 @@ async def test_reintenta_con_la_misma_clave_y_registra_el_pago_cuando_responde(r
     stored = db.orders[order.order_id]
     assert (stored.status, stored.payment_id is not None, stored.payment_attempts) == (OrderStatus.PENDING_PAYMENT, True, 2)
     assert stored.next_payment_attempt_at is None  # con pago registrado el reintento se corta
-    wait_for_next_clock = clock.advance(minutes=1)
-    assert wait_for_next_clock and await retries.run_once() == 0 and len(payments.history) == 2
+    clock.advance(minutes=1)
+    assert await retries.run_once() == 0 and len(payments.history) == 2
 
 
 @pytest.mark.asyncio

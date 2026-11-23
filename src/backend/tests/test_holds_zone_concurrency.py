@@ -20,6 +20,7 @@ pytestmark = only_ticketing
 
 
 @pytest.mark.asyncio
+@pytest.mark.adr_criteria
 async def test_200_solicitudes_sobre_zona_de_50_vende_exactamente_50(client, engine):
     """
     GIVEN una zona general de capacidad 50

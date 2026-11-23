@@ -8,7 +8,6 @@ import uuid
 import pytest
 import pytest_asyncio
 
-from tests.contract_outbox import ORDER_PAID
 from tests.fakes_ticketing import FakeUnitOfWork, InMemoryDb
 from tests.support_ticketing import only_ticketing
 
@@ -218,4 +217,3 @@ async def test_el_relay_publica_el_outbox_en_rabbitmq_de_punta_a_punta(broker, e
     assert received[0]["payload"] == {"payment_id": "p1"} and received[0]["aggregate_id"] == "o1"
     assert await scalar(engine, "SELECT count(*) FROM outbox WHERE published_at IS NOT NULL") == 1
     await consumer.stop()
-    assert ORDER_PAID

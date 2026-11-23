@@ -23,6 +23,7 @@ pytestmark = only_ticketing
 
 
 @pytest.mark.asyncio
+@pytest.mark.adr_criteria
 async def test_100_tareas_sobre_el_mismo_asiento_un_solo_exito(client, engine):
     """
     GIVEN un asiento numérico disponible

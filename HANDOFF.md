@@ -26,11 +26,11 @@ de otra sección, mirá `git log` y `tasks.md`: la verdad está ahí; este archi
 | 9 Circuit Breaker y cliente de Payments | hecha | `a9c21fc` |
 | 10 Órdenes y saga en Ticketing | hecha | `81272e0` (+ `87775e6` HOLD_HAS_ORDER y reintento de deadlocks) |
 | 11 Gateway y contratos | hecha | `7c7e473` |
-| 12 Integración y cierre | pendiente | |
+| 12 Integración y cierre | 12.1 a 12.5 hechas; **12.6 (ADR 009/011) y archivado en espera** | ver `git log` (`test(e2e): …`) |
 
 ## Tests (todo vía Docker)
 
-- Ticketing: `docker compose run --rm ticketing pytest tests/<archivo>`. Hoy: **391 passed, 0 rojos** (la sección 2 completa quedó en verde).
+- Ticketing: `docker compose run --rm ticketing pytest tests/<archivo>`. Hoy: **392 passed, 0 rojos** (Payments 128, Gateway 32) (la sección 2 completa quedó en verde).
 - Payments: `docker compose run --rm payments pytest tests` → 126 passed.
 - Lint: `docker compose run --rm ticketing ruff check .` (config única en el `pyproject.toml` de la raíz).
 - Cada servicio solo colecta sus tests (`collect_ignore_glob` en `src/backend/tests/conftest.py` según `SERVICE_NAME`);
@@ -104,3 +104,11 @@ Cada vez que se verifica en vivo, hay que limpiar los datos de prueba y purgar l
 - Tests del Gateway: `test_gateway_*.py` (29 + contrato). CI del Gateway reproducido desde la raíz: 31 passed. `pyyaml` agregado a `gateway/requirements.txt` (el pipeline no se tocó).
 - Contratos: `test_contract_routes.py`, `test_payments_contract_routes.py`, `test_gateway_contract.py`, `test_contract_events.py`, `test_payments_contract_events.py` (envelope en `envelope_contract.py`).
 - Trampa de zsh: escribir `${U}:ADMIN` y no `$U:ADMIN` (`:A` es un modificador).
+
+## Sección 12 (cierre)
+- E2E: `scripts/e2e_checkout.sh` (5 recorridos con el mock en cada modo; vacía las tablas de negocio y re-siembra; al terminar restaura mock `success` y Gateway en `none`). Driver en `src/backend/e2e/checkout_flow.py`.
+- Criterios de los ADR 002 y 009: `pytest -m adr_criteria` (Ticketing 5, Payments 2). Redis detenido: 21 tests de concurrencia en verde (Ticketing no usa Redis).
+- p95 (README de Ticketing): holds 39-57 ms, órdenes 45-76 ms. Script: `src/backend/e2e/perf_smoke.py`.
+- Asserts de relleno quitados (`USER_A`, `original`, `ORDER_PAID`, `wait_for_next_clock`).
+- **NO hecho a propósito (esperando confirmar el contrato con Identity):** tarea 12.6 (ADR 009 y 011 a *Aceptado*, nota sobre el desvío del ADR 010), `openspec archive` y verificar `openspec/specs/`. No se tocó ningún ADR.
+- Trampa: el pytest de cada servicio lee su `pytest.ini` (no el `pyproject.toml` de la raíz); los markers se registran ahí.
