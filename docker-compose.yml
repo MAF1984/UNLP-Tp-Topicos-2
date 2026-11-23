@@ -104,6 +104,86 @@ services:
     networks:
       - ticketera-network
 
+  # =========================================================================
+  # Ticketing: inventario, holds y órdenes (FastAPI - Arquitectura Hexagonal)
+  # =========================================================================
+  ticketing:
+    build:
+      context: .
+      dockerfile: src/backend/ticketing/Dockerfile
+    container_name: ticketera-ticketing
+    restart: unless-stopped
+    environment:
+      PORT: 8000
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      # Rol limitado a su esquema (docker/init-db/02-service-roles.sql, ADR 001)
+      DATABASE_URL: postgresql+asyncpg://ticketing_svc:${TICKETING_DB_PASSWORD:-ticketing_dev_pw}@postgres:5432/${POSTGRES_DB:-ticketera_db}
+      # Solo para el arnés de pruebas (crea y migra la base ticketera_test). Nunca para runtime.
+      TEST_ADMIN_URL: postgresql+asyncpg://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-secret_password}@postgres:5432/postgres
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
+    # Sin puertos publicados: solo alcanzable desde la red de servicios, por el Gateway (D2)
+    expose:
+      - "8000"
+    volumes:
+      # Tests compartidos de src/backend/tests montados en /app/tests (tarea 1.5)
+      - ./src/backend/tests:/app/tests
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    networks:
+      - ticketera-network
+
+  # =========================================================================
+  # Payments: pasarela de pagos mock, saga y Outbox (FastAPI - Arquitectura Hexagonal)
+  # =========================================================================
+  payments:
+    build:
+      context: .
+      dockerfile: src/backend/payments/Dockerfile
+    container_name: ticketera-payments
+    restart: unless-stopped
+    environment:
+      PORT: 8000
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      # Rol limitado a su esquema (docker/init-db/02-service-roles.sql, ADR 001)
+      DATABASE_URL: postgresql+asyncpg://payments_svc:${PAYMENTS_DB_PASSWORD:-payments_dev_pw}@postgres:5432/${POSTGRES_DB:-ticketera_db}
+      # Solo para el arnés de pruebas (crea y migra la base ticketera_test). Nunca para runtime.
+      TEST_ADMIN_URL: postgresql+asyncpg://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-secret_password}@postgres:5432/postgres
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
+    # Sin puertos publicados: solo alcanzable desde la red de servicios, por el Gateway (D2)
+    expose:
+      - "8000"
+    volumes:
+      # Tests compartidos de src/backend/tests montados en /app/tests (tarea 1.5)
+      - ./src/backend/tests:/app/tests
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    networks:
+      - ticketera-network
+
 networks:
   ticketera-network:
     name: ticketera-network

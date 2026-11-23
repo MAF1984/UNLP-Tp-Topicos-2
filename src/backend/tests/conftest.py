@@ -1,0 +1,136 @@
+"""Arnés de pruebas compartido (D14): PostgreSQL real, motor async, fábrica de app con fakes.
+
+Se ejecuta dentro del contenedor de cada servicio (SERVICE_NAME=ticketing|payments) con los tests
+montados en /app/tests. Fuera de ese entorno (ej. el CI del gateway) los fixtures de BD se omiten.
+"""
+
+import os
+from pathlib import Path
+
+import pytest
+import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
+
+TEST_DB_NAME = "ticketera_test"
+POOL_SIZE = 50  # por debajo de max_connections (100) de PostgreSQL (ver Risks de design.md)
+
+
+def _service() -> str:
+    service = os.getenv("SERVICE_NAME")
+    admin_url = os.getenv("TEST_ADMIN_URL")
+    if not service or not admin_url:
+        pytest.skip("Requiere SERVICE_NAME y TEST_ADMIN_URL (ejecutar en el contenedor del servicio)")
+    return service
+
+
+def _swap_database(url: str, database: str) -> str:
+    return url.rsplit("/", 1)[0] + "/" + database
+
+
+@pytest.fixture(scope="session")
+def test_db_url() -> str:
+    """Crea (si falta) la base ticketera_test, el esquema del servicio y aplica las migraciones Alembic."""
+    import asyncio
+
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import text
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    service = _service()
+    admin_url = os.environ["TEST_ADMIN_URL"]
+    test_url = _swap_database(admin_url, TEST_DB_NAME)
+
+    async def prepare() -> None:
+        admin = create_async_engine(admin_url, isolation_level="AUTOCOMMIT")
+        async with admin.connect() as conn:
+            exists = await conn.scalar(text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": TEST_DB_NAME})
+            if not exists:
+                await conn.execute(text(f'CREATE DATABASE "{TEST_DB_NAME}"'))
+        await admin.dispose()
+        engine = create_async_engine(test_url, isolation_level="AUTOCOMMIT")
+        async with engine.connect() as conn:
+            await conn.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{service}"'))
+        await engine.dispose()
+
+    asyncio.run(prepare())
+
+    cfg = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
+    cfg.set_main_option("script_location", str(Path(__file__).resolve().parent.parent / "alembic"))
+    previous = os.environ.get("ALEMBIC_URL")
+    os.environ["ALEMBIC_URL"] = test_url
+    try:
+        command.upgrade(cfg, "head")
+    finally:
+        if previous is None:
+            os.environ.pop("ALEMBIC_URL", None)
+        else:
+            os.environ["ALEMBIC_URL"] = previous
+    return test_url
+
+
+async def _truncate_service_tables(engine, schema: str) -> None:
+    from sqlalchemy import text
+
+    async with engine.begin() as conn:
+        rows = await conn.execute(
+            text("SELECT tablename FROM pg_tables WHERE schemaname = :s AND tablename <> 'alembic_version'"),
+            {"s": schema},
+        )
+        tables = [f'"{schema}"."{r[0]}"' for r in rows]
+        if tables:
+            await conn.execute(text("TRUNCATE " + ", ".join(tables) + " RESTART IDENTITY CASCADE"))
+
+
+@pytest_asyncio.fixture
+async def engine(test_db_url: str):
+    """Motor async con pool de 50 sobre ticketera_test; tablas del servicio vacías antes y después de cada test."""
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    schema = _service()
+    eng = create_async_engine(
+        test_db_url,
+        pool_size=POOL_SIZE,
+        max_overflow=0,
+        connect_args={"server_settings": {"search_path": schema}},  # SQL sin calificar apunta al esquema del servicio
+    )
+    await _truncate_service_tables(eng, schema)
+    try:
+        yield eng
+    finally:
+        await _truncate_service_tables(eng, schema)
+        await eng.dispose()
+
+
+@pytest.fixture
+def clock():
+    from tests.fakes import FakeClock
+
+    return FakeClock()
+
+
+@pytest.fixture
+def make_app(clock):
+    """Fábrica de app con FakeClock y (solo Ticketing) FakeIdentityAdapter; acepta overrides."""
+    service = _service()
+
+    def _make(**overrides):
+        from main import create_app
+
+        kwargs = {"clock": clock}
+        if service == "ticketing":
+            from app.infrastructure.adapters.identity_fake import FakeIdentityAdapter
+
+            kwargs["identity"] = FakeIdentityAdapter()
+        kwargs.update(overrides)
+        return create_app(**kwargs)
+
+    return _make
+
+
+@pytest_asyncio.fixture
+async def client(make_app):
+    app = make_app()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        c.app = app
+        yield c

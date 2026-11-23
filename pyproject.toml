@@ -11,3 +11,21 @@ pythonpath = ["src/backend/gateway"]
 testpaths = ["src/backend/tests"]
 asyncio_mode = "strict"
 asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC"]
+# B008: FastAPI usa Depends(...) como valor por defecto de argumentos
+ignore = ["B008"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app", "main", "tests"]
+# El directorio alembic/ de cada servicio no debe confundirse con la librería
+known-third-party = ["alembic"]
+
+[tool.ruff.lint.per-file-ignores]
+# El gateway (E0) precede a estas reglas; no se modifica en este change.
+"src/backend/gateway/**" = ["I", "B905", "ASYNC109"]

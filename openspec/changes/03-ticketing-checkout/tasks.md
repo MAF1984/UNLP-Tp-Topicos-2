@@ -9,13 +9,13 @@ Convenciones:
 
 ## 1. Andamiaje y arnés de pruebas
 
-- [ ] 1.1 Crear el esqueleto `src/backend/ticketing/` y `src/backend/payments/` (`main.py`, `app/{domain,application,infrastructure}/`, `Dockerfile`, `requirements.txt`) replicando `gateway/`; verificar con `docker compose build ticketing payments`.
-- [ ] 1.2 Agregar `ticketing` y `payments` a `docker-compose.yml` (sin puertos publicados, healthcheck `/health`, dependen de Postgres y RabbitMQ); verificar con `docker compose config` y que `docker compose ps` muestre ambos `healthy`.
-- [ ] 1.3 Crear `docker/init-db/02-service-roles.sql` con los roles `ticketing_svc` y `payments_svc` limitados a su esquema; verificar con `psql` que cada rol lee su esquema y recibe `permission denied` en el ajeno.
-- [ ] 1.4 Configurar Alembic por servicio con tabla de versiones en su propio esquema y una migración base vacía; verificar con `alembic upgrade head` y `alembic downgrade base` en ambos servicios.
-- [ ] 1.5 Armar el arnés de pytest: base `ticketera_test`, fixtures de motor async (pool de 50), fábrica de app con `FakeIdentityAdapter` y `FakeClock`, limpieza entre tests, y los tests montados en `/app/tests` de ambos servicios; verificar con un test de humo que haga `SELECT 1` y pase en `pytest-T` y `pytest-P`.
-- [ ] 1.6 Redactar los contratos OpenAPI *contract-first* de Ticketing (`/holds`, `/orders`) y de Payments (`/payments`, `/webhooks/gateway`) con los códigos de D13; verificar con `openapi-spec-validator` sin errores.
-- [ ] 1.7 Configurar Ruff para los servicios nuevos; verificar con `docker compose exec gateway ruff check .` (o `docker compose run --rm ticketing ruff check .`) sin errores.
+- [x] 1.1 Crear el esqueleto `src/backend/ticketing/` y `src/backend/payments/` (`main.py`, `app/{domain,application,infrastructure}/`, `Dockerfile`, `requirements.txt`) replicando `gateway/`; verificar con `docker compose build ticketing payments`.
+- [x] 1.2 Agregar `ticketing` y `payments` a `docker-compose.yml` (sin puertos publicados, healthcheck `/health`, dependen de Postgres y RabbitMQ); verificar con `docker compose config` y que `docker compose ps` muestre ambos `healthy`.
+- [x] 1.3 Crear `docker/init-db/02-service-roles.sql` con los roles `ticketing_svc` y `payments_svc` limitados a su esquema; verificar con `psql` que cada rol lee su esquema y recibe `permission denied` en el ajeno.
+- [x] 1.4 Configurar Alembic por servicio con tabla de versiones en su propio esquema y una migración base vacía; verificar con `alembic upgrade head` y `alembic downgrade base` en ambos servicios.
+- [x] 1.5 Armar el arnés de pytest: base `ticketera_test`, fixtures de motor async (pool de 50), fábrica de app con `FakeIdentityAdapter` y `FakeClock`, limpieza entre tests, y los tests montados en `/app/tests` de ambos servicios; verificar con un test de humo que haga `SELECT 1` y pase en `pytest-T` y `pytest-P`.
+- [x] 1.6 Redactar los contratos OpenAPI *contract-first* de Ticketing (`/holds`, `/orders`) y de Payments (`/payments`, `/webhooks/gateway`) con los códigos de D13; verificar con `openapi-spec-validator` sin errores.
+- [x] 1.7 Configurar Ruff para los servicios nuevos; verificar con `docker compose exec gateway ruff check .` (o `docker compose run --rm ticketing ruff check .`) sin errores.
 
 ## 2. Tests en rojo: concurrencia e idempotencia (Ticketing)
 
