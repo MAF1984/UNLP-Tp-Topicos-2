@@ -75,6 +75,9 @@ class Hold:
 
     def price(self) -> Money:
         """Total del hold calculado solo desde la copia del precio tomada al crearlo (nunca del catálogo vigente)."""
+        lines = [*map(str, self.seat_ids), *(str(zone) for zone, _ in self.zones)]
+        if not self.currency or any(line not in self.unit_prices for line in lines):
+            raise ValueError("El hold no tiene la copia del precio de todas sus líneas")
         seats = sum(self.unit_prices[str(seat)] for seat in self.seat_ids)
         zones = sum(self.unit_prices[str(zone)] * qty for zone, qty in self.zones)
         return Money(seats + zones, self.currency)

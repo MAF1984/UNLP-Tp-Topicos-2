@@ -110,8 +110,8 @@ def clock():
 
 
 @pytest.fixture
-def make_app(clock):
-    """Fábrica de app con FakeClock y (solo Ticketing) FakeIdentityAdapter; acepta overrides."""
+def make_app(clock, engine):
+    """Fábrica de app con FakeClock y, en Ticketing, FakeIdentityAdapter y el motor de pruebas; acepta overrides."""
     service = _service()
 
     def _make(**overrides):
@@ -122,6 +122,7 @@ def make_app(clock):
             from app.infrastructure.adapters.identity_fake import FakeIdentityAdapter
 
             kwargs["identity"] = FakeIdentityAdapter()
+            kwargs["engine"] = engine
         kwargs.update(overrides)
         return create_app(**kwargs)
 

@@ -1,27 +1,57 @@
+import os
+
 from fastapi import FastAPI
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
-from app.application.ports import Clock, IdentityPort
+from app.application.hold_service import HoldService
+from app.application.ports import Clock, IdentityPort, PaymentsClient
+from app.infrastructure.adapters.identity_header import HeaderIdentityAdapter
+from app.infrastructure.adapters.postgres.uow import PostgresUnitOfWork
 from app.infrastructure.adapters.system_clock import SystemClock
+from app.infrastructure.api.errors import register_error_handlers
 from app.infrastructure.api.middlewares.request_logging import RequestLoggingMiddleware
-from app.infrastructure.api.routes import health
+from app.infrastructure.api.routes import health, holds
+
+SERVICE_SCHEMA = "ticketing"
 
 
-def create_app(clock: Clock | None = None, identity: IdentityPort | None = None) -> FastAPI:
+def _default_engine() -> AsyncEngine:
+    """Motor del runtime: rol limitado al esquema ticketing (DATABASE_URL, ADR 001). No se conecta hasta usarse."""
+    return create_async_engine(
+        os.environ["DATABASE_URL"],
+        pool_size=int(os.getenv("DB_POOL_SIZE", "20")),
+        max_overflow=0,
+        connect_args={"server_settings": {"search_path": SERVICE_SCHEMA}},
+    )
+
+
+def create_app(
+    clock: Clock | None = None,
+    identity: IdentityPort | None = None,
+    engine: AsyncEngine | None = None,
+    payments_client: PaymentsClient | None = None,
+) -> FastAPI:
     """Fábrica de la app: los puertos se inyectan (adaptadores reales en runtime, fakes en tests)."""
     app = FastAPI(
         title="Ticketera Virtual - Servicio Ticketing",
         version="1.0.0",
         description="Servicio Ticketing de la plataforma de venta de tickets (Arquitectura Hexagonal).",
     )
-    app.state.clock = clock or SystemClock()
-    # Pendiente: HeaderIdentityAdapter (D2). Mientras tanto solo existe FakeIdentityAdapter (tests/dev).
-    app.state.identity = identity
+    clock = clock or SystemClock()
+    if engine is None and os.getenv("DATABASE_URL"):
+        engine = _default_engine()
+    app.state.clock = clock
+    app.state.identity = identity or HeaderIdentityAdapter()
+    app.state.engine = engine
+    app.state.payments_client = payments_client  # lo usa OrderService (tarea 10.2)
+    if engine is not None:
+        app.state.hold_service = HoldService(uow_factory=lambda: PostgresUnitOfWork(engine), clock=clock)
 
     # Middleware transversal: X-Request-ID y bitácora HTTP (ADR 005)
     app.add_middleware(RequestLoggingMiddleware)
-
-    # Routers
+    register_error_handlers(app)
     app.include_router(health.router)
+    app.include_router(holds.router)
     return app
 
 

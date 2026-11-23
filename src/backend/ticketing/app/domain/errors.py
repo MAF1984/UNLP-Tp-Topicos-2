@@ -84,3 +84,23 @@ class PaymentsCallFailed(DomainError):
 class ZoneNotFound(DomainError):
     code = "ZONE_NOT_FOUND"
     default_message = "La zona no existe en el evento"
+
+
+class Unauthenticated(DomainError):
+    code = "UNAUTHENTICATED"
+    default_message = "Falta o es inválida la identidad del request"
+
+
+class Forbidden(DomainError):
+    code = "FORBIDDEN"
+    default_message = "El rol no puede realizar esta operación"
+
+
+class InvalidRequest(DomainError):
+    code = "VALIDATION_ERROR"
+    default_message = "El request es inválido"
+
+
+class IfMatchRequired(DomainError):
+    code = "IF_MATCH_REQUIRED"
+    default_message = "Falta el header If-Match con la versión del hold"

@@ -5,6 +5,9 @@ import os
 import pytest
 from sqlalchemy import text
 
+# Última migración de cada servicio (Ticketing: 0002 inventario y holds; Payments: solo la base vacía)
+HEAD_REVISION = {"ticketing": "0002", "payments": "0001"}
+
 
 @pytest.mark.asyncio
 async def test_select_1_en_base_de_pruebas(engine):
@@ -18,7 +21,7 @@ async def test_select_1_en_base_de_pruebas(engine):
         assert await conn.scalar(text("SELECT current_database()")) == "ticketera_test"
         # La tabla de versiones de Alembic vive en el esquema propio del servicio
         version = await conn.scalar(text(f'SELECT version_num FROM "{os.environ["SERVICE_NAME"]}".alembic_version'))
-        assert version == "0001"
+        assert version == HEAD_REVISION[os.environ["SERVICE_NAME"]]
     assert engine.pool.size() == 50
 
 

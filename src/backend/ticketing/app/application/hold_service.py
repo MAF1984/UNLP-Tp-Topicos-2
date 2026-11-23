@@ -39,9 +39,9 @@ class HoldService:
                 HoldId.new(), UserId.parse(identity.user_id), event_id, tuple(seat_ids), tuple(zones), now=now,
                 unit_prices=unit_prices, currency=currencies.pop() if currencies else "ARS",
             )
+            await uow.holds.add(hold)  # las líneas de inventario referencian al hold
             for strategy in uow.inventory:
                 await strategy.reserve(hold, now)
-            await uow.holds.add(hold)
         return hold
 
     async def release_hold(self, identity: Identity, hold_id: HoldId, expected_version: int) -> Hold:

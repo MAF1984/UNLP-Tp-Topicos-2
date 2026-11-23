@@ -31,3 +31,6 @@ known-third-party = ["alembic"]
 "src/backend/gateway/**" = ["I", "B905", "ASYNC109"]
 # Tests: líneas largas por SQL embebido y docstrings GIVEN/WHEN/THEN
 "**/tests/**" = ["E501"]
+# Adaptadores con SQL embebido: las sentencias largas se leen mejor en una sola línea
+"**/adapters/postgres/**" = ["E501"]
+"**/adapters/catalog_seed_fake.py" = ["E501"]

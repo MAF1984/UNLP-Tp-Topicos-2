@@ -1,0 +1,68 @@
+import uuid
+
+from fastapi import APIRouter, Header, Request
+from pydantic import BaseModel, Field
+
+from app.application.hold_service import HoldService
+from app.domain.errors import Forbidden, IfMatchRequired, InvalidRequest
+from app.domain.hold import Hold
+from app.domain.identity import Identity
+from app.domain.ids import HoldId, SeatId, ZoneId
+
+router = APIRouter(tags=["Holds"])
+
+
+class ZoneItem(BaseModel):
+    section_id: uuid.UUID  # = zone_id de zone_inventory (D4)
+    quantity: int = Field(ge=1)
+
+
+class CreateHoldRequest(BaseModel):
+    event_id: uuid.UUID
+    seat_ids: list[uuid.UUID] = Field(default_factory=list, max_length=50)
+    zones: list[ZoneItem] = Field(default_factory=list, max_length=10)
+
+
+def _purchaser(request: Request) -> Identity:
+    identity = request.app.state.identity.current(request)
+    if not identity.can_purchase:
+        raise Forbidden()
+    return identity
+
+
+def _view(hold: Hold) -> dict:
+    return {
+        "hold_id": str(hold.hold_id),
+        "event_id": str(hold.event_id),
+        "status": hold.status.value,
+        "held_until": hold.held_until.isoformat(),
+        "extension_count": hold.extension_count,
+        "version": hold.version,
+    }
+
+
+@router.post("/holds", status_code=201, summary="Crear un hold de asientos y/o cupos de zona")
+async def create_hold(request: Request, body: CreateHoldRequest):
+    identity = _purchaser(request)
+    service: HoldService = request.app.state.hold_service
+    try:
+        hold = await service.create_hold(
+            identity,
+            event_id=body.event_id,
+            seat_ids=[SeatId(s) for s in body.seat_ids],
+            zones=[(ZoneId(z.section_id), z.quantity) for z in body.zones],
+        )
+    except ValueError as error:  # p. ej. hold sin asientos ni zonas
+        raise InvalidRequest(str(error)) from error
+    return _view(hold)
+
+
+@router.delete("/holds/{hold_id}", summary="Liberar un hold (If-Match con la versión vigente)")
+async def release_hold(request: Request, hold_id: uuid.UUID, if_match: str | None = Header(default=None)):
+    identity = _purchaser(request)
+    try:
+        expected_version = int((if_match or "").strip('"'))
+    except ValueError as error:
+        raise IfMatchRequired() from error
+    service: HoldService = request.app.state.hold_service
+    return _view(await service.release_hold(identity, HoldId(hold_id), expected_version))

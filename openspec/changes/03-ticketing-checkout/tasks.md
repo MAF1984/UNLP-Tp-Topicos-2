@@ -51,13 +51,13 @@ Convenciones:
 
 ## 5. Adaptadores PostgreSQL: inventario y holds
 
-- [ ] 5.1 Migración Alembic con `inventory_section`, `seat`, `zone_inventory` (`CHECK`), `hold` (con `currency`), `seat_allocation` (con `unit_price_minor`) con el índice único parcial `uq_seat_active` y `zone_hold` (con `unit_price_minor`), donde `currency` y `unit_price_minor` son la copia del precio del hold (D4) y son `NULL`-ables a nivel de base por los `INSERT` de los tests; verificar con `\d ticketing.seat_allocation` y que un INSERT duplicado activo falle.
-- [ ] 5.2 Implementar `SeatInventory` (ordenar ids, expirar vencidos, INSERT, traducir la violación de unicidad en `SeatUnavailable`); verificar en verde 2.2, 2.3 y 2.4.
-- [ ] 5.3 Implementar `ZoneInventory` (decremento atómico condicional + `zone_hold`, `ZoneSoldOut`); verificar en verde 2.5.
-- [ ] 5.4 Implementar `HoldRepository` y `UnitOfWork` sobre SQLAlchemy 2 async con mapeo ORM↔dominio y lock optimista por `version`; verificar en verde 2.9 (parte repositorio) y que el ORM no aparezca en `domain/`.
-- [ ] 5.5 Implementar rutas `POST /holds` y `DELETE /holds/{id}` (`If-Match`), el envelope de error `{code,message,request_id}`, el middleware de `X-Request-ID` con bitácora (ADR 005) y `HeaderIdentityAdapter` (401 sin headers, 403 sin rol `CUSTOMER`, propiedad por usuario); verificar en verde 2.2–2.5, 2.9 y 2.11.
-- [ ] 5.6 Implementar `catalog_seed_fake` y el script de siembra con el evento de ejemplo de D3; documentar en `src/backend/ticketing/README.md` el contrato de headers de identidad y de `catalog.event.published.v1`; verificar corriendo el script y consultando el inventario sembrado.
-- [ ] 5.7 Agregar una prueba de humo de latencia de `POST /holds` (p95 menor a 400 ms con el mock, sin concurrencia extrema); verificar que el test mida y pase.
+- [x] 5.1 Migración Alembic con `inventory_section`, `seat`, `zone_inventory` (`CHECK`), `hold` (con `currency`), `seat_allocation` (con `unit_price_minor`) con el índice único parcial `uq_seat_active` y `zone_hold` (con `unit_price_minor`), donde `currency` y `unit_price_minor` son la copia del precio del hold (D4) y son `NULL`-ables a nivel de base por los `INSERT` de los tests; verificar con `\d ticketing.seat_allocation` y que un INSERT duplicado activo falle.
+- [x] 5.2 Implementar `SeatInventory` (ordenar ids, expirar vencidos, INSERT, traducir la violación de unicidad en `SeatUnavailable`); verificar en verde 2.2, 2.3 y 2.4.
+- [x] 5.3 Implementar `ZoneInventory` (decremento atómico condicional + `zone_hold`, `ZoneSoldOut`); verificar en verde 2.5.
+- [x] 5.4 Implementar `HoldRepository` y `UnitOfWork` sobre SQLAlchemy 2 async con mapeo ORM↔dominio y lock optimista por `version`; verificar en verde 2.9 (parte repositorio) y que el ORM no aparezca en `domain/`.
+- [x] 5.5 Implementar rutas `POST /holds` y `DELETE /holds/{id}` (`If-Match`), el envelope de error `{code,message,request_id}`, el middleware de `X-Request-ID` con bitácora (ADR 005) y `HeaderIdentityAdapter` (401 sin headers, 403 sin rol `CUSTOMER`, propiedad por usuario); verificar en verde 2.2–2.5, 2.9 y 2.11.
+- [x] 5.6 Implementar `catalog_seed_fake` y el script de siembra con el evento de ejemplo de D3; documentar en `src/backend/ticketing/README.md` el contrato de headers de identidad y de `catalog.event.published.v1`; verificar corriendo el script y consultando el inventario sembrado.
+- [x] 5.7 Agregar una prueba de humo de latencia de `POST /holds` (p95 menor a 400 ms con el mock, sin concurrencia extrema); verificar que el test mida y pase.
 
 ## 6. Idempotencia en PostgreSQL
 
