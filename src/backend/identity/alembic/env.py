@@ -2,6 +2,7 @@ import asyncio
 import os
 from logging.config import fileConfig
 
+import sqlalchemy as sa
 from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import async_engine_from_config
@@ -30,10 +31,12 @@ def run_migrations_offline() -> None:
         include_schemas=True,
     )
     with context.begin_transaction():
+        context.execute("CREATE SCHEMA IF NOT EXISTS identity")
         context.run_migrations()
 
 
 def do_run_migrations(connection) -> None:
+    connection.execute(sa.text("CREATE SCHEMA IF NOT EXISTS identity"))
     context.configure(
         connection=connection,
         target_metadata=target_metadata,
