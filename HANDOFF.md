@@ -26,7 +26,7 @@ de otra sección, mirá `git log` y `tasks.md`: la verdad está ahí; este archi
 | 9 Circuit Breaker y cliente de Payments | hecha | `a9c21fc` |
 | 10 Órdenes y saga en Ticketing | hecha | `81272e0` (+ `87775e6` HOLD_HAS_ORDER y reintento de deadlocks) |
 | 11 Gateway y contratos | hecha | `7c7e473` |
-| 12 Integración y cierre | 12.1 a 12.5 hechas; **12.6 (ADR 009/011) y archivado en espera** | ver `git log` (`test(e2e): …`) |
+| 12 Integración y cierre | 12.1 a 12.5 hechas; **12.6 (ADR 009/011) y archivado en espera** | `9d675d2` |
 
 ## Tests (todo vía Docker)
 
