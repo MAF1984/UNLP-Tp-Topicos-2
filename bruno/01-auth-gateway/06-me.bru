@@ -1,0 +1,27 @@
+meta {
+  name: 06 Get Profile (Me)
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/auth/me
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{clientAccessToken}}
+}
+
+script:post-response {
+  if (res.getStatus() === 200) {
+    bru.setVar("clientUserId", res.getBody().id);
+  }
+}
+
+tests {
+  test("status 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

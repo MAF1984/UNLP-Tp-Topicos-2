@@ -7,7 +7,41 @@ dependencies = []
 
 [tool.pytest.ini_options]
 minversion = "7.0"
-pythonpath = ["src/backend/gateway"]
+pythonpath = ["src/backend/gateway", "src/backend/identity", "src/backend/tests"]
 testpaths = ["src/backend/tests"]
 asyncio_mode = "strict"
 asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "integration: pruebas contra PostgreSQL real (se omiten en local si no hay BD salvo REQUIRE_INTEGRATION=1)",
+]
+
+[tool.ruff.lint]
+ignore = ["B008"]
+
+[tool.importlinter]
+root_packages = ["gateway_app", "identity_app"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Gateway domain sin dependencias de frameworks"
+type = "forbidden"
+source_modules = ["gateway_app.domain"]
+forbidden_modules = ["fastapi", "starlette", "sqlalchemy", "sqlmodel", "httpx", "jwt", "argon2"]
+
+[[tool.importlinter.contracts]]
+name = "Gateway application sin dependencias de infrastructure"
+type = "forbidden"
+source_modules = ["gateway_app.application"]
+forbidden_modules = ["gateway_app.infrastructure", "fastapi", "starlette", "sqlalchemy", "sqlmodel"]
+
+[[tool.importlinter.contracts]]
+name = "Identity domain sin dependencias de frameworks"
+type = "forbidden"
+source_modules = ["identity_app.domain"]
+forbidden_modules = ["fastapi", "starlette", "sqlalchemy", "sqlmodel", "httpx", "jwt", "argon2"]
+
+[[tool.importlinter.contracts]]
+name = "Identity application sin dependencias de infrastructure"
+type = "forbidden"
+source_modules = ["identity_app.application"]
+forbidden_modules = ["identity_app.infrastructure", "fastapi", "starlette", "sqlalchemy", "sqlmodel"]
