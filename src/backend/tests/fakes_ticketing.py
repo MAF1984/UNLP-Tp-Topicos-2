@@ -8,6 +8,7 @@ import asyncio
 import copy
 import math
 import uuid
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
@@ -27,6 +28,7 @@ from app.application.ports import (
     PriceQuote,
     RefundRepository,
     SeatInventory,
+    TicketRepository,
     UnitOfWork,
     ZoneInventory,
 )
@@ -40,15 +42,17 @@ from app.domain.errors import (
 )
 from app.domain.hold import Hold, HoldStatus
 from app.domain.ids import HoldId, OrderId, SeatId, ZoneId
-from app.domain.order import Order
+from app.domain.order import Order, OrderStatus
+from app.domain.payment_retry import MAX_ATTEMPTS
 from app.domain.refund import Refund
+from app.domain.ticket import Ticket
 from app.infrastructure.tracing import trace_id_var
 from tests.fakes import FakeClock
 
 IDEMPOTENCY_LOCK = timedelta(seconds=30)
 IDEMPOTENCY_RETENTION = timedelta(hours=24)
 _STATE = (
-    "holds", "orders", "refunds", "idempotency", "outbox", "outbox_messages", "inbox", "seat_known", "seat_active", "zone_capacity",
+    "holds", "orders", "refunds", "tickets", "idempotency", "outbox", "outbox_messages", "inbox", "seat_known", "seat_active", "zone_capacity",
     "zone_available", "zone_price",
 )
 
@@ -67,6 +71,7 @@ class InMemoryDb:
         self.refunds: dict[uuid.UUID, Refund] = {}
         self.idempotency: dict[tuple, dict] = {}
         self.outbox: list[tuple[str, str, dict]] = []  # (tipo, aggregate_id, payload) en orden de alta
+        self.tickets: list[Ticket] = []
         self.outbox_messages: dict[str, dict] = {}  # message_id -> mensaje con su estado de publicación
         self.inbox: set[tuple[str, str]] = set()
         self.seat_known: dict[tuple[uuid.UUID, SeatId], int] = {}  # (evento, asiento) -> precio
@@ -97,8 +102,9 @@ class InMemoryDb:
 
 # ------------------------------------------------------------------ repositorios
 class FakeHoldRepository(HoldRepository):
-    def __init__(self, db: InMemoryDb):
+    def __init__(self, db: InMemoryDb, clock=None):
         self._db = db
+        self._clock = clock or FakeClock()
 
     async def add(self, hold: Hold) -> None:
         self._db.holds[hold.hold_id] = copy.deepcopy(hold)
@@ -117,6 +123,28 @@ class FakeHoldRepository(HoldRepository):
         due = [h for h in self._db.holds.values() if h.status == HoldStatus.HELD and h.is_expired(now)]
         due.sort(key=lambda h: h.held_until)
         return [copy.deepcopy(h) for h in due[:limit]]
+
+    async def expire_due(self, now: datetime, limit: int) -> list[HoldId]:
+        """Hold, líneas, cupo, orden PENDING_PAYMENT y su evento: la misma expiración que usa la reserva perezosa."""
+        due = await self.list_due(now, limit)
+        for candidate in due:
+            hold = self._db.holds[candidate.hold_id]
+            hold.expire()
+            for seat in hold.seat_ids:
+                allocation = self._db.seat_active.get((hold.event_id, seat))
+                if allocation is not None and allocation.hold_id == hold.hold_id:
+                    del self._db.seat_active[(hold.event_id, seat)]
+            for zone, qty in hold.zones:
+                self._db.zone_available[zone] += qty
+            for order in self._db.orders.values():
+                if order.hold_id == hold.hold_id and order.status == OrderStatus.PENDING_PAYMENT:
+                    order.transition_to(OrderStatus.EXPIRED)
+                    order.next_payment_attempt_at = None
+                    await FakeOutbox(self._db, self._clock).add(
+                        "ticketing.order.failed.v1", str(order.order_id),
+                        {"order_id": str(order.order_id), "hold_id": str(hold.hold_id), "reason": "EXPIRED", "detail": None},
+                    )
+        return [h.hold_id for h in due]
 
 
 class FakeOrderRepository(OrderRepository):
@@ -140,7 +168,62 @@ class FakeOrderRepository(OrderRepository):
         stored = self._db.orders.get(order.order_id)
         if stored is None or stored.version != expected_version:
             raise StaleVersion()
-        self._db.orders[order.order_id] = copy.deepcopy(order)
+        new = copy.deepcopy(order)
+        # La planificación del reintento no se pisa desde una lectura vieja (igual que en PostgreSQL).
+        new.payment_attempts = stored.payment_attempts
+        pending_without_payment = new.status == OrderStatus.PENDING_PAYMENT and new.payment_id is None
+        new.next_payment_attempt_at = stored.next_payment_attempt_at if pending_without_payment else None
+        self._db.orders[order.order_id] = new
+
+    def _eligible(self, order: Order, now: datetime) -> bool:
+        hold = self._db.holds.get(order.hold_id)
+        return (
+            order.status == OrderStatus.PENDING_PAYMENT and order.payment_id is None
+            and order.payment_attempts < MAX_ATTEMPTS and order.next_payment_attempt_at is not None
+            and order.next_payment_attempt_at <= now
+            and hold is not None and hold.status == HoldStatus.HELD and hold.held_until > now
+        )
+
+    async def claim_payment_retries(self, now: datetime, lease: timedelta, limit: int) -> list[Order]:
+        due = sorted((o for o in self._db.orders.values() if self._eligible(o, now)), key=lambda o: o.next_payment_attempt_at)
+        claimed = []
+        for order in due[:limit]:
+            order.payment_attempts += 1
+            order.next_payment_attempt_at = now + lease
+            claimed.append(copy.deepcopy(order))
+        return sorted(claimed, key=lambda o: str(o.order_id))
+
+    async def defer_payment_retries(self, now: datetime, until: datetime) -> int:
+        count = 0
+        for order in self._db.orders.values():
+            if (order.status == OrderStatus.PENDING_PAYMENT and order.payment_id is None
+                    and order.payment_attempts < MAX_ATTEMPTS and order.next_payment_attempt_at is not None
+                    and order.next_payment_attempt_at <= now):
+                order.next_payment_attempt_at = until
+                count += 1
+        return count
+
+    async def schedule_payment_retry(self, order_id: OrderId, at: datetime | None) -> None:
+        order = self._db.orders.get(order_id)
+        if order and order.status == OrderStatus.PENDING_PAYMENT and order.payment_id is None:
+            order.next_payment_attempt_at = at
+
+    async def release_payment_attempt(self, order_id: OrderId, until: datetime) -> None:
+        order = self._db.orders.get(order_id)
+        if order and order.status == OrderStatus.PENDING_PAYMENT and order.payment_id is None:
+            order.payment_attempts = max(order.payment_attempts - 1, 0)
+            order.next_payment_attempt_at = until
+
+
+class FakeTicketRepository(TicketRepository):
+    def __init__(self, db: InMemoryDb):
+        self._db = db
+
+    async def add_many(self, tickets: list[Ticket]) -> None:
+        self._db.tickets.extend(tickets)
+
+    async def list_by_order(self, order_id: OrderId) -> list[Ticket]:
+        return [t for t in self._db.tickets if t.order_id == order_id]
 
 
 class FakeRefundRepository(RefundRepository):
@@ -155,6 +238,9 @@ class FakeRefundRepository(RefundRepository):
 
     async def get(self, refund_id: uuid.UUID) -> Refund | None:
         return self._db.refunds.get(refund_id)
+
+    async def save(self, refund: Refund) -> None:
+        self._db.refunds[refund.refund_id] = refund
 
 
 # ------------------------------------------------------------------ idempotencia, outbox, inbox
@@ -264,6 +350,15 @@ class FakeSeatInventory(SeatInventory):
     async def confirm(self, hold: Hold) -> None:
         return None  # la asignación pasa de HELD a SOLD; el fake solo necesita que siga ocupada
 
+    async def reacquire(self, hold: Hold, now: datetime) -> None:
+        keys = [(hold.event_id, seat) for seat in sorted(hold.seat_ids, key=str)]
+        for key in keys:
+            current = self._db.seat_active.get(key)
+            if current is not None and current.hold_id != hold.hold_id and current.held_until >= now:
+                raise SeatUnavailable()
+        for key in keys:
+            self._db.seat_active[key] = SeatAllocation(hold.hold_id, datetime.max.replace(tzinfo=now.tzinfo))  # SOLD
+
     async def release(self, hold: Hold, final_status: HoldStatus) -> None:
         for seat in hold.seat_ids:
             key = (hold.event_id, seat)
@@ -294,6 +389,13 @@ class FakeZoneInventory(ZoneInventory):
     async def confirm(self, hold: Hold) -> None:
         return None
 
+    async def reacquire(self, hold: Hold, now: datetime) -> None:
+        for zone, qty in hold.zones:
+            if self._db.zone_available.get(zone, 0) < qty:
+                raise ZoneSoldOut()
+        for zone, qty in hold.zones:
+            self._db.zone_available[zone] -= qty
+
     async def release(self, hold: Hold, final_status: HoldStatus) -> None:
         for zone, qty in hold.zones:
             self._db.zone_available[zone] += qty
@@ -312,9 +414,10 @@ class FakeUnitOfWork(UnitOfWork):
     def __init__(self, db: InMemoryDb, clock=None):
         self._db = db
         self._snapshot: dict | None = None
-        self.holds = FakeHoldRepository(db)
+        self.holds = FakeHoldRepository(db, clock)
         self.orders = FakeOrderRepository(db)
         self.refunds = FakeRefundRepository(db)
+        self.tickets = FakeTicketRepository(db)
         self.outbox = FakeOutbox(db, clock)
         self.inbox = FakeInboxGuard(db)
         self.idempotency = FakeIdempotencyStore(db)
@@ -330,6 +433,18 @@ class FakeUnitOfWork(UnitOfWork):
             await super().__aexit__(exc_type, exc, tb)
         finally:
             self._db.transactions_open -= 1
+
+    @asynccontextmanager
+    async def savepoint(self):
+        snapshot = self._db.snapshot()
+        try:
+            yield
+        except BaseException:
+            self._db.restore(snapshot)  # se revierte solo lo hecho dentro del bloque
+            raise
+
+    async def try_advisory_lock(self, key: int) -> bool:
+        return True  # una sola instancia en memoria
 
     async def commit(self) -> None:
         self._snapshot = None
@@ -350,6 +465,7 @@ class FakePaymentsClient(PaymentsClient):
         self.circuit_open = False
         self.retry_after = 30
         self.script: list = []
+        self.history: list[dict] = []
         self.last_call: dict | None = None
         self.calls_inside_transaction = 0
         self._db = db
@@ -361,6 +477,7 @@ class FakePaymentsClient(PaymentsClient):
     async def create_payment(self, *, order_id: str, amount_minor: int, currency: str) -> dict:
         self.calls += 1
         self.last_call = {"order_id": order_id, "amount_minor": amount_minor, "currency": currency}
+        self.history.append(self.last_call)
         if self._db is not None and self._db.transactions_open:
             self.calls_inside_transaction += 1  # la llamada nunca debe ocurrir dentro de una transacción
         if self.script:

@@ -6,11 +6,12 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app.application.ports import PriceQuote, SeatInventory, ZoneInventory
+from app.application.ports import Clock, PriceQuote, SeatInventory, ZoneInventory
 from app.domain.errors import SeatNotFound, SeatUnavailable, ZoneNotFound, ZoneSoldOut
 from app.domain.hold import Hold, HoldStatus
 from app.domain.ids import SeatId, ZoneId
 from app.infrastructure.adapters.postgres.expiration import expire_holds
+from app.infrastructure.adapters.postgres.outbox import PostgresOutbox
 
 IDS = "CAST(:ids AS uuid[])"
 
@@ -25,8 +26,9 @@ def _single_currency(rows) -> str:
 class PostgresSeatInventory(SeatInventory):
     """Asientos numerados: INSERT con índice único parcial uq_seat_active (D5). Sin locks explícitos."""
 
-    def __init__(self, conn: AsyncConnection):
+    def __init__(self, conn: AsyncConnection, clock: Clock):
         self._conn = conn
+        self._outbox = PostgresOutbox(conn, clock)
 
     async def quote(
         self, event_id: uuid.UUID, seat_ids: Sequence[SeatId], zones: Sequence[tuple[ZoneId, int]]
@@ -60,7 +62,7 @@ class PostgresSeatInventory(SeatInventory):
             ),
             {"e": hold.event_id, "now": now, "ids": seat_ids},
         )
-        await expire_holds(self._conn, [r.hold_id for r in stale.all()])
+        await expire_holds(self._conn, [r.hold_id for r in stale.all()], self._outbox)
         for seat_id in seat_ids:
             try:
                 async with self._conn.begin_nested():
@@ -83,6 +85,40 @@ class PostgresSeatInventory(SeatInventory):
             {"h": hold.hold_id.value},
         )
 
+    async def reacquire(self, hold: Hold, now: datetime) -> None:
+        """Pago tardío (D10): inserta una nueva asignación SOLD por asiento. Una violación de `uq_seat_active` significa que
+        otro cliente ya lo compró o lo retiene (SeatUnavailable); el llamador revierte todo con un savepoint."""
+        if not hold.seat_ids:
+            return
+        seat_ids = sorted((s.value for s in hold.seat_ids), key=str)
+        stale = await self._conn.execute(
+            text(
+                "SELECT DISTINCT hold_id FROM seat_allocation WHERE event_id = :e AND status = 'HELD' "
+                f"AND held_until < :now AND seat_id = ANY({IDS})"
+            ),
+            {"e": hold.event_id, "now": now, "ids": seat_ids},
+        )
+        await expire_holds(self._conn, [r.hold_id for r in stale.all()], self._outbox)
+        await self._conn.execute(
+            text(f"DELETE FROM seat_allocation WHERE hold_id = :h AND status = 'EXPIRED' AND seat_id = ANY({IDS})"),
+            {"h": hold.hold_id.value, "ids": seat_ids},
+        )
+        for seat_id in seat_ids:
+            try:
+                async with self._conn.begin_nested():
+                    await self._conn.execute(
+                        text(
+                            "INSERT INTO seat_allocation (hold_id, event_id, seat_id, status, held_until, unit_price_minor) "
+                            "VALUES (:h, :e, :s, 'SOLD', :until, :price)"
+                        ),
+                        {"h": hold.hold_id.value, "e": hold.event_id, "s": seat_id, "until": hold.held_until,
+                         "price": hold.unit_prices[str(seat_id)]},
+                    )
+            except IntegrityError as error:
+                if "uq_seat_active" in str(error.orig):
+                    raise SeatUnavailable() from error
+                raise
+
     async def release(self, hold: Hold, final_status: HoldStatus) -> None:
         await self._conn.execute(
             text("UPDATE seat_allocation SET status = :s WHERE hold_id = :h AND status = 'HELD'"),
@@ -93,8 +129,9 @@ class PostgresSeatInventory(SeatInventory):
 class PostgresZoneInventory(ZoneInventory):
     """Zonas: decremento atómico condicional del cupo + zone_hold en la misma transacción (D5)."""
 
-    def __init__(self, conn: AsyncConnection):
+    def __init__(self, conn: AsyncConnection, clock: Clock):
         self._conn = conn
+        self._outbox = PostgresOutbox(conn, clock)
 
     async def quote(
         self, event_id: uuid.UUID, seat_ids: Sequence[SeatId], zones: Sequence[tuple[ZoneId, int]]
@@ -130,7 +167,7 @@ class PostgresZoneInventory(ZoneInventory):
                     text("SELECT DISTINCT hold_id FROM zone_hold WHERE zone_id = :z AND status = 'HELD' AND held_until < :now"),
                     {"z": zone.value, "now": now},
                 )
-                await expire_holds(self._conn, [r.hold_id for r in stale.all()])
+                await expire_holds(self._conn, [r.hold_id for r in stale.all()], self._outbox)
                 if not await self._decrement(zone.value, qty):
                     raise ZoneSoldOut()
             await self._conn.execute(
@@ -146,6 +183,30 @@ class PostgresZoneInventory(ZoneInventory):
         await self._conn.execute(
             text("UPDATE zone_hold SET status = 'SOLD' WHERE hold_id = :h AND status = 'HELD'"), {"h": hold.hold_id.value}
         )
+
+    async def reacquire(self, hold: Hold, now: datetime) -> None:
+        """Pago tardío (D10): decremento atómico condicional del cupo y una nueva fila SOLD por zona."""
+        for zone, qty in sorted(hold.zones, key=lambda item: str(item[0])):
+            if not await self._decrement(zone.value, qty):
+                stale = await self._conn.execute(
+                    text("SELECT DISTINCT hold_id FROM zone_hold WHERE zone_id = :z AND status = 'HELD' AND held_until < :now"),
+                    {"z": zone.value, "now": now},
+                )
+                await expire_holds(self._conn, [r.hold_id for r in stale.all()], self._outbox)
+                if not await self._decrement(zone.value, qty):
+                    raise ZoneSoldOut()
+            await self._conn.execute(
+                text("DELETE FROM zone_hold WHERE hold_id = :h AND zone_id = :z AND status = 'EXPIRED'"),
+                {"h": hold.hold_id.value, "z": zone.value},
+            )
+            await self._conn.execute(
+                text(
+                    "INSERT INTO zone_hold (hold_id, zone_id, qty, status, held_until, unit_price_minor) "
+                    "VALUES (:h, :z, :q, 'SOLD', :until, :price)"
+                ),
+                {"h": hold.hold_id.value, "z": zone.value, "q": qty, "until": hold.held_until,
+                 "price": hold.unit_prices[str(zone)]},
+            )
 
     async def release(self, hold: Hold, final_status: HoldStatus) -> None:
         rows = await self._conn.execute(

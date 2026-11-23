@@ -121,8 +121,8 @@ services:
       DATABASE_URL: postgresql+asyncpg://ticketing_svc:${TICKETING_DB_PASSWORD:-ticketing_dev_pw}@postgres:5432/${POSTGRES_DB:-ticketera_db}
       # Solo para el arnés de pruebas (crea y migra la base ticketera_test). Nunca para runtime.
       TEST_ADMIN_URL: postgresql+asyncpg://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-secret_password}@postgres:5432/postgres
-      # Relay del Outbox hacia RabbitMQ (D9); las pruebas no lo activan
-      OUTBOX_RELAY_ENABLED: "true"
+      # Tareas de fondo: relay del Outbox, reintento de pagos, expiración y consumidor de Payments (las pruebas no las activan)
+      TICKETING_BACKGROUND_ENABLED: "true"
       # Cliente de Payments y Circuit Breaker (D8); los demás parámetros BREAKER_* tienen los valores de D8 por defecto
       PAYMENTS_BASE_URL: ${PAYMENTS_BASE_URL:-http://payments:8000}
       RABBITMQ_HOST: rabbitmq

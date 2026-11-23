@@ -3,7 +3,7 @@ from collections.abc import Callable, Sequence
 
 from app.application.ports import Clock, IdempotencyRequest, UnitOfWork
 from app.application.views import hold_view
-from app.domain.errors import HoldNotFound, InvalidTransition, StaleVersion
+from app.domain.errors import HoldNotFound
 from app.domain.hold import Hold, HoldStatus
 from app.domain.identity import Identity
 from app.domain.ids import HoldId, SeatId, UserId, ZoneId
@@ -68,27 +68,7 @@ class HoldService:
         return hold
 
     async def expire_due(self, limit: int = 100) -> int:
-        """Expira los holds vencidos que el job encuentra; devuelve cuántos expiró.
-
-        La corrección no depende de este ciclo (la disponibilidad evalúa held_until). Cada hold va en su
-        propia transacción; si otro proceso ya lo resolvió (StaleVersion o transición inválida), se omite.
-        """
-        now = self._clock.now()
+        """Expira los holds vencidos del lote (hold, líneas, cupo, orden y su evento: la misma expiración que la reserva
+        perezosa de D5). La corrección no depende de este ciclo: la disponibilidad evalúa held_until."""
         async with self._uow_factory() as uow:
-            due = await uow.holds.list_due(now, limit)
-        expired = 0
-        for candidate in due:
-            try:
-                async with self._uow_factory() as uow:
-                    hold = await uow.holds.get(candidate.hold_id)
-                    if hold is None or hold.status != HoldStatus.HELD or not hold.is_expired(now):
-                        continue
-                    expected = hold.version
-                    hold.expire()
-                    await uow.holds.save(hold, expected)
-                    for strategy in uow.inventory:
-                        await strategy.release(hold, HoldStatus.EXPIRED)
-                expired += 1
-            except (StaleVersion, InvalidTransition):
-                continue
-        return expired
+            return len(await uow.holds.expire_due(self._clock.now(), limit))

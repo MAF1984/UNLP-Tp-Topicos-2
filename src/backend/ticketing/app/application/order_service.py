@@ -1,13 +1,25 @@
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import timedelta
 
+from app.application.order_failure import fail_pending_order
 from app.application.ports import Clock, IdempotencyRequest, PaymentsClient, UnitOfWork
-from app.domain.errors import HoldExpired, HoldNotFound, PaymentsCallFailed, PaymentsRejected
+from app.domain.errors import (
+    HoldExpired,
+    HoldNotFound,
+    OrderNotFound,
+    PaymentsCallFailed,
+    PaymentsRejected,
+    PaymentsUnavailable,
+    StaleVersion,
+)
 from app.domain.hold import HoldStatus
 from app.domain.identity import Identity
 from app.domain.ids import HoldId, OrderId, UserId
-from app.domain.order import Order, OrderStatus
+from app.domain.order import Order
+from app.domain.payment_retry import retry_delay_s
+from app.domain.ticket import Ticket
 
 logger = logging.getLogger("ticketing.orders")
 
@@ -51,7 +63,7 @@ class OrderService:
 
             # El total sale de la copia del precio del hold, no del catálogo vigente (D4).
             order = Order.create(OrderId.new(), hold.hold_id, UserId.parse(identity.user_id), hold.price())
-            order.payment_attempts = 1  # el intento inicial a Payments queda contado
+            order.start_first_payment_attempt(now)  # cuenta el intento inicial y lo protege con un lease de 15 s
             await uow.orders.add(order)
 
             body = {
@@ -77,39 +89,39 @@ class OrderService:
         except PaymentsRejected as error:
             # Payments respondió 4xx: el rechazo es DEFINITIVO (reintentar con la misma clave no cambiaría nada).
             detail = f"{error.status} {error.upstream_code}".strip() if error.upstream_code else str(error.status)
-            await self._fail_order(order.order_id, "PAYMENTS_REJECTED", detail)
+            await fail_pending_order(self._uow_factory, order.order_id, "PAYMENTS_REJECTED", detail)
+            return
+        except PaymentsUnavailable as error:
+            # El breaker se abrió entre la consulta previa y la llamada: no se consumió un intento real de Payments.
+            async with self._uow_factory() as uow:
+                await uow.orders.release_payment_attempt(
+                    order.order_id, self._clock.now() + timedelta(seconds=error.retry_after)
+                )
             return
         except PaymentsCallFailed:
             # Falla transitoria (timeout, conexión, 5xx): la orden sigue PENDING_PAYMENT y la resuelve la saga
-            # (reintento acotado o expiración).
+            # (reintento acotado o expiración). El primer reintento queda a 2 s ±25 % (el lease ya no rige).
             logger.warning("Falló la llamada a Payments", extra={"order_id": str(order.order_id)})
+            delay = retry_delay_s(attempts_made=1)
+            async with self._uow_factory() as uow:
+                await uow.orders.schedule_payment_retry(order.order_id, self._clock.now() + timedelta(seconds=delay))
             return
 
-        async with self._uow_factory() as uow:
-            stored = await uow.orders.get(order.order_id)
-            expected_version = stored.version
-            stored.register_payment(result["payment_id"])  # el estado NO cambia: solo lo hacen los eventos
-            await uow.orders.save(stored, expected_version)
+        for _ in range(3):  # un StaleVersion (p. ej. el reintento guardó a la vez) se resuelve releyendo la orden
+            try:
+                async with self._uow_factory() as uow:
+                    stored = await uow.orders.get(order.order_id)
+                    expected_version = stored.version
+                    stored.register_payment(result["payment_id"])  # el estado NO cambia: solo lo hacen los eventos
+                    await uow.orders.save(stored, expected_version)
+                return
+            except StaleVersion:
+                continue
 
-    async def _fail_order(self, order_id: OrderId, reason: str, detail: str) -> None:
-        """Orden FAILED con motivo, hold liberado (si sigue HELD) y evento `ticketing.order.failed.v1`."""
+    async def get_order(self, identity: Identity, order_id: OrderId) -> tuple[Order, list[Ticket]]:
+        """La orden y sus tickets, solo para su dueño (si no, OrderNotFound)."""
         async with self._uow_factory() as uow:
             order = await uow.orders.get(order_id)
-            if order is None or order.status != OrderStatus.PENDING_PAYMENT:
-                return
-            expected_version = order.version
-            order.fail(reason, detail)
-            await uow.orders.save(order, expected_version)
-            hold = await uow.holds.get(order.hold_id)
-            if hold is not None and hold.status == HoldStatus.HELD:
-                hold_version = hold.version
-                hold.release(hold_version)
-                await uow.holds.save(hold, hold_version)
-                for strategy in uow.inventory:
-                    await strategy.release(hold, HoldStatus.RELEASED)
-            await uow.outbox.add(
-                "ticketing.order.failed.v1",
-                str(order_id),
-                {"order_id": str(order_id), "hold_id": str(order.hold_id), "reason": reason, "detail": detail},
-            )
-        logger.warning("Orden %s fallida: %s (%s)", order_id, reason, detail)
+            if order is None or str(order.user_id) != identity.user_id:
+                raise OrderNotFound()
+            return order, await uow.tickets.list_by_order(order_id)

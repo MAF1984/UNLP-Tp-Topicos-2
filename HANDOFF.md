@@ -1,6 +1,6 @@
 # HANDOFF — change `03-ticketing-checkout`
 
-Estado para retomar el trabajo sin contexto previo. **Actualizado hasta: sección 9 (Circuit Breaker y cliente de Payments).** Si leés esto después
+Estado para retomar el trabajo sin contexto previo. **Actualizado hasta: sección 10 (Órdenes y saga en Ticketing).** Si leés esto después
 de otra sección, mirá `git log` y `tasks.md`: la verdad está ahí; este archivo es el resumen.
 
 ## Dónde estamos
@@ -24,15 +24,13 @@ de otra sección, mirá `git log` y `tasks.md`: la verdad está ahí; este archi
 | 7 Outbox, inbox y RabbitMQ | hecha | `e725489` |
 | 8 Payments | hecha (el reembolso en tres pasos está en el commit que agrega este archivo) | `d24a4ce` |
 | 9 Circuit Breaker y cliente de Payments | hecha | ver `git log` (`feat(ticketing): circuit breaker…`) |
-| 10 Órdenes y saga en Ticketing | pendiente | |
+| 10 Órdenes y saga en Ticketing | hecha | ver `git log` (`feat(ticketing): órdenes y saga…`) |
 | 11 Gateway y contratos | pendiente | |
 | 12 Integración y cierre | pendiente | |
 
 ## Tests (todo vía Docker)
 
-- Ticketing: `docker compose run --rm ticketing pytest tests/<archivo>`. Hoy: 304 passed + **10 rojos a propósito**
-  (órdenes `test_orders_state.py`, `test_idempotency_orders.py` y el test de expiración de `test_stale_version.py`):
-  se ponen en verde en la sección 10 (rutas de órdenes) y 10.10 (`ExpirationService`).
+- Ticketing: `docker compose run --rm ticketing pytest tests/<archivo>`. Hoy: **381 passed, 0 rojos** (la sección 2 completa quedó en verde).
 - Payments: `docker compose run --rm payments pytest tests` → 126 passed.
 - Lint: `docker compose run --rm ticketing ruff check .` (config única en el `pyproject.toml` de la raíz).
 - Cada servicio solo colecta sus tests (`collect_ignore_glob` en `src/backend/tests/conftest.py` según `SERVICE_NAME`);
@@ -45,7 +43,8 @@ de otra sección, mirá `git log` y `tasks.md`: la verdad está ahí; este archi
 
 `docker compose up -d` levanta postgres, redis, rabbitmq, gateway, ticketing y payments (sin puertos publicados para estos
 dos). La base de desarrollo está en la última migración (`alembic upgrade head` por servicio). Las tareas de fondo se
-activan por variables de Compose (`OUTBOX_RELAY_ENABLED` en Ticketing, `PAYMENTS_BACKGROUND_ENABLED` en Payments).
+activan por variables de Compose (`TICKETING_BACKGROUND_ENABLED` en Ticketing —relay, reintento de pagos, expiración y consumidor—,
+`PAYMENTS_BACKGROUND_ENABLED` en Payments).
 Cada vez que se verifica en vivo, hay que limpiar los datos de prueba y purgar las colas.
 
 ## Decisiones vigentes (todas aceptadas por el equipo)
@@ -70,14 +69,17 @@ Cada vez que se verifica en vivo, hay que limpiar los datos de prueba y purgar l
   Parámetros por variables `BREAKER_*` (ver `src/backend/ticketing/README.md`). `app.state.payments_client` ya está cableado (se usa en 10.2).
 - Outbox/inbox/relay/consumidor están replicados en cada servicio (database-per-service, sin librería compartida).
 
+- Saga de órdenes (sección 10): `PaymentEventsHandler` + `process_event_retrying` (un `StaleVersion` se resuelve releyendo). **Orden de escritura fijo hold →
+  líneas → orden** (el mismo de la expiración) para no provocar deadlocks, y **lectura consistente** orden/hold/orden. Pago tardío = readquirir
+  dentro de un `savepoint` (inserta asignaciones `SOLD` nuevas) o `FAILED_LATE_PAYMENT` + reembolso. `ExpirationService` (advisory lock, lotes con
+  SKIP LOCKED, limpieza de claves) y la reserva perezosa comparten `expire_holds`, que también expira la orden y publica el evento.
+- Reintento del pago: la orden nace con un lease de 15 s; `PaymentRetryService` hace claim con `FOR UPDATE SKIP LOCKED`, llama fuera de transacción,
+  backoff 2/4/8 s ±25 % y como máximo 4 intentos en total. `OrderRepository.save` nunca pisa `payment_attempts` ni `next_payment_attempt_at`.
+
 ## Pendientes y avisos para quien siga
 
-- **Sección 10.10 (expiración):** la ruta perezosa (`expire_holds` al reservar) y el job comparten la expiración de la orden
-  (orden `PENDING_PAYMENT` → `EXPIRED` + `ticketing.order.failed.v1` por Outbox). Hoy `expire_holds` no toca órdenes porque la tabla
-  `orders` llega en 10.1. `ExpirationService.run_once()` también debe invocar `IdempotencyCleanupService.run_once()`.
-- **Interfaces que asumen los tests de la sección 2:** `PaymentsClient.create_payment(*, order_id, amount_minor, currency) -> dict` y
-  `ensure_available()` antes de persistir (implementadas en 4.1, 9.2 y 9.3); `create_app(payments_client=...)` (hecho);
-  `app.state.expiration_service.run_once()` (pendiente: 10.10).
+- **Próximo:** sección 11 (el Gateway enruta `/holds` y `/orders` hacia Ticketing y reescribe los headers `X-User-*`; contratos) y sección 12
+  (integración y cierre: pruebas de punta a punta, rendimiento, ADRs 009 y 011 a *Aceptado*, archivar el change).
 - **CI del equipo:** el pipeline actual solo instala las dependencias del gateway y corre `pytest` en la raíz. Los tests de
   Ticketing/Payments necesitan Postgres/RabbitMQ y sus dependencias: se corren con Docker Compose. Cambiar el pipeline es decisión del
   equipo (no se tocó). Antes del PR hay que acordar cómo se ejecutan.

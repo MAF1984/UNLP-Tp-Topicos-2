@@ -144,10 +144,10 @@ Si Payments rechaza la solicitud con un error 4xx (salvo 408 y 429) después de 
 - **AND** se registra `ticketing.order.failed.v1` con el motivo
 - **AND** el reintento acotado no vuelve a llamar a Payments por esa orden
 
-#### Scenario: El hold ya no estaba activo
-- **GIVEN** un rechazo 4xx de Payments cuando el hold ya había vencido y fue expirado
+#### Scenario: El hold ya había vencido
+- **GIVEN** un rechazo 4xx de Payments que llega cuando el hold ya venció y la expiración ya pasó la orden a `EXPIRED`
 - **WHEN** se procesa el rechazo
-- **THEN** la orden queda `FAILED` y el inventario no se libera por segunda vez
+- **THEN** la orden queda `EXPIRED` (ya estaba resuelta: no pasa a `FAILED`) y el inventario no se libera por segunda vez
 
 ### Requirement: Reintento acotado del inicio de pago
 Mientras una orden esté `PENDING_PAYMENT` sin pago registrado y con el hold vigente, el sistema SHALL reintentar la creación del pago con la misma clave de idempotencia, con backoff creciente y un máximo de 3 reintentos, respetando el estado del Circuit Breaker.

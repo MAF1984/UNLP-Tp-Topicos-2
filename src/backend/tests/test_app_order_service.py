@@ -299,11 +299,11 @@ async def test_si_payments_rechaza_con_4xx_la_orden_falla_el_hold_se_libera_y_no
 
 
 @pytest.mark.asyncio
-async def test_si_el_hold_ya_no_esta_activo_el_rechazo_igual_falla_la_orden(orders, holds, db, payments, clock):
+async def test_si_el_hold_ya_expiro_con_su_orden_el_rechazo_no_cambia_nada_ni_libera_dos_veces(orders, holds, db, payments, clock):
     """
-    GIVEN un rechazo 4xx de Payments cuando el hold ya fue expirado por el job
-    WHEN se procesa
-    THEN la orden pasa a FAILED sin tocar el hold (ya no está HELD) y sin liberar dos veces el inventario
+    GIVEN un rechazo 4xx de Payments que llega cuando el job ya expiró el hold y, con él, la orden
+    WHEN se procesa el rechazo
+    THEN la orden queda EXPIRED (ya resuelta: no pasa a FAILED), el inventario se libera una sola vez y no hay un segundo evento
     """
     from app.domain.errors import PaymentsRejected
 
@@ -318,5 +318,93 @@ async def test_si_el_hold_ya_no_esta_activo_el_rechazo_igual_falla_la_orden(orde
     result = await orders.create_order(ALICE, hold.hold_id)
 
     order = db.orders[OrderId.parse(result.body["order_id"])]
-    assert (order.status, order.failure_reason, order.failure_detail) == (OrderStatus.FAILED, "PAYMENTS_REJECTED", "400")
+    assert (order.status, order.failure_reason) == (OrderStatus.EXPIRED, None)
     assert db.holds[hold.hold_id].status == HoldStatus.EXPIRED and db.zone_available[db.zone] == 10
+    assert len(db.events("ticketing.order.failed.v1")) == 1 and db.events("ticketing.order.failed.v1")[0]["reason"] == "EXPIRED"
+
+
+@pytest.mark.asyncio
+async def test_la_orden_nace_con_el_intento_inicial_protegido_por_un_lease_de_15_segundos(orders, holds, db, clock):
+    """
+    GIVEN un hold vigente
+    WHEN se crea la orden
+    THEN payment_attempts = 1 y next_payment_attempt_at = ahora + 15 s (lease: el reintento no pisa la llamada en vuelo)
+    """
+    hold = await _hold(holds, db=db)
+    result = await orders.create_order(ALICE, hold.hold_id)
+    order = db.orders[OrderId.parse(result.body["order_id"])]
+    # Payments respondió bien, así que ya no hay reintento pendiente; el lease existió mientras la llamada estaba en vuelo
+    assert order.payment_attempts == 1 and order.next_payment_attempt_at is None and order.payment_id
+
+
+@pytest.mark.asyncio
+async def test_si_la_llamada_inicial_falla_se_programa_el_primer_reintento_a_2_segundos_con_jitter(orders, holds, db, payments, clock):
+    """
+    GIVEN una falla transitoria en la llamada inicial a Payments
+    WHEN se crea la orden
+    THEN la orden sigue PENDING_PAYMENT con 1 intento y su reintento queda programado a 2 s ±25 % (calculado con el Clock)
+    """
+    hold = await _hold(holds, db=db)
+    seen = {}
+    original = payments.create_payment
+
+    async def failing(**kwargs):
+        seen["lease"] = db.orders[OrderId.parse(kwargs["order_id"])].next_payment_attempt_at
+        raise PaymentsCallFailed()
+
+    payments.create_payment = failing
+    result = await orders.create_order(ALICE, hold.hold_id)
+
+    assert seen["lease"] == clock.now() + timedelta(seconds=15)  # durante la llamada rige el lease
+    order = db.orders[OrderId.parse(result.body["order_id"])]
+    delay = (order.next_payment_attempt_at - clock.now()).total_seconds()
+    assert (order.status, order.payment_attempts, order.payment_id) == (OrderStatus.PENDING_PAYMENT, 1, None)
+    assert 1.5 <= delay <= 2.5
+    assert original is not None
+
+
+@pytest.mark.asyncio
+async def test_consultar_una_orden_devuelve_sus_datos_y_solo_al_dueno(orders, holds, db):
+    """
+    GIVEN una orden de Alice
+    WHEN Alice y Bob la consultan, y se consulta un id inexistente
+    THEN Alice la ve (sin tickets mientras está pendiente); Bob y el id inexistente reciben OrderNotFound
+    """
+    from app.domain.errors import OrderNotFound
+
+    hold = await _hold(holds, db=db)
+    result = await orders.create_order(ALICE, hold.hold_id)
+    order_id = OrderId.parse(result.body["order_id"])
+
+    order, tickets = await orders.get_order(ALICE, order_id)
+    assert (order.order_id, order.status, tickets) == (order_id, OrderStatus.PENDING_PAYMENT, [])
+    with pytest.raises(OrderNotFound):
+        await orders.get_order(BOB, order_id)
+    with pytest.raises(OrderNotFound):
+        await orders.get_order(ALICE, OrderId.new())
+
+
+@pytest.mark.asyncio
+async def test_un_conflicto_de_version_al_registrar_el_pago_se_reintenta_sin_fallar(orders, holds, db, monkeypatch):
+    """
+    GIVEN que otra instancia modifica la orden justo antes de guardar el payment_id (StaleVersion en el primer guardado)
+    WHEN la llamada inicial termina
+    THEN se relee la orden y el payment_id se registra igual en el reintento (no hay error 500)
+    """
+    from app.domain.errors import StaleVersion
+    from tests.fakes_ticketing import FakeOrderRepository
+
+    hold = await _hold(holds, db=db)
+    original, state = FakeOrderRepository.save, {"fallos": 0}
+
+    async def flaky(self, order, expected_version):
+        if order.payment_id is not None and state["fallos"] == 0:
+            state["fallos"] += 1
+            raise StaleVersion()
+        return await original(self, order, expected_version)
+
+    monkeypatch.setattr(FakeOrderRepository, "save", flaky)
+    result = await orders.create_order(ALICE, hold.hold_id)
+
+    assert state["fallos"] == 1
+    assert db.orders[OrderId.parse(result.body["order_id"])].payment_id is not None

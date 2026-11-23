@@ -117,6 +117,12 @@ class Hold:
         self._require_held("expirar")
         self._bump(HoldStatus.EXPIRED)
 
+    def reacquire(self) -> None:
+        """Pago tardío (D10): un hold EXPIRED cuyo inventario se pudo readquirir pasa a SOLD."""
+        if self.status != HoldStatus.EXPIRED:
+            raise InvalidTransition(f"Hold {self.status}: solo un hold EXPIRED se readquiere")
+        self._bump(HoldStatus.SOLD)
+
     def mark_sold(self) -> None:
         """Pago confirmado: vale aun con held_until vencido si nadie tomó el inventario (D10)."""
         self._require_held("vender")

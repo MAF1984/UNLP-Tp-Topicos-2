@@ -1,10 +1,12 @@
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from enum import StrEnum
 
 from app.domain.errors import InvalidTransition, UnhandledPaymentState
 from app.domain.hold import HoldStatus
 from app.domain.ids import HoldId, OrderId, UserId
 from app.domain.money import Money
+from app.domain.payment_retry import LEASE_SECONDS
 
 
 class OrderStatus(StrEnum):
@@ -44,6 +46,7 @@ class Order:
     version: int = 1
     failure_reason: str | None = None  # motivo si la orden terminó FAILED (p. ej. PAYMENTS_REJECTED)
     failure_detail: str | None = None
+    next_payment_attempt_at: datetime | None = None  # próximo reintento del inicio de pago (o fin del lease)
 
     @classmethod
     def create(cls, order_id: OrderId, hold_id: HoldId, user_id: UserId, total: Money) -> "Order":
@@ -53,16 +56,21 @@ class Order:
         self.status = transition_order(self.status, target)
         self.version += 1
 
+    def start_first_payment_attempt(self, now: datetime) -> None:
+        """Cuenta el intento inicial a Payments y lo protege con un lease (sin reintento mientras está en vuelo)."""
+        self.payment_attempts = 1
+        self.next_payment_attempt_at = now + timedelta(seconds=LEASE_SECONDS)
+
     def fail(self, reason: str, detail: str | None = None) -> None:
         """PENDING_PAYMENT → FAILED registrando el motivo (estado final)."""
         self.transition_to(OrderStatus.FAILED)
         self.failure_reason, self.failure_detail = reason, detail
 
     def register_payment(self, payment_id: str) -> None:
-        """Guarda el payment_id una sola vez (idempotente ante el mismo valor)."""
+        """Guarda el payment_id una sola vez (idempotente); también en una orden EXPIRED (pago tardío)."""
         if self.payment_id == payment_id:
             return
-        if self.payment_id is not None or self.status != OrderStatus.PENDING_PAYMENT:
+        if self.payment_id is not None or self.status not in (OrderStatus.PENDING_PAYMENT, OrderStatus.EXPIRED):
             raise InvalidTransition("La orden ya tiene otro pago registrado o dejó de estar pendiente")
         self.payment_id = payment_id
         self.version += 1

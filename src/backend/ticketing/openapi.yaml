@@ -306,6 +306,13 @@ components:
         total_minor: {type: integer, minimum: 0}
         currency: {type: string, example: ARS}
         version: {type: integer, minimum: 1}
+        failure_reason:
+          type: string
+          description: Motivo si la orden terminó FAILED (PAYMENT_FAILED o PAYMENTS_REJECTED); ausente en otro caso
+        failure_detail:
+          type: string
+          nullable: true
+          description: Detalle del motivo (p. ej. el estado HTTP y el código que devolvió Payments)
         tickets:
           type: array
           items: {$ref: "#/components/schemas/Ticket"}

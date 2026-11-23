@@ -4,7 +4,11 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+from app.application.expiration_service import ExpirationService
 from app.application.hold_service import HoldService
+from app.application.order_service import OrderService
+from app.application.payment_events_handler import PaymentEventsHandler
+from app.application.payment_retry_service import PaymentRetryService
 from app.application.ports import Clock, IdentityPort, PaymentsClient
 from app.infrastructure.adapters.circuit_breaker import CircuitBreaker, CircuitBreakerPaymentsClient
 from app.infrastructure.adapters.identity_header import HeaderIdentityAdapter
@@ -14,8 +18,8 @@ from app.infrastructure.adapters.postgres.uow import PostgresUnitOfWork
 from app.infrastructure.adapters.system_clock import SystemClock
 from app.infrastructure.api.errors import register_error_handlers
 from app.infrastructure.api.middlewares.request_logging import RequestLoggingMiddleware
-from app.infrastructure.api.routes import health, holds
-from app.infrastructure.background import BackgroundTasks, relay_enabled
+from app.infrastructure.api.routes import health, holds, orders
+from app.infrastructure.background import BackgroundTasks, background_enabled
 from app.infrastructure.payments_settings import PaymentsClientSettings
 
 SERVICE_SCHEMA = "ticketing"
@@ -50,8 +54,11 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         background = None
-        if engine is not None and relay_enabled():  # relay del Outbox hacia RabbitMQ (D9)
-            background = BackgroundTasks(lambda: PostgresUnitOfWork(engine, clock), clock)
+        if engine is not None and background_enabled():  # relay, reintento de pagos, expiración y consumidor
+            background = BackgroundTasks(
+                lambda: PostgresUnitOfWork(engine, clock), clock,
+                app.state.payment_retry_service, app.state.expiration_service, app.state.payment_events_handler,
+            )
             background.start()
         yield
         if background is not None:
@@ -72,12 +79,18 @@ def create_app(
     if engine is not None:
         app.state.hold_service = HoldService(uow_factory=lambda: PostgresUnitOfWork(engine, clock), clock=clock)
         app.state.idempotency_store = PostgresIdempotencyStore(engine)  # begin/release en su propia transacción
+        uow_factory = lambda: PostgresUnitOfWork(engine, clock)  # noqa: E731
+        app.state.order_service = OrderService(uow_factory=uow_factory, payments=payments_client, clock=clock)
+        app.state.payment_retry_service = PaymentRetryService(uow_factory, payments_client, clock)
+        app.state.payment_events_handler = PaymentEventsHandler(uow_factory, clock)
+        app.state.expiration_service = ExpirationService(uow_factory, clock)
 
     # Middleware transversal: X-Request-ID y bitácora HTTP (ADR 005)
     app.add_middleware(RequestLoggingMiddleware)
     register_error_handlers(app)
     app.include_router(health.router)
     app.include_router(holds.router)
+    app.include_router(orders.router)
     return app
 
 

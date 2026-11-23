@@ -3,17 +3,20 @@ from datetime import datetime
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app.application.ports import HoldRepository
+from app.application.ports import Clock, HoldRepository
 from app.domain.errors import StaleVersion
 from app.domain.hold import Hold, HoldStatus
 from app.domain.ids import HoldId, SeatId, UserId, ZoneId
+from app.infrastructure.adapters.postgres.expiration import expire_holds
+from app.infrastructure.adapters.postgres.outbox import PostgresOutbox
 
 
 class PostgresHoldRepository(HoldRepository):
     """Persistencia del agregado Hold con lock optimista por `version` y mapeo manual fila <-> dominio."""
 
-    def __init__(self, conn: AsyncConnection):
+    def __init__(self, conn: AsyncConnection, clock: Clock):
         self._conn = conn
+        self._outbox = PostgresOutbox(conn, clock)
 
     async def add(self, hold: Hold) -> None:
         await self._conn.execute(
@@ -87,3 +90,16 @@ class PostgresHoldRepository(HoldRepository):
         holds = [await self.get(HoldId(i)) for i in ids]
         return [h for h in holds if h is not None]
 
+
+    async def expire_due(self, now: datetime, limit: int) -> list[HoldId]:
+        ids = (
+            await self._conn.execute(
+                text(
+                    "SELECT hold_id FROM hold WHERE status = 'HELD' AND held_until < :now "
+                    "ORDER BY held_until LIMIT :n FOR UPDATE SKIP LOCKED"
+                ),
+                {"now": now, "n": limit},
+            )
+        ).scalars().all()
+        await expire_holds(self._conn, ids, self._outbox)  # la misma expiración que la reserva perezosa
+        return [HoldId(i) for i in ids]

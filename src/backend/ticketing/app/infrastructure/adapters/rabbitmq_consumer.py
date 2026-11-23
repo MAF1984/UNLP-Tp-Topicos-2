@@ -6,7 +6,7 @@ from collections.abc import Callable
 import aio_pika
 from aio_pika.abc import AbstractChannel, AbstractIncomingMessage, AbstractQueue
 
-from app.application.event_consumer import Handler, RetryPolicy, process_event
+from app.application.event_consumer import Handler, RetryPolicy, process_event_retrying
 from app.application.ports import UnitOfWork
 from app.infrastructure.adapters.rabbitmq_topology import QUORUM, ConsumerSpec, dlq_name, wait_queue_name
 
@@ -51,7 +51,7 @@ class RabbitMQConsumer:
         envelope = json.loads(incoming.body)
         attempt = int((incoming.headers or {}).get("x-attempt", 0)) + 1  # número de esta entrega
         try:
-            await process_event(self._uow_factory, envelope, self._name, self._handler)
+            await process_event_retrying(self._uow_factory, envelope, self._name, self._handler)
         except Exception as error:  # noqa: BLE001 - cualquier falla del handler se reintenta o va a la DLQ
             await self._on_failure(incoming, attempt, error)
         await incoming.ack()

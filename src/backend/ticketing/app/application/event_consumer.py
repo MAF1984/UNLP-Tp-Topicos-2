@@ -3,6 +3,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from app.application.ports import UnitOfWork
+from app.domain.errors import StaleVersion
 
 MAX_ATTEMPTS = 5
 
@@ -41,3 +42,17 @@ async def process_event(
             return False
         await handler(uow, envelope)
     return True
+
+
+async def process_event_retrying(
+    uow_factory: Callable[[], UnitOfWork], envelope: dict, consumer: str, handler: Handler, attempts: int = 3
+) -> bool:
+    """`process_event` que, ante un `StaleVersion` (otra transacción cambió el agregado entre la lectura y el guardado,
+    p. ej. la expiración), vuelve a leer y reintenta en una transacción nueva: gana una y la otra relee (D5, D10)."""
+    for attempt in range(1, attempts + 1):
+        try:
+            return await process_event(uow_factory, envelope, consumer, handler)
+        except StaleVersion:
+            if attempt == attempts:
+                raise
+    raise AssertionError("inalcanzable")

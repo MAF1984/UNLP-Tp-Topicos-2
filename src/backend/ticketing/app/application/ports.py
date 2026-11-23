@@ -1,8 +1,9 @@
 import uuid
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 
 from starlette.requests import Request
@@ -13,6 +14,7 @@ from app.domain.ids import HoldId, OrderId, SeatId, ZoneId
 from app.domain.models import ComponentStatus
 from app.domain.order import Order
 from app.domain.refund import Refund
+from app.domain.ticket import Ticket
 
 
 class InfrastructureHealthPort(ABC):
@@ -69,6 +71,11 @@ class InventoryStrategy(ABC):
         """HELD -> RELEASED o EXPIRED, restituyendo el cupo de zona."""
 
     @abstractmethod
+    async def reacquire(self, hold: Hold, now: datetime) -> None:
+        """Pago tardío (D10): readquiere como SOLD el inventario de un hold EXPIRED. Todo o nada: lanza SeatUnavailable
+        o ZoneSoldOut si otro cliente ya lo tomó (el llamador lo ejecuta dentro de un `savepoint`)."""
+
+    @abstractmethod
     async def quote(
         self, event_id: uuid.UUID, seat_ids: Sequence[SeatId], zones: Sequence[tuple[ZoneId, int]]
     ) -> "PriceQuote":
@@ -101,6 +108,12 @@ class HoldRepository(ABC):
     async def list_due(self, now: datetime, limit: int) -> list[Hold]:
         """Holds HELD con held_until < now."""
 
+    @abstractmethod
+    async def expire_due(self, now: datetime, limit: int) -> list[HoldId]:
+        """Expira, en la transacción actual, los holds HELD vencidos (en lotes, FOR UPDATE SKIP LOCKED): hold y líneas
+        EXPIRED, cupo de zona restituido y la orden PENDING_PAYMENT asociada EXPIRED con `ticketing.order.failed.v1` por
+        Outbox. Es la MISMA expiración que ejecuta la reserva perezosa de D5. Devuelve los ids expirados."""
+
 
 class OrderRepository(ABC):
     @abstractmethod
@@ -114,7 +127,35 @@ class OrderRepository(ABC):
 
     @abstractmethod
     async def save(self, order: Order, expected_version: int) -> None:
-        """Lock optimista (StaleVersion)."""
+        """Lock optimista (StaleVersion). Persiste estado, pago y motivo de fallo; NO pisa `payment_attempts` ni
+        `next_payment_attempt_at` (los gestionan los métodos de planificación de abajo) y deja de planificar el
+        reintento cuando la orden ya no está pendiente o ya tiene pago."""
+
+    @abstractmethod
+    async def claim_payment_retries(self, now: datetime, lease: timedelta, limit: int) -> list[Order]:
+        """Reclama órdenes con reintento de pago vencido (PENDING_PAYMENT, sin payment_id, menos de 4 intentos, hold
+        HELD y vigente): suma un intento y adelanta `next_payment_attempt_at` a `now + lease`
+        (FOR UPDATE SKIP LOCKED)."""
+
+    @abstractmethod
+    async def defer_payment_retries(self, now: datetime, until: datetime) -> int:
+        """Reprograma a `until` los reintentos vencidos sin consumir intento (breaker abierto). Devuelve cuántos."""
+
+    @abstractmethod
+    async def schedule_payment_retry(self, order_id: OrderId, at: datetime | None) -> None:
+        """Fija (o borra) el próximo reintento de una orden pendiente y sin pago."""
+
+    @abstractmethod
+    async def release_payment_attempt(self, order_id: OrderId, until: datetime) -> None:
+        """Devuelve el intento reclamado (el breaker se abrió antes de llamar) y reprograma a `until`."""
+
+
+class TicketRepository(ABC):
+    @abstractmethod
+    async def add_many(self, tickets: list[Ticket]) -> None: ...
+
+    @abstractmethod
+    async def list_by_order(self, order_id: OrderId) -> list[Ticket]: ...
 
 
 class RefundRepository(ABC):
@@ -124,6 +165,9 @@ class RefundRepository(ABC):
 
     @abstractmethod
     async def get(self, refund_id: uuid.UUID) -> Refund | None: ...
+
+    @abstractmethod
+    async def save(self, refund: Refund) -> None: ...
 
 
 # --------------------------------------------------------------------------- idempotencia (D6)
@@ -249,6 +293,7 @@ class UnitOfWork(ABC):
     holds: HoldRepository
     orders: OrderRepository
     refunds: RefundRepository
+    tickets: TicketRepository
     outbox: Outbox
     inbox: InboxGuard
     idempotency: IdempotencyStore
@@ -256,6 +301,14 @@ class UnitOfWork(ABC):
 
     async def __aenter__(self) -> "UnitOfWork":
         return self
+
+    @abstractmethod
+    def savepoint(self) -> AbstractAsyncContextManager[None]:
+        """Punto de guardado dentro de la transacción: si el bloque lanza, se revierte solo lo hecho en él."""
+
+    @abstractmethod
+    async def try_advisory_lock(self, key: int) -> bool:
+        """Bloqueo consultivo de transacción (pg_try_advisory_xact_lock): True si esta instancia lo obtuvo."""
 
     async def __aexit__(self, exc_type, exc, tb) -> None:
         if exc_type is None:

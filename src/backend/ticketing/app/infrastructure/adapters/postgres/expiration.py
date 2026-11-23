@@ -6,11 +6,15 @@ from collections.abc import Sequence
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from app.application.ports import Outbox
+
 UUID_ARRAY = "CAST(:ids AS uuid[])"
 
 
-async def expire_holds(conn: AsyncConnection, hold_ids: Sequence[uuid.UUID]) -> None:
-    """Pasa a EXPIRED los holds HELD indicados, sus asignaciones y sus zonas, y restituye el cupo una sola vez.
+async def expire_holds(conn: AsyncConnection, hold_ids: Sequence[uuid.UUID], outbox: Outbox) -> None:
+    """Expira los holds HELD indicados: hold, asignaciones y zonas pasan a EXPIRED, el cupo se restituye una sola vez y la
+    orden PENDING_PAYMENT asociada pasa a EXPIRED con `ticketing.order.failed.v1` por Outbox, todo en la transacción actual.
+    Es la ÚNICA implementación de la expiración: la usan la reserva perezosa de D5 y el job de D12.
 
     Idempotente y seguro bajo concurrencia: solo actúa sobre filas todavía HELD (RETURNING), y toma los
     holds en orden de id para no provocar deadlocks entre transacciones que expiran los mismos holds.
@@ -38,4 +42,17 @@ async def expire_holds(conn: AsyncConnection, hold_ids: Sequence[uuid.UUID]) -> 
         await conn.execute(
             text("UPDATE zone_inventory SET available = available + :qty WHERE zone_id = :z"),
             {"qty": per_zone[zone_id], "z": zone_id},
+        )
+    expired_orders = await conn.execute(
+        text(
+            "UPDATE orders SET status = 'EXPIRED', version = version + 1, next_payment_attempt_at = NULL "
+            f"WHERE hold_id = ANY({UUID_ARRAY}) AND status = 'PENDING_PAYMENT' RETURNING order_id, hold_id"
+        ),
+        params,
+    )
+    for order_id, hold_id in sorted(expired_orders.all(), key=lambda r: str(r.order_id)):
+        await outbox.add(
+            "ticketing.order.failed.v1",
+            str(order_id),
+            {"order_id": str(order_id), "hold_id": str(hold_id), "reason": "EXPIRED", "detail": None},
         )

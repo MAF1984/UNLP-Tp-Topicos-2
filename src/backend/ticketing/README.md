@@ -56,6 +56,17 @@ docker compose run --rm ticketing pytest tests/<archivo>         # tests (base t
 docker compose run --rm ticketing ruff check .
 ```
 
+## Órdenes, saga y tareas de fondo
+
+- `POST /orders` (`Idempotency-Key` obligatoria; cuerpo `{hold_id}`) responde `202` con la orden `PENDING_PAYMENT` y el pago se resuelve
+  por eventos; `GET /orders/{id}` devuelve la orden con sus tickets (si está `PAID`) y el motivo si falló.
+- Consume `payments.payment.succeeded.v1`, `payments.payment.failed.v1`, `payments.refund.completed.v1` y `payments.refund.failed.v1`
+  (cola `ticketing.payments-events`): pago a tiempo, pago tardío (readquiere o reembolsa), pago sobre una orden final (solo reembolso).
+- Publica `ticketing.order.paid.v1`, `ticketing.order.failed.v1` (motivo `PAYMENT_FAILED`, `PAYMENTS_REJECTED` o `EXPIRED`) y
+  `payments.refund.requested.v1`.
+- Las tareas de fondo se activan con `TICKETING_BACKGROUND_ENABLED=true` (Compose): relay del Outbox (`OUTBOX_RELAY_INTERVAL_S`, 1 s),
+  reintento acotado del inicio de pago (`PAYMENT_RETRY_INTERVAL_S`, 1 s), job de expiración (`EXPIRATION_INTERVAL_S`, 30 s) y el consumidor.
+
 ## Cliente de Payments y Circuit Breaker (D8)
 
 `app.state.payments_client` es un `PaymentsHttpClient` (httpx dedicado) decorado con un Circuit Breaker propio. Con el circuito

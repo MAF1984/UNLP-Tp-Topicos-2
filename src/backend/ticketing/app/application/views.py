@@ -1,4 +1,6 @@
 from app.domain.hold import Hold
+from app.domain.order import Order
+from app.domain.ticket import Ticket
 
 
 def hold_view(hold: Hold) -> dict:
@@ -11,3 +13,27 @@ def hold_view(hold: Hold) -> dict:
         "extension_count": hold.extension_count,
         "version": hold.version,
     }
+
+
+def order_view(order: Order, tickets: list[Ticket]) -> dict:
+    """Representación JSON de la orden (GET /orders/{id}): con tickets cuando está PAID y con el motivo si falló."""
+    view = {
+        "order_id": str(order.order_id),
+        "hold_id": str(order.hold_id),
+        "status": order.status.value,
+        "total_minor": order.total.amount_minor,
+        "currency": order.total.currency,
+        "version": order.version,
+        "tickets": [
+            {
+                "ticket_id": str(t.ticket_id),
+                "seat_id": str(t.seat_id) if t.seat_id else None,
+                "zone_id": str(t.zone_id) if t.zone_id else None,
+                "status": t.status,
+            }
+            for t in tickets
+        ],
+    }
+    if order.failure_reason:
+        view["failure_reason"], view["failure_detail"] = order.failure_reason, order.failure_detail
+    return view
