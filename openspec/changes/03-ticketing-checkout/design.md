@@ -56,7 +56,7 @@ Puertos (todos `ABC` en `application/ports.py`, según AGENTS.md):
 | Servicio | Puerto | Responsabilidad |
 |---|---|---|
 | Ticketing | `UnitOfWork` | Transacción corta; expone los repositorios y el Outbox |
-| Ticketing | `InventoryStrategy` (`SeatInventory`, `ZoneInventory`) | `reserve` / `confirm` / `release` por tipo de sección (ADR 011) |
+| Ticketing | `InventoryStrategy` (`SeatInventory`, `ZoneInventory`) | `quote` / `reserve` / `confirm` / `release` por tipo de sección (ADR 011); cada estrategia atiende solo su parte del hold |
 | Ticketing | `HoldRepository`, `OrderRepository`, `RefundRepository` | Persistencia de agregados con `version` |
 | Ticketing | `IdempotencyStore` | `begin`, `complete`, `release` sobre PostgreSQL |
 | Ticketing | `PaymentsClient` | `create_payment(...)`; el breaker lo decora |
@@ -67,9 +67,9 @@ Puertos (todos `ABC` en `application/ports.py`, según AGENTS.md):
 
 **Tiempo:** todo instante (`held_until`, `locked_until`, retención, backoff, expiración) lo entrega el puerto `Clock`, nunca `now()` de la base de datos. El adaptador real (`SystemClock`) devuelve `datetime.now(UTC)` y los tests inyectan `FakeClock`. Los adaptadores PostgreSQL reciben el instante como parámetro (`:now`) y lo compara la consulta; así los tests con `FakeClock` (hold vencido, claves de 24 h, backoff) controlan el tiempo de punta a punta, incluida la base.
 
-Los modelos SQLModel/SQLAlchemy viven solo en `infrastructure/adapters/postgres/`; los repositorios mapean entre ORM y entidades de dominio. Las excepciones de BD se traducen en el adaptador a errores de dominio (violación de `uq_seat_active` → `SeatUnavailable`), nunca se propagan al dominio.
+SQLAlchemy 2 async vive solo en `infrastructure/adapters/postgres/`, usado como **Core con SQL explícito** (`text()`), sin ORM ni modelos declarativos: los repositorios mapean a mano filas y entidades de dominio. Las excepciones de BD se traducen en el adaptador a errores de dominio (violación de `uq_seat_active` → `SeatUnavailable`), nunca se propagan al dominio.
 
-**Alternativa descartada:** usar los modelos SQLModel como entidades de dominio. Ahorra mapeo, pero viola la regla de la capa y acopla las máquinas de estado al ORM.
+**Alternativas descartadas:** (a) usar modelos SQLModel como entidades de dominio: ahorra mapeo, pero viola la regla de la capa y acopla las máquinas de estado al ORM; (b) ORM con mapeo declarativo entre modelos y entidades: el camino crítico depende de sentencias que el ORM oculta (índice único parcial, `UPDATE` condicional de cupo, `UPDATE ... RETURNING`, savepoints), así que se prefiere SQL explícito de Core, que además se lee igual que D5. `sqlmodel` no es dependencia del servicio.
 
 ### D2. Identidad: la resuelve el Gateway; Ticketing la recibe por headers internos
 
@@ -125,7 +125,7 @@ En este change, `catalog_seed_fake.py` carga un mensaje de ese formato en las ta
 
 `hold` es el agregado que ve la API y el que lleva `version`. `seat_allocation` y `zone_hold` llevan además `status` y `held_until` porque el índice parcial y la expiración por asiento los necesitan sin JOIN; se actualizan en la misma transacción que el `hold` por un único camino de guardado del agregado. El test de invariante lo verifica.
 
-**Copia del precio en el hold.** Al crear el hold se toma una copia del precio unitario desde la proyección local de Catalog (`inventory_section.price_minor` y `currency`) y se guarda con el hold: `hold.currency` y, por cada línea, `seat_allocation.unit_price_minor` (un asiento) o `zone_hold.unit_price_minor` (una zona). La copia vive en las líneas y no en una sola columna del hold porque un mismo hold puede mezclar secciones con precios distintos. A partir de ahí, `Hold.price()` calcula el total solo desde esa copia (`Σ unit_price_minor` de los asientos `+ Σ unit_price_minor × qty` de las zonas) y `orders.total_minor` se fija con ese valor: un cambio posterior de precio en el catálogo no altera lo que el cliente ya retuvo ni lo que se cobra, y no se consulta el catálogo al crear la orden. Las estrategias de inventario cotizan el precio vigente (`quote`) únicamente al crear el hold. Las columnas son `NULL`-ables a nivel de base (los `INSERT` a mano de los tests no las informan); el repositorio siempre las escribe y falla si debe calcular un total con una línea sin precio.
+**Copia del precio en el hold.** Al crear el hold se toma una copia del precio unitario desde la proyección local de Catalog (`inventory_section.price_minor` y `currency`) y se guarda con el hold: `hold.currency` y, por cada línea, `seat_allocation.unit_price_minor` (un asiento) o `zone_hold.unit_price_minor` (una zona). La copia vive en las líneas y no en una sola columna del hold porque un mismo hold puede mezclar secciones con precios distintos. A partir de ahí, `Hold.price()` calcula el total solo desde esa copia (`Σ unit_price_minor` de los asientos `+ Σ unit_price_minor × qty` de las zonas) y `orders.total_minor` se fija con ese valor: un cambio posterior de precio en el catálogo no altera lo que el cliente ya retuvo ni lo que se cobra, y no se consulta el catálogo al crear la orden. Decisión aceptada: el precio se guarda **por línea** (y la moneda en el hold), no en una sola columna del hold. `InventoryStrategy.quote(event_id, seat_ids, zones)` devuelve los precios unitarios vigentes de la proyección de Catalog (lanza `SEAT_NOT_FOUND` o `ZONE_NOT_FOUND`) y se invoca únicamente al crear el hold; reemplaza al `price(hold)` previsto en un principio, y el total posterior lo calcula `Hold.price()` desde la copia. Las columnas son `NULL`-ables a nivel de base (los `INSERT` a mano de los tests no las informan); el repositorio siempre las escribe y falla si debe calcular un total con una línea sin precio.
 
 **Columnas fijadas por los tests (contrato de la migración 5.1 y 6.1).** Los tests de la sección 2 siembran y consultan estas tablas con SQL directo, de modo que la migración **debe respetar** estos nombres y tipos; cualquier otra columna debe ser nullable o tener `DEFAULT`, porque los `INSERT` de los tests no la informan:
 
@@ -147,10 +147,12 @@ Sin claves foráneas hacia tablas que los tests no siembren: `hold.user_id` no r
 **Asientos** (una transacción corta, `READ COMMITTED`):
 
 1. Ordenar los `seat_id` ascendente (evita deadlocks entre holds multi-asiento).
-2. `UPDATE seat_allocation SET status='EXPIRED' WHERE event_id=:e AND seat_id = ANY(:ids) AND status='HELD' AND held_until < :now`, con `:now = Clock.now()` (no `now()` de la base).
-3. `INSERT` de una fila `HELD` por asiento. Una violación de `uq_seat_active` revierte toda la transacción y el adaptador la traduce en `SeatUnavailable` → 409 `SEAT_UNAVAILABLE`. No se reintenta (ADR 002).
+2. **Cesión perezosa de holds vencidos.** `SELECT DISTINCT hold_id FROM seat_allocation WHERE event_id=:e AND seat_id = ANY(:ids) AND status='HELD' AND held_until < :now`, con `:now = Clock.now()` (no `now()` de la base). Cada hold encontrado se expira **completo**, no solo la fila del asiento pedido (`expire_holds`): `hold` → `EXPIRED` (`version + 1`), todas sus asignaciones → `EXPIRED`, sus filas de `zone_hold` → `EXPIRED` y el cupo de zona se restituye sumando `qty` a `available`. Es idempotente y seguro bajo concurrencia: solo actúa sobre filas todavía `HELD` (`UPDATE ... RETURNING`), de modo que dos transacciones que expiran el mismo hold restituyen el cupo una sola vez, y toma los holds ordenados por id para no provocar deadlocks.
+3. `INSERT` de una fila `HELD` por asiento (en orden), con la copia del precio. Una violación de `uq_seat_active` (envuelta en un savepoint) revierte toda la transacción y el adaptador la traduce en `SeatUnavailable` → 409 `SEAT_UNAVAILABLE`. No se reintenta (ADR 002).
 
-**Zonas:** `UPDATE zone_inventory SET available = available - :qty WHERE zone_id=:z AND available >= :qty` + `INSERT zone_hold`, en la misma transacción. Cero filas actualizadas → `ZoneSoldOut` → 409 `ZONE_SOLD_OUT`.
+**Zonas:** `UPDATE zone_inventory SET available = available - :qty WHERE zone_id=:z AND available >= :qty` + `INSERT zone_hold`, en la misma transacción y con las zonas ordenadas por id. Cero filas actualizadas **no** responde `ZoneSoldOut` de inmediato: primero se ceden los holds vencidos de esa zona (`zone_hold` `HELD` con `held_until < :now`, mismo `expire_holds`) y se reintenta el decremento **una sola vez**; si aún falla → `ZoneSoldOut` → 409 `ZONE_SOLD_OUT`. Así la disponibilidad evalúa `held_until` y la corrección no depende de la frecuencia del job.
+
+**Orden asociada.** Si el hold expirado por la ruta perezosa tenía una orden `PENDING_PAYMENT`, esa orden debe pasar a `EXPIRED` en la misma transacción, con Outbox `ticketing.order.failed.v1`. La ruta perezosa y el job de D12 comparten una única implementación de expiración (hold, líneas, cupo **y** orden con su evento); de lo contrario un `payment.succeeded` posterior encontraría una orden `PENDING_PAYMENT` con el hold `EXPIRED`, una combinación que D10 no contempla. Se implementa en la tarea 10.10, cuando existe la tabla `orders`.
 
 `InventoryStrategy` resuelve la modalidad según el tipo de sección; el caso de uso no distingue. `confirm` pasa `HELD` → `SOLD`; `release`/expiración devuelve el cupo de zona sumando `qty` a `available`.
 
@@ -357,19 +359,21 @@ Esquema `payments`: `payment` (`payment_id`, `order_id`, `amount_minor`, `curren
 
 ### D12. Expiración y limpieza
 
-Una tarea de fondo del servicio (cada 30 s, ADR 002) con `pg_try_advisory_xact_lock` para que solo una instancia trabaje: toma holds `HELD` con `held_until < :now` (`Clock`) en lotes (`FOR UPDATE SKIP LOCKED`), y por cada uno, en una transacción: hold y asignaciones → `EXPIRED`, `available += qty` en zonas, y la orden `PENDING_PAYMENT` asociada → `EXPIRED` con Outbox `ticketing.order.failed.v1` (motivo `EXPIRED`). El mismo ciclo borra claves de idempotencia de más de 24 h (contadas con `Clock`). El ciclo se expone como `ExpirationService.run_once()` (también lo invoca la tarea de fondo y los tests). La corrección no depende de este job: la disponibilidad evalúa `held_until` (D5).
+Una tarea de fondo del servicio (cada 30 s, ADR 002) con `pg_try_advisory_xact_lock` para que solo una instancia trabaje: toma holds `HELD` con `held_until < :now` (`Clock`) en lotes (`FOR UPDATE SKIP LOCKED`), y por cada uno, en una transacción: hold y asignaciones → `EXPIRED`, `available += qty` en zonas, y la orden `PENDING_PAYMENT` asociada → `EXPIRED` con Outbox `ticketing.order.failed.v1` (motivo `EXPIRED`). **Esta misma expiración (hold, líneas, cupo, orden y evento en el Outbox) es la que ejecuta la ruta perezosa de D5**: ambas comparten una sola implementación, para que una orden nunca quede `PENDING_PAYMENT` con su hold ya `EXPIRED`. El mismo ciclo borra claves de idempotencia de más de 24 h (contadas con `Clock`). El ciclo se expone como `ExpirationService.run_once()` (también lo invoca la tarea de fondo y los tests). La corrección no depende de este job: la disponibilidad evalúa `held_until` (D5).
 
 ### D13. API y errores
 
 | Servicio | Endpoint | Éxito | Errores |
 |---|---|---|---|
-| Ticketing | `POST /holds` | 201 | 401, 403, 404 `SEAT_NOT_FOUND`, 409 `SEAT_UNAVAILABLE`/`ZONE_SOLD_OUT`, 422 `LIMIT_EXCEEDED`/`IDEMPOTENCY_KEY_REQUIRED`/`IDEMPOTENCY_KEY_REUSED`, 409 `IDEMPOTENCY_IN_PROGRESS` |
-| Ticketing | `DELETE /holds/{id}` (`If-Match: <version>`) | 200 (`RELEASED`) | 404 `HOLD_NOT_FOUND`, 409 `STALE_VERSION` |
-| Ticketing | `POST /orders` | 202 | 404 `HOLD_NOT_FOUND`, 409 `HOLD_EXPIRED`/`HOLD_ALREADY_EXTENDED`, 503 `PAYMENTS_UNAVAILABLE`, más los de idempotencia |
-| Ticketing | `GET /orders/{id}` | 200 | 404 `ORDER_NOT_FOUND` |
+| Ticketing | `POST /holds` | 201 | 401 `UNAUTHENTICATED`, 403 `FORBIDDEN`, 404 `SEAT_NOT_FOUND`/`ZONE_NOT_FOUND`, 409 `SEAT_UNAVAILABLE`/`ZONE_SOLD_OUT`/`IDEMPOTENCY_IN_PROGRESS`, 422 `LIMIT_EXCEEDED`/`VALIDATION_ERROR`/`IDEMPOTENCY_KEY_REQUIRED`/`IDEMPOTENCY_KEY_REUSED` |
+| Ticketing | `DELETE /holds/{id}` (`If-Match: <version>`) | 200 (`RELEASED`) | 401 `UNAUTHENTICATED`, 403 `FORBIDDEN`, 404 `HOLD_NOT_FOUND`, 409 `STALE_VERSION`, 422 `IF_MATCH_REQUIRED` |
+| Ticketing | `POST /orders` | 202 | 401 `UNAUTHENTICATED`, 403 `FORBIDDEN`, 404 `HOLD_NOT_FOUND`, 409 `HOLD_EXPIRED`/`HOLD_ALREADY_EXTENDED`, 422 `VALIDATION_ERROR`, 503 `PAYMENTS_UNAVAILABLE`, más los de idempotencia |
+| Ticketing | `GET /orders/{id}` | 200 | 401 `UNAUTHENTICATED`, 403 `FORBIDDEN`, 404 `ORDER_NOT_FOUND` |
 | Payments | `POST /payments` | 201 / 202 (`UNKNOWN`) o 200 (repetición) | 422 `IDEMPOTENCY_KEY_REUSED` |
 | Payments | `GET /payments/{id}` | 200 | 404 `PAYMENT_NOT_FOUND` |
 | Payments | `POST /webhooks/gateway` | 200 | 401 |
+
+Códigos transversales de Ticketing (verificados contra `openapi.yaml` por un test de contrato): `UNAUTHENTICATED` (401, faltan o son inválidos `X-User-Id` / `X-User-Role`), `FORBIDDEN` (403, el rol no es `CUSTOMER`), `VALIDATION_ERROR` (422, cuerpo o parámetros inválidos, p. ej. un hold sin asientos ni zonas), `IF_MATCH_REQUIRED` (422, falta el header `If-Match` al liberar un hold) y `ZONE_NOT_FOUND` (404, la zona no existe en el evento).
 
 Cuerpo de error uniforme: `{"code": "...", "message": "...", "request_id": "..."}`. Ambos servicios replican el middleware de `X-Request-ID` y bitácora del gateway (ADR 005) y exponen `/health`. Los contratos OpenAPI se escriben *contract-first* antes de las rutas.
 

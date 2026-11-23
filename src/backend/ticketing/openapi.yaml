@@ -41,7 +41,7 @@ paths:
               schema: {$ref: "#/components/schemas/Hold"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
-        "404": {$ref: "#/components/responses/SeatNotFound"}
+        "404": {$ref: "#/components/responses/NotFoundInventory"}
         "409": {$ref: "#/components/responses/HoldConflict"}
         "422": {$ref: "#/components/responses/HoldUnprocessable"}
   /holds/{hold_id}:
@@ -74,6 +74,11 @@ paths:
               schema: {$ref: "#/components/schemas/Error"}
         "409":
           description: STALE_VERSION
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "422":
+          description: IF_MATCH_REQUIRED (falta el header If-Match) o VALIDATION_ERROR
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -113,7 +118,7 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "422":
-          description: IDEMPOTENCY_KEY_REQUIRED o IDEMPOTENCY_KEY_REUSED
+          description: VALIDATION_ERROR, IDEMPOTENCY_KEY_REQUIRED o IDEMPOTENCY_KEY_REUSED
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -179,17 +184,17 @@ components:
       schema: {type: integer, minimum: 1}
   responses:
     Unauthorized:
-      description: Falta o es inválida la identidad (headers X-User-*)
+      description: UNAUTHENTICATED (faltan o son inválidos los headers X-User-Id / X-User-Role)
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
     Forbidden:
-      description: El rol no puede comprar (solo CUSTOMER)
+      description: FORBIDDEN (el rol no puede comprar; solo CUSTOMER)
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
-    SeatNotFound:
-      description: SEAT_NOT_FOUND (el asiento no existe en el evento)
+    NotFoundInventory:
+      description: SEAT_NOT_FOUND (el asiento no existe en el evento) o ZONE_NOT_FOUND (la zona no existe)
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
@@ -201,7 +206,7 @@ components:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
     HoldUnprocessable:
-      description: LIMIT_EXCEEDED, IDEMPOTENCY_KEY_REQUIRED o IDEMPOTENCY_KEY_REUSED
+      description: LIMIT_EXCEEDED, VALIDATION_ERROR, IDEMPOTENCY_KEY_REQUIRED o IDEMPOTENCY_KEY_REUSED
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
@@ -213,6 +218,26 @@ components:
         code:
           type: string
           example: SEAT_UNAVAILABLE
+          enum:
+            - UNAUTHENTICATED
+            - FORBIDDEN
+            - VALIDATION_ERROR
+            - IF_MATCH_REQUIRED
+            - SEAT_NOT_FOUND
+            - ZONE_NOT_FOUND
+            - HOLD_NOT_FOUND
+            - ORDER_NOT_FOUND
+            - SEAT_UNAVAILABLE
+            - ZONE_SOLD_OUT
+            - STALE_VERSION
+            - HOLD_EXPIRED
+            - HOLD_ALREADY_EXTENDED
+            - INVALID_TRANSITION
+            - IDEMPOTENCY_IN_PROGRESS
+            - LIMIT_EXCEEDED
+            - IDEMPOTENCY_KEY_REQUIRED
+            - IDEMPOTENCY_KEY_REUSED
+            - PAYMENTS_UNAVAILABLE
         message: {type: string}
         request_id: {type: string}
     ZoneRequest:

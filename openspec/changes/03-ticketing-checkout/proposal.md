@@ -62,5 +62,5 @@ La validación con carga real (k6/Locust) corresponde a la Etapa III; aquí se c
 - **Código nuevo:** `src/backend/ticketing/`, `src/backend/payments/`, migraciones Alembic por esquema, tests en `src/backend/tests/`.
 - **Infra:** `docker-compose.yml` (dos servicios, RabbitMQ para eventos), `docker/init-db/` (esquemas `ticketing` y `payments` con credenciales propias).
 - **APIs:** contratos OpenAPI de Ticketing y Payments (contract-first). Rutas de compra expuestas por el gateway.
-- **Dependencias:** SQLModel/SQLAlchemy 2, Alembic, aio-pika, httpx y una librería o implementación propia de Circuit Breaker, en el `requirements.txt` de cada servicio.
+- **Dependencias:** SQLAlchemy 2 async (Core, sin ORM), Alembic, aio-pika, httpx y una librería o implementación propia de Circuit Breaker, en el `requirements.txt` de cada servicio.
 - **Riesgos:** contención sobre el contador de zona (mitigación futura: sub-contadores, ADR 002); coordinación con el integrante de Identity/Catalog sobre los contratos que se mockean.
