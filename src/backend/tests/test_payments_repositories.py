@@ -105,22 +105,42 @@ async def test_el_inbox_de_payments_deduplica_dentro_de_la_transaccion(pg_uow):
 
 
 @pytest.mark.asyncio
-async def test_list_pending_devuelve_solo_los_pending_anteriores_al_umbral(pg_uow, clock):
+async def test_list_due_respeta_la_gracia_el_backoff_y_los_estados(pg_uow, clock):
     """
-    GIVEN un refund PENDING viejo, uno PENDING reciente y uno ya COMPLETED viejo
-    WHEN se listan los pendientes anteriores a un umbral
-    THEN solo aparece el PENDING viejo (los recientes pueden estar en vuelo y los resueltos no se retoman)
+    GIVEN un refund PENDING viejo sin intentos, uno reciente, uno con un reintento programado a futuro, uno ya vencido
+          por su backoff y uno COMPLETED
+    WHEN se listan los refunds a retomar
+    THEN solo vienen el viejo sin intentos (pasó la gracia) y el de backoff vencido
     """
-    old, recent, done = (Refund.request(refund_id=uuid.uuid4(), payment_id=uuid.uuid4()) for _ in range(3))
+    refunds = [Refund.request(refund_id=uuid.uuid4(), payment_id=uuid.uuid4()) for _ in range(5)]
+    old, recent, future, due, done = refunds
     async with pg_uow() as uow:
-        await uow.refunds.add(old)
-        await uow.refunds.add(done)
-        await uow.refunds.save(done.complete())
+        for refund in (old, future, due, done):
+            assert await uow.refunds.add(refund) is True
     clock.advance(minutes=10)
     async with pg_uow() as uow:
-        await uow.refunds.add(recent)
+        assert await uow.refunds.add(recent) is True
+        await uow.refunds.save(future.after_failed_attempt(clock.now(), base_s=3600, cap_s=7200))  # reintento en 1 h
+        await uow.refunds.save(due.after_failed_attempt(clock.now() - timedelta(minutes=5), base_s=30, cap_s=300))  # vencido
+        await uow.refunds.save(done.complete())
     async with pg_uow() as uow:
-        threshold = clock.now() - timedelta(minutes=5)
-        assert [r.refund_id for r in await uow.refunds.list_pending(threshold, 10)] == [old.refund_id]
-        assert await uow.refunds.list_pending(clock.now() - timedelta(minutes=30), 10) == []
+        listed = await uow.refunds.list_due(clock.now(), timedelta(minutes=5), 10)
+        assert {r.refund_id for r in listed} == {old.refund_id, due.refund_id}
+        assert (await uow.refunds.get(due.refund_id)).attempts == 1
         assert (await uow.refunds.get(old.refund_id, for_update=True)).status == RefundStatus.PENDING
+
+
+@pytest.mark.asyncio
+async def test_add_rechaza_un_segundo_refund_activo_del_mismo_pago_pero_acepta_fallidos(pg_uow):
+    """
+    GIVEN un refund PENDING de un pago
+    WHEN se agrega otro refund_id para el mismo pago, y luego uno ya FAILED
+    THEN el activo devuelve False (índice único parcial) y el FAILED se guarda
+    """
+    payment = uuid.uuid4()
+    first = Refund.request(refund_id=uuid.uuid4(), payment_id=payment)
+    async with pg_uow() as uow:
+        assert await uow.refunds.add(first) is True
+        assert await uow.refunds.add(Refund.request(refund_id=uuid.uuid4(), payment_id=payment)) is False
+        failed = Refund.request(refund_id=uuid.uuid4(), payment_id=payment).fail("REFUND_ALREADY_REQUESTED")
+        assert await uow.refunds.add(failed) is True

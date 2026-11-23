@@ -1,7 +1,7 @@
 import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 
 from app.domain.models import ComponentStatus
@@ -87,7 +87,8 @@ class PaymentRepository(ABC):
 class RefundRepository(ABC):
     @abstractmethod
     async def add(self, refund: Refund) -> bool:
-        """ON CONFLICT DO NOTHING: False si el refund_id ya existía."""
+        """ON CONFLICT DO NOTHING: False si el refund_id ya existía o si el pago ya tiene otro refund no FAILED
+        (índice único parcial por `payment_id`)."""
 
     @abstractmethod
     async def get(self, refund_id: uuid.UUID, for_update: bool = False) -> Refund | None:
@@ -97,8 +98,9 @@ class RefundRepository(ABC):
     async def save(self, refund: Refund) -> None: ...
 
     @abstractmethod
-    async def list_pending(self, created_before: datetime, limit: int) -> list[Refund]:
-        """Refunds PENDING creados antes del umbral (los recientes pueden estar en vuelo): candidatos a retomarse."""
+    async def list_due(self, now: datetime, grace: timedelta, limit: int) -> list[Refund]:
+        """Refunds PENDING a retomar: los que ya tuvieron un intento fallido cuyo `next_attempt_at` venció, y los que
+        todavía no tuvieron ninguno y llevan más que el tiempo de gracia (los recientes pueden estar en vuelo)."""
 
 
 class WebhookEventRepository(ABC):

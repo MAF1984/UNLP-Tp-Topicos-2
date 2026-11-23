@@ -42,6 +42,8 @@ class Order:
     payment_id: str | None = None
     payment_attempts: int = 0
     version: int = 1
+    failure_reason: str | None = None  # motivo si la orden terminó FAILED (p. ej. PAYMENTS_REJECTED)
+    failure_detail: str | None = None
 
     @classmethod
     def create(cls, order_id: OrderId, hold_id: HoldId, user_id: UserId, total: Money) -> "Order":
@@ -50,6 +52,11 @@ class Order:
     def transition_to(self, target: OrderStatus) -> None:
         self.status = transition_order(self.status, target)
         self.version += 1
+
+    def fail(self, reason: str, detail: str | None = None) -> None:
+        """PENDING_PAYMENT → FAILED registrando el motivo (estado final)."""
+        self.transition_to(OrderStatus.FAILED)
+        self.failure_reason, self.failure_detail = reason, detail
 
     def register_payment(self, payment_id: str) -> None:
         """Guarda el payment_id una sola vez (idempotente ante el mismo valor)."""

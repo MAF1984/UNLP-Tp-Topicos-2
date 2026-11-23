@@ -81,7 +81,7 @@ async def test_sin_request_id_en_curso_genera_uno():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status", [400, 404, 422])
+@pytest.mark.parametrize("status", [400, 404, 409, 422])
 async def test_4xx_es_un_rechazo_del_cliente_y_no_un_fallo_de_payments(status):
     """
     GIVEN Payments que responde {status} con un código de error
@@ -96,9 +96,9 @@ async def test_4xx_es_un_rechazo_del_cliente_y_no_un_fallo_de_payments(status):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status", [500, 502, 503, 504])
-async def test_5xx_es_un_fallo(status):
-    """GIVEN Payments que responde {status} WHEN se crea el pago THEN lanza PaymentsCallFailed"""
+@pytest.mark.parametrize("status", [408, 429, 500, 502, 503, 504])
+async def test_5xx_y_los_4xx_transitorios_son_fallos(status):
+    """GIVEN Payments que responde {status} (5xx, 408 o 429: transitorios) WHEN se crea el pago THEN lanza PaymentsCallFailed"""
     with pytest.raises(PaymentsCallFailed):
         await pay(make(lambda request: httpx.Response(status, text="boom")))
 

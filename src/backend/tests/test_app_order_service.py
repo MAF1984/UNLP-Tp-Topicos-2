@@ -271,11 +271,12 @@ async def test_si_payments_falla_tras_persistir_la_orden_sigue_pendiente_y_se_re
 
 
 @pytest.mark.asyncio
-async def test_si_payments_rechaza_con_4xx_la_orden_ya_persistida_sigue_pendiente(orders, holds, db, payments):
+async def test_si_payments_rechaza_con_4xx_la_orden_falla_el_hold_se_libera_y_no_se_reintenta(orders, holds, db, payments):
     """
     GIVEN un Payments que rechaza la solicitud con 4xx después de persistir la orden
     WHEN se crea la orden
-    THEN responde 202 igual (no hay 500), la orden sigue PENDING_PAYMENT y el hold no se libera
+    THEN la orden pasa a FAILED con el motivo y el detalle, el hold se libera (asientos y cupo de zona de vuelta),
+         se registra ticketing.order.failed.v1 y no se vuelve a llamar a Payments; la respuesta 202 ya estaba almacenada
     """
     from app.domain.errors import PaymentsRejected
 
@@ -284,6 +285,38 @@ async def test_si_payments_rechaza_con_4xx_la_orden_ya_persistida_sigue_pendient
 
     result = await orders.create_order(ALICE, hold.hold_id)
 
-    assert result.status_code == 202 and result.body["status"] == "PENDING_PAYMENT"
-    assert db.orders[OrderId.parse(result.body["order_id"])].payment_id is None
-    assert db.holds[hold.hold_id].status == HoldStatus.HELD
+    assert result.status_code == 202 and result.body["status"] == "PENDING_PAYMENT"  # respuesta aceptada y almacenada
+    order = db.orders[OrderId.parse(result.body["order_id"])]
+    assert (order.status, order.failure_reason, order.failure_detail) == (
+        OrderStatus.FAILED, "PAYMENTS_REJECTED", "422 IDEMPOTENCY_KEY_REUSED")
+    assert order.payment_id is None
+    assert db.holds[hold.hold_id].status == HoldStatus.RELEASED
+    assert db.seat_active == {} and db.zone_available[db.zone] == 10
+    assert db.events("ticketing.order.failed.v1") == [{
+        "order_id": result.body["order_id"], "hold_id": str(hold.hold_id), "reason": "PAYMENTS_REJECTED",
+        "detail": "422 IDEMPOTENCY_KEY_REUSED"}]
+    assert payments.calls == 1  # el reintento no corre: el rechazo es definitivo
+
+
+@pytest.mark.asyncio
+async def test_si_el_hold_ya_no_esta_activo_el_rechazo_igual_falla_la_orden(orders, holds, db, payments, clock):
+    """
+    GIVEN un rechazo 4xx de Payments cuando el hold ya fue expirado por el job
+    WHEN se procesa
+    THEN la orden pasa a FAILED sin tocar el hold (ya no está HELD) y sin liberar dos veces el inventario
+    """
+    from app.domain.errors import PaymentsRejected
+
+    hold = await _hold(holds, db=db)
+
+    async def reject_after_expiry(**kwargs):
+        clock.advance(minutes=20)
+        await holds.expire_due()
+        raise PaymentsRejected(status=400)
+
+    payments.create_payment = reject_after_expiry
+    result = await orders.create_order(ALICE, hold.hold_id)
+
+    order = db.orders[OrderId.parse(result.body["order_id"])]
+    assert (order.status, order.failure_reason, order.failure_detail) == (OrderStatus.FAILED, "PAYMENTS_REJECTED", "400")
+    assert db.holds[hold.hold_id].status == HoldStatus.EXPIRED and db.zone_available[db.zone] == 10

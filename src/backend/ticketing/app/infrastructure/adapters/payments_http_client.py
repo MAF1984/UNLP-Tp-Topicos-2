@@ -7,13 +7,17 @@ from app.application.ports import PaymentsClient
 from app.domain.errors import PaymentsCallFailed, PaymentsRejected
 from app.infrastructure.tracing import trace_id_var
 
+# 408 y 429 son transitorios (Payments pidió esperar): se tratan como un fallo reintentable, no como un rechazo.
+TRANSIENT_4XX = {408, 429}
+
 
 class PaymentsHttpClient(PaymentsClient):
     """Cliente HTTP de Payments (D7, D8): `POST /payments` con `Idempotency-Key = order_id` y `X-Request-ID`.
 
     - `httpx.AsyncClient` dedicado con límite de conexiones y timeout propios, más un semáforo equivalente (bulkhead).
-    - Clasificación: 2xx (incluido 202 UNKNOWN) es éxito; 4xx es `PaymentsRejected` (Payments respondió); timeout,
-      error de conexión, 5xx o una respuesta ilegible son `PaymentsCallFailed`.
+    - Clasificación: 2xx (incluido 202 UNKNOWN) es éxito; un 4xx es `PaymentsRejected` (Payments respondió y el rechazo
+      es definitivo), salvo 408 y 429, que son transitorios; timeout, error de conexión, 5xx, 408, 429 o una respuesta
+      ilegible son `PaymentsCallFailed`.
     - Sin reintentos en el camino síncrono: el reintento lo hace el cliente con la misma clave.
     - La consulta previa del estado del circuito (`ensure_available`) la resuelve el decorador del breaker.
     """
@@ -48,7 +52,7 @@ class PaymentsHttpClient(PaymentsClient):
         except httpx.HTTPError as error:  # timeout, conexión, protocolo o pool agotado
             raise PaymentsCallFailed(f"Payments no respondió: {error!r}") from error
 
-        if response.status_code >= 500:
+        if response.status_code >= 500 or response.status_code in TRANSIENT_4XX:
             raise PaymentsCallFailed(f"Payments respondió {response.status_code}")
         if 400 <= response.status_code < 500:
             code = None

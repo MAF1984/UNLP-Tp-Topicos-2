@@ -113,3 +113,18 @@ def test_en_estado_final_la_orden_no_cambia_ante_un_pago_exitoso(status):
     )
     assert decision == D.REFUND_ONLY
     assert (order.status, order.version) == before
+
+
+def test_fallar_una_orden_registra_el_motivo_y_el_detalle():
+    """
+    GIVEN una orden PENDING_PAYMENT
+    WHEN se la falla con un motivo y un detalle
+    THEN queda FAILED (final) con motivo y detalle, version +1, y ya no admite otro cambio
+    """
+    order = _order()
+    order.fail("PAYMENTS_REJECTED", "422 IDEMPOTENCY_KEY_REUSED")
+    assert (order.status, order.failure_reason, order.failure_detail, order.version) == (
+        S.FAILED, "PAYMENTS_REJECTED", "422 IDEMPOTENCY_KEY_REUSED", 2)
+    with pytest.raises(InvalidTransition):
+        order.fail("OTRO")
+    assert order.failure_reason == "PAYMENTS_REJECTED"

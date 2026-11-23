@@ -4,7 +4,7 @@ import asyncio
 import copy
 import uuid
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from app.application.event_naming import event_version
 from app.application.ports import (
@@ -87,6 +87,10 @@ class FakeRefundRepository(RefundRepository):
     async def add(self, refund: Refund) -> bool:
         if refund.refund_id in self._db.refunds:
             return False
+        if refund.status != RefundStatus.FAILED and any(
+            r.payment_id == refund.payment_id and r.status != RefundStatus.FAILED for r in self._db.refunds.values()
+        ):
+            return False  # índice único parcial: un solo refund no FAILED por pago
         self._db.refunds[refund.refund_id] = refund
         self._db.refund_created[refund.refund_id] = self._clock.now()
         return True
@@ -94,12 +98,12 @@ class FakeRefundRepository(RefundRepository):
     async def get(self, refund_id: uuid.UUID, for_update: bool = False) -> Refund | None:
         return self._db.refunds.get(refund_id)
 
-    async def list_pending(self, created_before: datetime, limit: int) -> list[Refund]:
-        pending = [
-            r for r in self._db.refunds.values()
-            if r.status == RefundStatus.PENDING and self._db.refund_created[r.refund_id] < created_before
-        ]
-        return pending[:limit]
+    async def list_due(self, now: datetime, grace: timedelta, limit: int) -> list[Refund]:
+        def due_at(refund: Refund) -> datetime:
+            return refund.next_attempt_at or self._db.refund_created[refund.refund_id] + grace
+
+        due = [r for r in self._db.refunds.values() if r.status == RefundStatus.PENDING and due_at(r) <= now]
+        return sorted(due, key=due_at)[:limit]
 
     async def save(self, refund: Refund) -> None:
         self._db.refunds[refund.refund_id] = refund

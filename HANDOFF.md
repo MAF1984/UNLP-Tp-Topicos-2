@@ -30,10 +30,10 @@ de otra sección, mirá `git log` y `tasks.md`: la verdad está ahí; este archi
 
 ## Tests (todo vía Docker)
 
-- Ticketing: `docker compose run --rm ticketing pytest tests/<archivo>`. Hoy: 299 passed + **10 rojos a propósito**
+- Ticketing: `docker compose run --rm ticketing pytest tests/<archivo>`. Hoy: 304 passed + **10 rojos a propósito**
   (órdenes `test_orders_state.py`, `test_idempotency_orders.py` y el test de expiración de `test_stale_version.py`):
   se ponen en verde en la sección 10 (rutas de órdenes) y 10.10 (`ExpirationService`).
-- Payments: `docker compose run --rm payments pytest tests` → 117 passed.
+- Payments: `docker compose run --rm payments pytest tests` → 126 passed.
 - Lint: `docker compose run --rm ticketing ruff check .` (config única en el `pyproject.toml` de la raíz).
 - Cada servicio solo colecta sus tests (`collect_ignore_glob` en `src/backend/tests/conftest.py` según `SERVICE_NAME`);
   los de Payments se llaman `test_payments_*`. El CI del gateway (sin dependencias de los servicios) colecta solo
@@ -59,7 +59,12 @@ Cada vez que se verifica en vivo, hay que limpiar los datos de prueba y purgar l
   Las 4xx de negocio se almacenan; 503/5xx liberan la clave.
 - Eventos: `<contexto>.<entidad>.<hecho>.v<N>`; Outbox con `seq`; colas quorum + esperas clásicas por intento con backoff y DLQ; el publicador no usa `mandatory`.
 - Payments: firma del webhook = HMAC-SHA256 de `<X-Timestamp>.<cuerpo>`; el refund nace `PENDING` y se resuelve en tres pasos
-  (inbox+refund / pasarela idempotente por `refund_id` fuera de transacción / resultado+Outbox); un `PENDING` se retoma con el mismo `refund_id`.
+  (inbox+refund / pasarela idempotente por `refund_id` fuera de transacción / resultado+Outbox); un `PENDING` se retoma con el mismo `refund_id`
+  con **backoff exponencial y techo de 5 min** (30, 60, 120, 240, 300 s) y log `ERROR` con el `refund_id` pasados 10 intentos, **sin marcarlo `FAILED`**.
+  Hay **un solo refund no `FAILED` por pago** (índice único parcial `uq_refund_active`); un segundo queda `FAILED` con `REFUND_ALREADY_REQUESTED`.
+- Rechazo 4xx de Payments tras persistir la orden (salvo 408/429, transitorios) = **definitivo**: la orden pasa a `FAILED` con `failure_reason=PAYMENTS_REJECTED`
+  y `failure_detail`, el hold se libera y se publica `ticketing.order.failed.v1`; el reintento acotado nunca la reclama (solo reclama `PENDING_PAYMENT`).
+  El cliente conserva el 202 almacenado y ve el resultado por `GET /orders/{id}` o por el evento.
 - Circuit Breaker propio (D8) decorando `PaymentsHttpClient`: `ensure_available()` reserva un permiso de prueba en semiabierto y la llamada lo consume;
   un 2xx (incluido 202 `UNKNOWN`) y un 4xx cuentan como éxito; un 4xx de Payments tras persistir la orden deja la orden `PENDING_PAYMENT` (202).
   Parámetros por variables `BREAKER_*` (ver `src/backend/ticketing/README.md`). `app.state.payments_client` ya está cableado (se usa en 10.2).

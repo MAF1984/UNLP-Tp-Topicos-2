@@ -124,14 +124,30 @@ Mientras Payments informe un pago como `UNKNOWN` y el hold esté dentro de su TT
 - **WHEN** Ticketing consume `payments.payment.succeeded.v1`
 - **THEN** se aplica el pago tardío: si el asiento o cupo está libre la orden pasa a `PAID`, si no queda `FAILED_LATE_PAYMENT` con reembolso solicitado
 
-### Requirement: Falla de la llamada a Payments tras persistir la orden
-Si la llamada a Payments falla después de persistida la orden, el sistema SHALL mantener la orden en `PENDING_PAYMENT`, responder 202 y dejar que la saga la resuelva por eventos, por reintento acotado o por expiración, sin compensar de inmediato.
+### Requirement: Falla transitoria de la llamada a Payments tras persistir la orden
+Si la llamada a Payments falla de forma transitoria (timeout, error de conexión, 5xx, 408 o 429) después de persistida la orden, el sistema SHALL mantener la orden en `PENDING_PAYMENT`, responder 202 y dejar que la saga la resuelva por eventos, por reintento acotado o por expiración, sin compensar de inmediato.
 
 #### Scenario: Error de conexión tras crear la orden
 - **GIVEN** el circuito cerrado y Payments que falla al recibir la llamada
 - **WHEN** el cliente envía `POST /orders` con un hold vigente
 - **THEN** el sistema responde 202 con la orden en `PENDING_PAYMENT`
 - **AND** el hold no se libera por esa falla
+
+### Requirement: Rechazo definitivo de Payments tras persistir la orden
+Si Payments rechaza la solicitud con un error 4xx (salvo 408 y 429) después de persistida la orden, el sistema SHALL pasar la orden a `FAILED` registrando el motivo, liberar el hold con su inventario, registrar `ticketing.order.failed.v1` por Outbox en la misma transacción y no volver a intentar el pago, porque reintentar con la misma clave no cambiaría el resultado.
+
+#### Scenario: Payments rechaza la solicitud
+- **GIVEN** una orden `PENDING_PAYMENT` recién persistida con un hold de 2 asientos y 2 entradas de zona
+- **WHEN** Payments responde 422 a la creación del pago
+- **THEN** la orden queda `FAILED` con el motivo `PAYMENTS_REJECTED` y el detalle `422` más el código recibido
+- **AND** el hold queda `RELEASED`, los asientos vuelven a estar disponibles y el cupo de zona se restituye
+- **AND** se registra `ticketing.order.failed.v1` con el motivo
+- **AND** el reintento acotado no vuelve a llamar a Payments por esa orden
+
+#### Scenario: El hold ya no estaba activo
+- **GIVEN** un rechazo 4xx de Payments cuando el hold ya había vencido y fue expirado
+- **WHEN** se procesa el rechazo
+- **THEN** la orden queda `FAILED` y el inventario no se libera por segunda vez
 
 ### Requirement: Reintento acotado del inicio de pago
 Mientras una orden esté `PENDING_PAYMENT` sin pago registrado y con el hold vigente, el sistema SHALL reintentar la creación del pago con la misma clave de idempotencia, con backoff creciente y un máximo de 3 reintentos, respetando el estado del Circuit Breaker.

@@ -60,7 +60,8 @@ def create_app(
         state["webhook_service"] = WebhookService(uow_factory, clock, secret=secret)
         state["resolver"] = UnknownPaymentResolver(uow_factory, gateway, clock)
         state["refund_service"] = RefundService(
-            uow_factory, gateway, clock, timeout_s=timeout_s, resume_after_s=settings.refund_resume_after_s
+            uow_factory, gateway, clock, timeout_s=timeout_s,
+            resume_after_s=settings.refund_resume_after_s, retry_cap_s=settings.refund_retry_cap_s,
         )
         if hasattr(gateway, "webhook_sink") and gateway.webhook_sink is None:
             gateway.webhook_sink = state[

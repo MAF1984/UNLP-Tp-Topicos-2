@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -68,6 +68,12 @@ class PostgresPaymentRepository(PaymentRepository):
         return [_payment(r) for r in rows.all()]
 
 
+def _refund(row) -> Refund:
+    return Refund(
+        row.refund_id, row.payment_id, RefundStatus(row.status), row.reason, row.attempts, row.next_attempt_at
+    )
+
+
 class PostgresRefundRepository(RefundRepository):
     def __init__(self, conn: AsyncConnection, clock: Clock):
         self._conn = conn
@@ -76,30 +82,36 @@ class PostgresRefundRepository(RefundRepository):
     async def add(self, refund: Refund) -> bool:
         inserted = await self._conn.execute(
             text(
-                "INSERT INTO refund (refund_id, payment_id, status, reason, created_at) VALUES (:r, :p, :s, :why, :now) "
-                "ON CONFLICT (refund_id) DO NOTHING RETURNING 1"
+                "INSERT INTO refund (refund_id, payment_id, status, reason, attempts, next_attempt_at, created_at) "
+                "VALUES (:r, :p, :s, :why, :a, :n, :now) ON CONFLICT DO NOTHING RETURNING 1"
             ),
             {"r": refund.refund_id, "p": refund.payment_id, "s": refund.status.value, "why": refund.reason,
-             "now": self._clock.now()},
+             "a": refund.attempts, "n": refund.next_attempt_at, "now": self._clock.now()},
         )
         return inserted.first() is not None
 
     async def get(self, refund_id: uuid.UUID, for_update: bool = False) -> Refund | None:
         lock = " FOR UPDATE" if for_update else ""
         row = (await self._conn.execute(text(f"SELECT * FROM refund WHERE refund_id = :r{lock}"), {"r": refund_id})).first()
-        return Refund(row.refund_id, row.payment_id, RefundStatus(row.status), row.reason) if row else None
+        return _refund(row) if row else None
 
-    async def list_pending(self, created_before: datetime, limit: int) -> list[Refund]:
+    async def list_due(self, now: datetime, grace: timedelta, limit: int) -> list[Refund]:
         rows = await self._conn.execute(
-            text("SELECT * FROM refund WHERE status = 'PENDING' AND created_at < :t ORDER BY created_at LIMIT :n"),
-            {"t": created_before, "n": limit},
+            text(
+                "SELECT * FROM refund WHERE status = 'PENDING' AND COALESCE(next_attempt_at, created_at + :grace) <= :now "
+                "ORDER BY COALESCE(next_attempt_at, created_at + :grace) LIMIT :n"
+            ),
+            {"now": now, "grace": grace, "n": limit},
         )
-        return [Refund(r.refund_id, r.payment_id, RefundStatus(r.status), r.reason) for r in rows.all()]
+        return [_refund(r) for r in rows.all()]
 
     async def save(self, refund: Refund) -> None:
         await self._conn.execute(
-            text("UPDATE refund SET status = :s, reason = :why WHERE refund_id = :r"),
-            {"s": refund.status.value, "why": refund.reason, "r": refund.refund_id},
+            text(
+                "UPDATE refund SET status = :s, reason = :why, attempts = :a, next_attempt_at = :n WHERE refund_id = :r"
+            ),
+            {"s": refund.status.value, "why": refund.reason, "a": refund.attempts, "n": refund.next_attempt_at,
+             "r": refund.refund_id},
         )
 
 

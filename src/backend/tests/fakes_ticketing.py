@@ -84,6 +84,9 @@ class InMemoryDb:
         self.zone_available[zone_id] = capacity
         self.zone_price[zone_id] = price_minor
 
+    def events(self, event_type: str) -> list[dict]:
+        return [payload for kind, _, payload in self.outbox if kind == event_type]
+
     def snapshot(self) -> dict:
         return {name: copy.deepcopy(getattr(self, name)) for name in _STATE}
 

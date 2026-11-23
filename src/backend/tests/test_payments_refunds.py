@@ -3,6 +3,7 @@ PENDING), llamada a la pasarela fuera de transacción e idempotente por refund_i
 Un refund PENDING que quedó a medio camino se retoma y reintenta con el mismo refund_id."""
 
 import asyncio
+import logging
 import uuid
 
 import pytest
@@ -302,3 +303,90 @@ async def test_si_el_servicio_cae_antes_de_publicar_el_resultado_sale_desde_el_r
     publisher = FakeEventPublisher()
     await OutboxRelay(uow, publisher, clock).run_once()
     assert {m.type for m in publisher.published} == {"payments.payment.succeeded.v1", "payments.refund.completed.v1"}
+
+
+# ---------------------------------------------------------------- backoff con techo y alerta (decisión de seguimiento)
+@pytest.mark.asyncio
+async def test_los_reintentos_siguen_un_backoff_exponencial_con_techo_de_5_minutos(clock):
+    """
+    GIVEN una pasarela que no responde nunca
+    WHEN cada intento falla y se espera exactamente lo programado
+    THEN el siguiente intento se programa a 30, 60, 120, 240 y luego 300 s (techo), y antes de tiempo no se reintenta
+    """
+    db = InMemoryDb()
+    payments, refunds, gateway, _ = build(db, clock)
+    payment = await paid(payments)
+    refund_id = uuid.uuid4()
+    break_gateway(gateway)
+    await refunds.process(request(payment.payment_id, refund_id))
+
+    waits = []
+    for _ in range(6):
+        refund = db.refunds[refund_id]
+        waits.append((refund.next_attempt_at - clock.now()).total_seconds())
+        clock.advance(seconds=waits[-1] - 1)
+        assert await refunds.resume_pending() == 0 and db.refunds[refund_id].attempts == refund.attempts  # aún no vence
+        clock.advance(seconds=1)
+        assert await refunds.resume_pending() == 0  # vence, se reintenta y la pasarela vuelve a fallar
+        assert db.refunds[refund_id].attempts == refund.attempts + 1
+    assert waits == [30, 60, 120, 240, 300, 300]
+    assert db.refunds[refund_id].status == RefundStatus.PENDING
+
+
+@pytest.mark.asyncio
+async def test_pasados_10_intentos_se_loguea_un_error_con_el_refund_id_sin_marcarlo_failed(clock, caplog):
+    """
+    GIVEN un refund cuya pasarela falla siempre
+    WHEN se acumulan 10 y luego 11 intentos fallidos
+    THEN hasta el 10.º solo hay advertencias; desde el 11.º hay un log ERROR con el refund_id; el refund sigue PENDING
+         (nunca FAILED, sin eventos) y cuando la pasarela vuelve, termina COMPLETED
+    """
+    db = InMemoryDb()
+    payments, refunds, gateway, _ = build(db, clock)
+    payment = await paid(payments)
+    refund_id = uuid.uuid4()
+    healthy = break_gateway(gateway)
+
+    def errors():
+        return [r for r in caplog.records if r.levelno >= logging.ERROR and str(refund_id) in r.getMessage()]
+
+    with caplog.at_level(logging.WARNING):
+        await refunds.process(request(payment.payment_id, refund_id))  # intento 1
+        for _ in range(9):  # intentos 2 a 10
+            clock.advance(minutes=6)
+            await refunds.resume_pending()
+        assert db.refunds[refund_id].attempts == 10 and errors() == []
+        clock.advance(minutes=6)
+        await refunds.resume_pending()  # intento 11: supera el umbral
+
+    assert db.refunds[refund_id].attempts == 11 and len(errors()) == 1
+    assert db.refunds[refund_id].status == RefundStatus.PENDING
+    assert db.events("payments.refund.failed.v1") == [] and db.events("payments.refund.completed.v1") == []
+
+    gateway.refund = healthy
+    clock.advance(minutes=6)
+    assert await refunds.resume_pending() == 1
+    assert db.refunds[refund_id].status == RefundStatus.COMPLETED
+
+
+@pytest.mark.asyncio
+async def test_un_segundo_refund_activo_del_mismo_pago_se_rechaza_sin_llamar_a_la_pasarela(clock):
+    """
+    GIVEN un refund PENDING en curso para un pago (la pasarela está caída)
+    WHEN llega otro refund_id distinto para el mismo pago
+    THEN queda registrado como FAILED con REFUND_ALREADY_REQUESTED y su evento, sin llamar a la pasarela; el primero sigue PENDING
+    """
+    db = InMemoryDb()
+    payments, refunds, gateway, _ = build(db, clock)
+    payment = await paid(payments)
+    first, second = uuid.uuid4(), uuid.uuid4()
+    break_gateway(gateway)
+    await refunds.process(request(payment.payment_id, first))
+
+    assert await refunds.process(request(payment.payment_id, second)) is True
+
+    assert db.refunds[first].status == RefundStatus.PENDING
+    assert db.refunds[second].status == RefundStatus.FAILED and gateway.refund_count(str(second)) == 0
+    assert db.events("payments.refund.failed.v1") == [
+        {"payment_id": str(payment.payment_id), "refund_id": str(second), "reason": "REFUND_ALREADY_REQUESTED"}
+    ]

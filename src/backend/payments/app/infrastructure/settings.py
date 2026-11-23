@@ -15,6 +15,7 @@ class GatewaySettings:
     late_delay_s: float = 2.0
     webhook_secret: str = "dev-webhook-secret"
     refund_resume_after_s: float = 30.0
+    refund_retry_cap_s: float = 300.0
 
     def __post_init__(self):
         if self.behavior not in BEHAVIORS:
@@ -31,4 +32,5 @@ class GatewaySettings:
             late_delay_s=float(os.getenv("MOCK_LATE_DELAY_S", "2")),
             webhook_secret=os.getenv("GATEWAY_WEBHOOK_SECRET", "dev-webhook-secret"),
             refund_resume_after_s=float(os.getenv("REFUND_RESUME_AFTER_S", "30")),
+            refund_retry_cap_s=float(os.getenv("REFUND_RETRY_CAP_S", "300")),
         )

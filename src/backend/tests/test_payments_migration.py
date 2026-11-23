@@ -21,7 +21,8 @@ EXPECTED = {
     },
     "refund": {
         "refund_id": ("uuid", "NO"), "payment_id": ("uuid", "NO"), "status": ("text", "NO"), "reason": ("text", "YES"),
-        "created_at": ("timestamp with time zone", "NO"),
+        "created_at": ("timestamp with time zone", "NO"), "attempts": ("integer", "NO"),
+        "next_attempt_at": ("timestamp with time zone", "YES"),
     },
     "webhook_event": {"event_id": ("text", "NO"), "received_at": ("timestamp with time zone", "NO")},
     "outbox": {
@@ -117,3 +118,43 @@ async def test_el_estado_del_refund_es_pending_completed_o_failed_y_hay_indice_d
             text("SELECT indexdef FROM pg_indexes WHERE schemaname = 'payments' AND indexname = 'ix_refund_pending'")
         )
     assert definition and "PENDING" in definition
+
+
+@pytest.mark.asyncio
+async def test_el_refund_registra_intentos_y_el_proximo_reintento(engine):
+    """GIVEN la migración 0004 WHEN se inspeccionan las columnas de refund THEN existen attempts (entero) y next_attempt_at (nullable)"""
+    async with engine.connect() as conn:
+        rows = await conn.execute(
+            text("SELECT column_name, data_type, is_nullable FROM information_schema.columns "
+                 "WHERE table_schema = 'payments' AND table_name = 'refund' "
+                 "AND column_name IN ('attempts', 'next_attempt_at')")
+        )
+        found = {r[0]: (r[1], r[2]) for r in rows}
+    assert found == {"attempts": ("integer", "NO"), "next_attempt_at": ("timestamp with time zone", "YES")}
+
+
+@pytest.mark.asyncio
+async def test_solo_un_refund_no_fallido_por_pago(engine):
+    """
+    GIVEN el índice único parcial uq_refund_active (payment_id) para estados distintos de FAILED
+    WHEN se insertan refunds del mismo pago
+    THEN dos PENDING o PENDING + COMPLETED violan el índice; varios FAILED, o FAILED + uno activo, conviven
+    """
+    insert = text("INSERT INTO refund (refund_id, payment_id, status, created_at) VALUES (:r, :p, :s, :t)")
+    payment = uuid.uuid4()
+
+    async def add(status, pay=payment):
+        async with engine.begin() as conn:
+            await conn.execute(insert, {"r": uuid.uuid4(), "p": pay, "s": status, "t": NOW})
+
+    await add("FAILED")
+    await add("FAILED")
+    await add("PENDING")
+    for status in ("PENDING", "COMPLETED"):
+        with pytest.raises(IntegrityError):
+            await add(status)
+    await add("FAILED")  # un fallido más no molesta
+    other = uuid.uuid4()
+    await add("COMPLETED", other)
+    with pytest.raises(IntegrityError):
+        await add("PENDING", other)

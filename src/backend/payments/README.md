@@ -24,7 +24,8 @@ rechaza con `422 VALIDATION_ERROR` y jamás se persiste ni se loguea. Ni PAN ni 
 | `MOCK_LATE_DELAY_S` | segundos | `2` | En `late_confirmation`: demora hasta la confirmación |
 | `GATEWAY_WEBHOOK_SECRET` | texto | `dev-webhook-secret` | Secreto compartido para firmar y verificar webhooks (el mock firma con el mismo) |
 | `PAYMENTS_BACKGROUND_ENABLED` | `true`/`false` | `true` en Compose | Relay del Outbox, resolución de `UNKNOWN` (cada `UNKNOWN_RESOLVER_INTERVAL_S`, 10 s), consumidor de reembolsos y reintento de reembolsos `PENDING` (cada `REFUND_RESOLVER_INTERVAL_S`, 10 s) |
-| `REFUND_RESUME_AFTER_S` | segundos | `30` | Tiempo de gracia antes de retomar un reembolso `PENDING` (evita pisar a uno en vuelo) |
+| `REFUND_RESUME_AFTER_S` | segundos | `30` | Tiempo de gracia antes de retomar un reembolso `PENDING` y base del backoff (30, 60, 120, 240 s…) |
+| `REFUND_RETRY_CAP_S` | segundos | `300` | Techo del backoff de reintento de un reembolso `PENDING`; pasados 10 intentos se loguea un `ERROR` con el `refund_id` (sin marcarlo `FAILED`) |
 
 El mock lleva un **libro por clave de idempotencia**: dos cobros con la misma clave registran **un solo** cobro.
 
@@ -72,14 +73,16 @@ docker compose up -d payments    # vuelve a la configuración por defecto
 | `payments.payment.failed.v1` | publica | `payment_id`, `order_id`, `amount_minor`, `currency`, `reason` |
 | `payments.refund.requested.v1` | **consume** (cola `payments.refund-requests`) | `payment_id`, `refund_id` |
 | `payments.refund.completed.v1` | publica | `payment_id`, `refund_id` |
-| `payments.refund.failed.v1` | publica | `payment_id`, `refund_id`, `reason` (`PAYMENT_NOT_FOUND`, `PAYMENT_NOT_SUCCEEDED` o `GATEWAY_REJECTED`) |
+| `payments.refund.failed.v1` | publica | `payment_id`, `refund_id`, `reason` (`PAYMENT_NOT_FOUND`, `PAYMENT_NOT_SUCCEEDED`, `REFUND_ALREADY_REQUESTED` o `GATEWAY_REJECTED`) |
 
 Un pago `UNKNOWN` no publica nada hasta que se resuelve. El reembolso es único por `refund_id`, aunque el mensaje se repita o
 llegue con otro `message_id`.
 
 **Reembolso en tres pasos:** (1) inbox + `refund` `PENDING` en una transacción corta; (2) llamada a la pasarela fuera de
 transacción, idempotente por `refund_id`; (3) resultado (`COMPLETED` o `FAILED`) + evento por Outbox en otra transacción corta.
-Si el servicio cae entre medio, el `refund` queda `PENDING` y se retoma solo con el mismo `refund_id`.
+Si el servicio cae entre medio, o la pasarela falla, el `refund` queda `PENDING` y se retoma solo con el mismo `refund_id`, con
+backoff exponencial hasta un techo de 5 minutos. Hay a lo sumo un refund activo (no `FAILED`) por pago: una segunda solicitud para el
+mismo pago queda `FAILED` con el motivo `REFUND_ALREADY_REQUESTED`.
 
 ## Comandos (todo en Docker)
 
