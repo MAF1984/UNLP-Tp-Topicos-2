@@ -22,9 +22,9 @@ de otra sección, mirá `git log` y `tasks.md`: la verdad está ahí; este archi
 | 5 Adaptadores PostgreSQL, rutas de holds | hecha | `ea193ac` (+ `09cacd3`, `b914c92` ajustes) |
 | 6 Idempotencia en PostgreSQL | hecha | `201235c` (+ `cbba03f` spec) |
 | 7 Outbox, inbox y RabbitMQ | hecha | `e725489` |
-| 8 Payments | hecha (el reembolso en tres pasos está en el commit que agrega este archivo) | `d24a4ce` |
-| 9 Circuit Breaker y cliente de Payments | hecha | ver `git log` (`feat(ticketing): circuit breaker…`) |
-| 10 Órdenes y saga en Ticketing | hecha | ver `git log` (`feat(ticketing): órdenes y saga…`) |
+| 8 Payments | hecha | `d24a4ce` (+ `d659d8e` reembolso en tres pasos, `5e205f7` backoff y un refund activo por pago) |
+| 9 Circuit Breaker y cliente de Payments | hecha | `a9c21fc` |
+| 10 Órdenes y saga en Ticketing | hecha | `81272e0` |
 | 11 Gateway y contratos | pendiente | |
 | 12 Integración y cierre | pendiente | |
 
