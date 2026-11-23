@@ -1,0 +1,134 @@
+# Tasks
+
+Convenciones:
+
+- Todo se ejecuta en Docker. Abreviatura: `pytest-T` = `docker compose run --rm ticketing pytest tests/<archivo>` y `pytest-P` = lo mismo con el servicio `payments` (los tests viven en `src/backend/tests/`, ver 1.5).
+- Ciclo TDD: cada tarea de test se marca hecha cuando **falla por la razón esperada** (ruta inexistente, `NotImplementedError`, `ImportError`); la tarea de implementación que la sigue se marca hecha cuando pasa en verde.
+- Las referencias `ADR`/`D<n>` apuntan a `design.md`; los escenarios, a `specs/`.
+- Ningún cambio en el código de Identity ni de Catalog: solo puertos y fakes.
+
+## 1. Andamiaje y arnés de pruebas
+
+- [ ] 1.1 Crear el esqueleto `src/backend/ticketing/` y `src/backend/payments/` (`main.py`, `app/{domain,application,infrastructure}/`, `Dockerfile`, `requirements.txt`) replicando `gateway/`; verificar con `docker compose build ticketing payments`.
+- [ ] 1.2 Agregar `ticketing` y `payments` a `docker-compose.yml` (sin puertos publicados, healthcheck `/health`, dependen de Postgres y RabbitMQ); verificar con `docker compose config` y que `docker compose ps` muestre ambos `healthy`.
+- [ ] 1.3 Crear `docker/init-db/02-service-roles.sql` con los roles `ticketing_svc` y `payments_svc` limitados a su esquema; verificar con `psql` que cada rol lee su esquema y recibe `permission denied` en el ajeno.
+- [ ] 1.4 Configurar Alembic por servicio con tabla de versiones en su propio esquema y una migración base vacía; verificar con `alembic upgrade head` y `alembic downgrade base` en ambos servicios.
+- [ ] 1.5 Armar el arnés de pytest: base `ticketera_test`, fixtures de motor async (pool de 50), fábrica de app con `FakeIdentityAdapter` y `FakeClock`, limpieza entre tests, y los tests montados en `/app/tests` de ambos servicios; verificar con un test de humo que haga `SELECT 1` y pase en `pytest-T` y `pytest-P`.
+- [ ] 1.6 Redactar los contratos OpenAPI *contract-first* de Ticketing (`/holds`, `/orders`) y de Payments (`/payments`, `/webhooks/gateway`) con los códigos de D13; verificar con `openapi-spec-validator` sin errores.
+- [ ] 1.7 Configurar Ruff para los servicios nuevos; verificar con `docker compose exec gateway ruff check .` (o `docker compose run --rm ticketing ruff check .`) sin errores.
+
+## 2. Tests en rojo: concurrencia e idempotencia (Ticketing)
+
+- [ ] 2.1 Escribir el helper `assert_inventory_invariants` (SQL: a lo sumo 1 asignación activa por asiento y `capacity = available + held + sold` por zona) y su test contra datos sembrados a mano; verificar que el helper pase con datos válidos y falle con datos corrompidos a propósito.
+- [ ] 2.2 Escribir `test_holds_seat_concurrency.py`: 100 tareas con `asyncio.gather` piden el mismo asiento → exactamente 1 `201` y 99 `409 SEAT_UNAVAILABLE`, 1 asignación activa; verificar con `pytest-T` que falla en rojo.
+- [ ] 2.3 Agregar a ese archivo: asiento `SOLD` → 409; hold vencido no tomado por el job → el nuevo cliente recibe 201 y el anterior queda `EXPIRED`; verificar en rojo.
+- [ ] 2.4 Agregar el caso multi-asiento: pedir `[A1, A2]` con A2 ocupado → 409 y A1 no queda retenido; dos holds cruzados `[A1,A2]` y `[A2,A1]` en paralelo sin deadlock; verificar en rojo.
+- [ ] 2.5 Escribir `test_holds_zone_concurrency.py`: zona de capacidad 50 y 200 solicitudes de 1 entrada → 50 `201`, 150 `409 ZONE_SOLD_OUT`, `available = 0` e invariante; más zona con 1 disponible pidiendo 2 → 409 sin cambios; verificar en rojo.
+- [ ] 2.6 Escribir `test_idempotency_holds.py` sobre `POST /holds`: sin header → `422 IDEMPOTENCY_KEY_REQUIRED`; misma clave y payload → misma respuesta almacenada; payload distinto → `422 IDEMPOTENCY_KEY_REUSED`; request en curso → `409 IDEMPOTENCY_IN_PROGRESS` con `Retry-After`; clave de otro usuario es independiente; clave vencida a las 24 h (con `FakeClock`) se procesa como nueva; verificar en rojo.
+- [ ] 2.7 Escribir `test_idempotency_orders.py` sobre `POST /orders` con `FakePaymentsClient` contador: misma clave 10 veces en paralelo → 1 orden, 1 llamada de cobro y respuestas `202` o `409 IDEMPOTENCY_IN_PROGRESS`; verificar en rojo.
+- [ ] 2.8 Agregar en ese archivo: con el breaker abierto → `503 PAYMENTS_UNAVAILABLE` sin orden ni extensión del hold, y reintentar la misma clave con Payments recuperado → `202` con una sola orden; verificar en rojo.
+- [ ] 2.9 Escribir `test_stale_version.py`: `DELETE /holds/{id}` con `If-Match` desactualizado → `409 STALE_VERSION`; liberación y expiración simultáneas aplican una sola; verificar en rojo.
+- [ ] 2.10 Escribir `test_orders_state.py` con los escenarios de `ticketing-orders-idempotency` restantes (hold ajeno `404 HOLD_NOT_FOUND`, hold vencido `409 HOLD_EXPIRED`, segunda extensión `409 HOLD_ALREADY_EXTENDED`, `GET /orders/{id}` `200` y `404`); verificar en rojo.
+- [ ] 2.11 Escribir los tests de límites (`7` asientos y `9` entradas → `422 LIMIT_EXCEEDED`) y de asiento inexistente (`404 SEAT_NOT_FOUND`); verificar en rojo.
+
+## 3. Dominio de Ticketing
+
+- [ ] 3.1 Test primero y luego implementar los value objects (`Identity`, `Money`, identificadores) y los errores de dominio (`SeatUnavailable`, `ZoneSoldOut`, `StaleVersion`, `LimitExceeded`, `HoldExpired`, `HoldAlreadyExtended`); verificar con tests unitarios en verde.
+- [ ] 3.2 Test de tabla de transición y luego la máquina de estados de asignación (`HELD→SOLD|EXPIRED|RELEASED`, `SOLD→RELEASED`, el resto rechazado); verificar en verde.
+- [ ] 3.3 Test de tabla de transición y luego la máquina de estados de la orden (`PENDING_PAYMENT→PAID|FAILED|EXPIRED|FAILED_LATE_PAYMENT`, finales rechazados); verificar en verde.
+- [ ] 3.4 Test y luego el agregado `Hold`: TTL de 10 min, `held_until` evaluado contra `Clock`, extensión única de +3 min, límites 6/8, incremento de `version`; verificar en verde.
+- [ ] 3.5 Test y luego el agregado `Order` y la función pura que decide ante `payment.succeeded` según tabla de D10 (PAID, readquirir, `FAILED_LATE_PAYMENT`, ignorar); verificar en verde con un caso por fila de la tabla.
+- [ ] 3.6 Test y luego `Refund` con `refund_id` determinístico a partir de `order_id` (misma entrada, mismo id); verificar en verde.
+- [ ] 3.7 Test de pureza del dominio: ningún módulo de `domain/` importa `fastapi`, `sqlalchemy`, `sqlmodel`, `httpx`, `redis` ni `aio_pika`; verificar que pase y que falle si se agrega un import prohibido de prueba.
+
+## 4. Puertos, fakes y casos de uso de Ticketing
+
+- [ ] 4.1 Declarar en `application/ports.py` los puertos de D1 (`UnitOfWork`, `InventoryStrategy`, `HoldRepository`, `OrderRepository`, `RefundRepository`, `IdempotencyStore`, `PaymentsClient`, `IdentityPort`, `Outbox`, `InboxGuard`, `Clock`); verificar que cada uno sea `ABC` con un test que falle al instanciarlo.
+- [ ] 4.2 Implementar los fakes en memoria para tests de aplicación (`FakeClock`, `FakeIdentityAdapter`, `FakePaymentsClient` guionable y contador, repositorios y almacén de idempotencia en memoria); verificar con tests que cada fake cumpla el contrato de su puerto.
+- [ ] 4.3 Test y luego `hold_service` (crear, liberar, expirar) con fakes y `InventoryStrategy` por tipo de sección; verificar en verde que no distinga la modalidad.
+- [ ] 4.4 Test y luego `order_service` con fakes: consultar el breaker antes de persistir, persistir orden + extender hold + completar clave, llamar a Payments fuera de transacción, `202`; verificar en verde los escenarios del requisito de orden.
+- [ ] 4.5 Test y luego el caso "falla de la llamada tras persistir": orden sigue `PENDING_PAYMENT`, respuesta `202`, hold sin liberar; verificar en verde.
+
+## 5. Adaptadores PostgreSQL: inventario y holds
+
+- [ ] 5.1 Migración Alembic con `inventory_section`, `seat`, `zone_inventory` (`CHECK`), `hold`, `seat_allocation` con el índice único parcial `uq_seat_active` y `zone_hold`; verificar con `\d ticketing.seat_allocation` y que un INSERT duplicado activo falle.
+- [ ] 5.2 Implementar `SeatInventory` (ordenar ids, expirar vencidos, INSERT, traducir la violación de unicidad en `SeatUnavailable`); verificar en verde 2.2, 2.3 y 2.4.
+- [ ] 5.3 Implementar `ZoneInventory` (decremento atómico condicional + `zone_hold`, `ZoneSoldOut`); verificar en verde 2.5.
+- [ ] 5.4 Implementar `HoldRepository` y `UnitOfWork` sobre SQLAlchemy 2 async con mapeo ORM↔dominio y lock optimista por `version`; verificar en verde 2.9 (parte repositorio) y que el ORM no aparezca en `domain/`.
+- [ ] 5.5 Implementar rutas `POST /holds` y `DELETE /holds/{id}` (`If-Match`), el envelope de error `{code,message,request_id}`, el middleware de `X-Request-ID` con bitácora (ADR 005) y `HeaderIdentityAdapter` (401 sin headers, 403 sin rol `CUSTOMER`, propiedad por usuario); verificar en verde 2.2–2.5, 2.9 y 2.11.
+- [ ] 5.6 Implementar `catalog_seed_fake` y el script de siembra con el evento de ejemplo de D3; documentar en `src/backend/ticketing/README.md` el contrato de headers de identidad y de `catalog.event.published.v1`; verificar corriendo el script y consultando el inventario sembrado.
+- [ ] 5.7 Agregar una prueba de humo de latencia de `POST /holds` (p95 menor a 400 ms con el mock, sin concurrencia extrema); verificar que el test mida y pase.
+
+## 6. Idempotencia en PostgreSQL
+
+- [ ] 6.1 Migración de `idempotency_key` (PK `(user_id, method, route, key)`, `locked_until`); verificar con `\d`.
+- [ ] 6.2 Implementar `IdempotencyStore` Postgres: `begin` en transacción propia con `ON CONFLICT DO NOTHING`, comparación de hash, `complete`, `release`, retoma de `IN_PROGRESS` vencido; verificar con tests de integración de cada rama.
+- [ ] 6.3 Implementar la dependencia/middleware FastAPI que envuelve las mutaciones (retención de 24 h, `Retry-After`, no almacenar 5xx/503); verificar en verde 2.6.
+- [ ] 6.4 Test y luego la limpieza de claves de más de 24 h dentro del ciclo de fondo; verificar en verde.
+- [ ] 6.5 Test de que la idempotencia funciona sin ninguna conexión a Redis (el servicio arranca sin `REDIS_*`); verificar en verde.
+
+## 7. Outbox e inbox
+
+- [ ] 7.1 Escribir tests en rojo: el evento se guarda en la misma transacción que el cambio de estado (rollback → sin evento), el relay publica y marca `published_at`, un corte entre commit y publicación no pierde el evento, dos relays en paralelo no duplican (`SKIP LOCKED`); verificar en rojo.
+- [ ] 7.2 Migración de `outbox` e `inbox` (`PRIMARY KEY (message_id, consumer)`) en `ticketing`; verificar con `\d`.
+- [ ] 7.3 Implementar `Outbox` e `InboxGuard` sobre el `UnitOfWork` con el envelope de D9; verificar en verde los tests de atomicidad y de inbox duplicado.
+- [ ] 7.4 Implementar el relay de polling (cada 1 s, `FOR UPDATE SKIP LOCKED`) con un publicador fake; verificar en verde 7.1.
+- [ ] 7.5 Implementar el publicador RabbitMQ con *publisher confirms* y la topología (exchange `topic`, colas *quorum*, cola de espera y DLQ); verificar con un test de integración contra `rabbitmq` de Compose: publicar y consumir un evento.
+- [ ] 7.6 Implementar la base de consumidores con reintento y backoff (máximo 5 intentos) y DLQ; test: un mensaje entregado 3 veces produce un solo efecto y uno que falla 5 veces termina en DLQ; verificar en verde.
+
+## 8. Payments: dominio, mock de pagos y reembolsos
+
+- [ ] 8.1 Escribir tests en rojo del `MockPaymentGateway`: `success`, `reject`, `timeout` (resuelve a `succeeded` o `failed` según config), `late_confirmation`, y que dos `charge` con la misma clave registren **un** cobro en el libro; verificar en rojo con `pytest-P`.
+- [ ] 8.2 Test y luego la máquina de estados de pago (`PENDING→SUCCEEDED|FAILED|UNKNOWN`, `UNKNOWN→SUCCEEDED|FAILED`, `SUCCEEDED→REFUNDED`) y la entidad `Refund`; verificar en verde.
+- [ ] 8.3 Declarar los puertos de Payments (`PaymentGatewayPort`, `PaymentRepository`, `RefundRepository`, `Outbox`, `InboxGuard`, `Clock`); verificar que sean `ABC`.
+- [ ] 8.4 Implementar `MockPaymentGateway` configurable por `MOCK_GATEWAY_BEHAVIOR`, `MOCK_TIMEOUT_RESOLVES_TO`, `GATEWAY_TIMEOUT_S` y `MOCK_LATE_DELAY_S`; verificar en verde 8.1.
+- [ ] 8.5 Migración de `payment`, `refund`, `webhook_event`, `outbox` e `inbox` en `payments`; verificar con `\d`.
+- [ ] 8.6 Test y luego `POST /payments`: `201` (éxito, rechazo, pendiente), `202` ante `UNKNOWN`, `200` en repetición, `422 IDEMPOTENCY_KEY_REUSED`, llamada a la pasarela fuera de transacción con `asyncio.wait_for`; verificar en verde.
+- [ ] 8.7 Test y luego `GET /payments/{id}` (`200`/`404 PAYMENT_NOT_FOUND`) y la publicación por Outbox de `payments.payment.succeeded.v1` y `failed.v1`; verificar en verde.
+- [ ] 8.8 Test y luego el job de resolución de `UNKNOWN` por `lookup(idempotency_key)` (cada 10 s): pasa a `SUCCEEDED`/`FAILED`, publica el evento y registra un único cobro; verificar en verde.
+- [ ] 8.9 Test y luego `POST /webhooks/gateway`: firma HMAC válida → `200`; firma inválida o fuera de ventana → `401` sin efecto; mismo `event_id` repetido 5 veces → un solo cambio de estado; y la `late_confirmation` del mock entra por el mismo caso de uso; verificar en verde.
+- [ ] 8.10 Test y luego el consumidor de `payments.refund.requested.v1`: reembolso único por `refund_id` aunque el mensaje se repita 3 veces o llegue con otro `message_id`, `refund.completed` en éxito, `refund.failed` con motivo `PAYMENT_NOT_SUCCEEDED` o `PAYMENT_NOT_FOUND` sin llamar a la pasarela; verificar en verde.
+- [ ] 8.11 Test de que ninguna tabla ni log de Payments contiene PAN ni CVV (escaneo de esquema y de logs de la suite); verificar en verde.
+- [ ] 8.12 Documentar en `src/backend/payments/README.md` las variables del mock, el contrato de eventos y cómo simular cada comportamiento; verificar ejecutando el ejemplo del README con `MOCK_GATEWAY_BEHAVIOR=timeout`.
+
+## 9. Circuit Breaker y cliente de Payments
+
+- [ ] 9.1 Escribir tests en rojo con `FakeClock`: abre con tasa de fallos ≥ 50 % en ventana de 20 y mínimo 10 llamadas; 4xx y 2xx (incluido `202 UNKNOWN`) no cuentan; permanece abierto 30 s; semiabierto con 3 permisos de prueba; cierra si las 3 tienen éxito y reabre 30 s si una falla; verificar en rojo.
+- [ ] 9.2 Implementar `CircuitBreaker` y su decorador de `PaymentsClient` (consulta previa con reserva de permiso, `retry_after` = segundos restantes); verificar en verde 9.1.
+- [ ] 9.3 Test y luego `PaymentsHttpClient` con `httpx.AsyncClient` dedicado (límite de 50 conexiones, timeout de 6 s, `X-Request-ID`, `Idempotency-Key = order_id`) y clasificación de fallos (timeout, conexión, 5xx); verificar con `httpx.MockTransport`.
+- [ ] 9.4 Exponer los parámetros del breaker por variables de entorno con los valores de D8; verificar con un test de configuración y documentarlos en `src/backend/ticketing/README.md`.
+
+## 10. Órdenes y saga en Ticketing
+
+- [ ] 10.1 Migración de `orders`, `ticket` y `refund` (con `payment_attempts` y `next_payment_attempt_at`), previa a cualquier ruta u adaptador de órdenes; verificar con `\d ticketing.orders` y `alembic upgrade head` / `downgrade -1`.
+- [ ] 10.2 Implementar `POST /orders` y `GET /orders/{id}` sobre `order_service` con los adaptadores reales (consulta al breaker antes de persistir, transacción única, llamada fuera de transacción); verificar en verde 2.7, 2.8 y 2.10.
+- [ ] 10.3 Escribir tests en rojo del reintento acotado con `FakeClock` y `FakePaymentsClient`: reintenta con la misma clave, backoff 2/4/8 s con jitter, máximo 3 reintentos, no llama ni consume intento con el breaker abierto y reprograma, corta con hold vencido o con `payment_id` registrado, un reintento tras un pago ya creado recibe `200` sin doble cobro; además, el *claim* adelanta `next_payment_attempt_at` como lease (dos instancias en paralelo no reclaman la misma orden), la llamada a Payments ocurre sin transacción abierta y, si el proceso muere tras el claim, el lease vencido permite reclamarla de nuevo; verificar en rojo.
+- [ ] 10.4 Implementar `payment_retry_service` y su tarea de fondo en cuatro pasos: (1) consultar el breaker y, si está abierto, reprogramar sin reclamar; (2) transacción corta de *claim* con `FOR UPDATE SKIP LOCKED` que incrementa `payment_attempts`, adelanta `next_payment_attempt_at` como lease y hace commit; (3) llamada a Payments fuera de transacción; (4) segunda transacción corta que guarda `payment_id` o el siguiente `next_payment_attempt_at` con backoff; verificar en verde 10.3.
+- [ ] 10.5 Test y luego el consumidor de `payments.payment.succeeded.v1` a tiempo: hold `SOLD`, orden `PAID`, tickets emitidos y `ticketing.order.paid.v1` por Outbox, con inbox; verificar en verde, incluida la entrega repetida 3 veces.
+- [ ] 10.6 Test y luego el consumidor de `payments.payment.failed.v1`: hold `RELEASED`, cupo de zona restituido, orden `FAILED`, `ticketing.order.failed.v1`; verificar en verde.
+- [ ] 10.7 Test y luego el pago tardío: asiento libre → readquirir y `PAID`; asiento vendido a otro → `FAILED_LATE_PAYMENT`, fila `refund` y `payments.refund.requested.v1` con `payment_id` y `refund_id`, una única asignación `SOLD`, sin segundo reembolso ante redelivery; verificar en verde contra PostgreSQL con una compra concurrente de otro cliente.
+- [ ] 10.8 Test y luego `UNKNOWN`: dentro del TTL la orden sigue `PENDING_PAYMENT` y el hold no se libera; resolución posterior → `PAID`/`FAILED`; vencido el TTL → `EXPIRED` e inventario liberado; éxito posterior → pago tardío; verificar en verde.
+- [ ] 10.9 Test y luego el consumidor de `payments.refund.completed.v1` y `failed.v1` que solo registra el resultado en `refund`, sin tocar orden ni inventario, e idempotente ante repetición; verificar en verde.
+- [ ] 10.10 Test y luego el job de expiración (cada 30 s, `pg_try_advisory_xact_lock`, lotes con `SKIP LOCKED`): holds y asignaciones `EXPIRED`, `available += qty`, orden `EXPIRED` con Outbox; verificar en verde y que dos instancias en paralelo no dupliquen el efecto.
+- [ ] 10.11 Test de resolución de `StaleVersion` entre confirmación de pago y expiración simultáneas: gana una y la otra relee y reintenta; verificar en verde contra PostgreSQL.
+
+## 11. Gateway y contratos
+
+- [ ] 11.1 Test y luego el ruteo en el Gateway de `/holds` y `/orders` hacia Ticketing, reescribiendo `X-User-Id`, `X-User-Role` y propagando `X-Request-ID`; verificar con un test que un `X-User-Id` enviado por el cliente externo sea descartado.
+- [ ] 11.2 Tests de contrato: las rutas y los códigos de Ticketing y Payments coinciden con los OpenAPI de 1.6 y los eventos publicados cumplen el envelope de D9; verificar en verde.
+- [ ] 11.3 Documentar en `src/backend/gateway/README.md` (o el existente) el contrato de headers internos y el ruteo nuevo; verificar siguiendo el documento con `curl` contra el Gateway.
+
+## 12. Integración y cierre
+
+- [ ] 12.1 Prueba de extremo a extremo con Compose (Gateway, Ticketing, Payments, Postgres, RabbitMQ, mock en `success`): hold → orden `202` → `PAID` con tickets, y con el mock en `reject`/`timeout`/`late_confirmation`; verificar que los cuatro recorridos terminen en el estado esperado.
+- [ ] 12.2 Ejecutar los criterios de verificación de los ADR 002 y 009 como suite (100 hilos → 1 éxito; zona 50/200 → 50 holds; misma clave ×10 → 1 orden y 1 cobro; pago tardío con asiento vendido → reembolso y 0 dobles ventas; webhook ×5 → una transición; mensaje redeliverado ×3 → un efecto) y verificar con SQL posterior que no hay dos asignaciones activas por asiento ni violaciones de `capacity = available + held + sold`.
+- [ ] 12.3 Detener `redis` durante la suite de concurrencia y verificar que ningún resultado cambie (0 dobles ventas).
+- [ ] 12.4 Medir p95 de `POST /holds` (< 400 ms) y de `POST /orders` sin pasarela (< 800 ms) y registrar los valores en `design.md` o en el README del servicio; verificar que cumplan las metas del ADR 012.
+- [ ] 12.5 Correr `ruff check .` y la suite completa de pytest en Docker; verificar ambos en verde.
+- [ ] 12.6 Pasar los ADR 009 y 011 a *Aceptado* (con fecha) y, si el diseño final lo exige, anotar el desvío del ADR 010; verificar que el encabezado de cada ADR refleje el estado y que `openspec validate 03-ticketing-checkout --strict` siga válido.
+
+## Workflow follow-up
+
+- Revisión humana del PR (bot IA + humano) hacia `Development`; issue de GitHub vinculado (lane Code).
+- Archivar con `openspec archive 03-ticketing-checkout` con la suite y Ruff en verde.
+- Verificar que `openspec/specs/` contenga las cuatro capabilities fusionadas.

@@ -1,0 +1,388 @@
+# Design
+
+## Context
+
+Hoy el repo solo tiene el gateway hexagonal con `/health` (E0), PostgreSQL con los esquemas lógicos ya creados (`docker/init-db/01-init-schemas.sql`), Redis y RabbitMQ en `docker-compose.yml`. Ticketing y Payments no existen. Motivación en `proposal.md`; requisitos en `specs/ticketing-holds`, `specs/ticketing-orders-idempotency`, `specs/ticketing-checkout-saga` y `specs/payments-gateway`.
+
+Restricciones que condicionan el diseño:
+
+- ADR 002: PostgreSQL es la fuente de verdad de unicidad e idempotencia. **En la Etapa I no se usa Redis** en este camino.
+- ADR 001: como máximo una llamada síncrona en el camino de compra (Ticketing → Payments); timeouts explícitos (5 s hacia la pasarela); *fail closed* si Payments no está.
+- ADR 009: saga orquestada por Ticketing, Outbox/inbox, `UNKNOWN` ante timeout.
+- ADR 011: dos mecanismos de inventario detrás de una interfaz común (`reserve`, `confirm`, `release`).
+- ADR 012: crear hold p95 < 400 ms; iniciar pago p95 < 800 ms; 0 dobles ventas.
+- Identity y Catalog los desarrolla otro integrante: se consumen por contrato, sin tocar su código.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- Un diseño donde cada garantía de los specs viva en una restricción de PostgreSQL o en una máquina de estados del dominio, no en código de aplicación que pueda omitirse.
+- Dominio puro y testeable sin infraestructura; los tests de concurrencia corren contra PostgreSQL real.
+- Que el reemplazo de los adaptadores fake (identidad, catálogo) por los reales no toque dominio ni casos de uso.
+
+**Non-Goals:**
+
+- Validar JWT dentro de Ticketing o Payments (lo hace el Gateway; ver D2).
+- El consumidor real de `catalog.event.published.v1`. Aquí solo se documenta el contrato y se siembra inventario con un adaptador fake (D3).
+- Redis, sala de espera, caché, devoluciones solicitadas por el cliente (ADR 008, E3), conciliación diaria y sandbox de un proveedor real.
+- Escalado multi-instancia del Circuit Breaker (estado compartido); ver Risks.
+
+## Decisions
+
+### D1. Estructura hexagonal por servicio
+
+Cada servicio replica `gateway/`. El dominio usa `dataclass(frozen=True)` para value objects y no importa FastAPI, SQLAlchemy, SQLModel, httpx ni aio-pika.
+
+```
+src/backend/ticketing/
+  main.py                      # composición: lifespan, DI, tareas de fondo
+  Dockerfile  requirements.txt  alembic/
+  app/domain/                  # Hold, SeatAllocation, ZoneHold, Order, Ticket, Refund, Identity (VO),
+                               # máquinas de estado, errores de dominio (SeatUnavailable, ZoneSoldOut, StaleVersion...)
+  app/application/
+    ports.py                   # ABC: ver tabla
+    hold_service.py  order_service.py  payment_retry_service.py  payment_events_handler.py  expiration_service.py
+  app/infrastructure/
+    adapters/                  # postgres/*, payments_http_client.py, circuit_breaker.py,
+                               # rabbitmq_publisher.py, rabbitmq_consumer.py, identity_header.py,
+                               # identity_fake.py, catalog_seed_fake.py, system_clock.py
+    api/routes/  api/middlewares/   # holds, orders, health; request_id + bitácora (ADR 005)
+src/backend/payments/          # misma forma: domain/ application/ infrastructure/
+```
+
+Puertos (todos `ABC` en `application/ports.py`, según AGENTS.md):
+
+| Servicio | Puerto | Responsabilidad |
+|---|---|---|
+| Ticketing | `UnitOfWork` | Transacción corta; expone los repositorios y el Outbox |
+| Ticketing | `InventoryStrategy` (`SeatInventory`, `ZoneInventory`) | `reserve` / `confirm` / `release` por tipo de sección (ADR 011) |
+| Ticketing | `HoldRepository`, `OrderRepository`, `RefundRepository` | Persistencia de agregados con `version` |
+| Ticketing | `IdempotencyStore` | `begin`, `complete`, `release` sobre PostgreSQL |
+| Ticketing | `PaymentsClient` | `create_payment(...)`; el breaker lo decora |
+| Ticketing | `IdentityPort` | Identidad del request (D2) |
+| Ticketing | `Outbox`, `InboxGuard`, `Clock` | Eventos confiables, deduplicación, tiempo inyectable |
+| Payments | `PaymentGatewayPort` | `charge`, `lookup(idempotency_key)`, `refund(refund_id, ...)` |
+| Payments | `PaymentRepository`, `RefundRepository`, `Outbox`, `InboxGuard`, `Clock` | Igual que arriba |
+
+Los modelos SQLModel/SQLAlchemy viven solo en `infrastructure/adapters/postgres/`; los repositorios mapean entre ORM y entidades de dominio. Las excepciones de BD se traducen en el adaptador a errores de dominio (violación de `uq_seat_active` → `SeatUnavailable`), nunca se propagan al dominio.
+
+**Alternativa descartada:** usar los modelos SQLModel como entidades de dominio. Ahorra mapeo, pero viola la regla de la capa y acopla las máquinas de estado al ORM.
+
+### D2. Identidad: la resuelve el Gateway; Ticketing la recibe por headers internos
+
+El Gateway valida el JWT y aplica RBAC (ADR 010). Hacia Ticketing propaga `X-User-Id`, `X-User-Role` (`CUSTOMER`, `EVENT_OWNER`, `ADMIN`) y `X-Request-ID`. El Gateway debe descartar esos headers si vienen del cliente externo y reescribirlos desde el token.
+
+- El valor `Identity(user_id, role)` es un value object de dominio. `IdentityPort.current(request) -> Identity` se declara en `application/ports.py`.
+- `HeaderIdentityAdapter` (runtime) lee los headers; falta o formato inválido → 401. Un rol distinto de `CUSTOMER` en rutas de compra → 403 (ADR 010: solo clientes compran). La propiedad se aplica siempre en Ticketing: un hold u orden ajeno responde 404 (`HOLD_NOT_FOUND`, `ORDER_NOT_FOUND`).
+- `FakeIdentityAdapter` (tests y desarrollo) devuelve una identidad configurable sin headers ni JWT.
+- Ticketing y Payments **no publican puertos al host** en Compose: solo son alcanzables desde la red de servicios, por el Gateway.
+
+**Desvío respecto del ADR 010** (*Propuesto*): este change no valida JWT localmente en cada servicio (§2, §4 defensa en profundidad) ni usa tokens servicio a servicio (§5). Se acepta para la Etapa I porque Identity no existe aún. La evolución es cambiar el adaptador del puerto, sin tocar dominio ni casos de uso. Queda en Open Questions.
+
+### D3. Contratos mockeados de Identity y Catalog
+
+**Identity** (contrato esperado): el Gateway entrega los headers de D2. El `sub` del JWT es el `X-User-Id` (UUID). No hay llamada a Identity en el camino de compra.
+
+**Catalog**: Ticketing **no** llama a Catalog en el camino de compra (ADR 001 permite una sola llamada síncrona). Mantiene una proyección local (`event_sale`, `inventory_section`, `seat`, `zone_inventory`) poblada por el evento `catalog.event.published.v1`. Contrato esperado:
+
+```json
+{
+  "message_id": "uuid", "type": "catalog.event.published.v1", "version": 1,
+  "occurred_at": "2026-11-22T12:00:00Z", "trace_id": "uuid",
+  "payload": {
+    "event_id": "uuid", "owner_id": "uuid", "currency": "ARS",
+    "limits": {"max_seats_per_order": 6, "max_zone_qty_per_order": 8},
+    "hold_ttl_seconds": 600,
+    "sections": [
+      {"section_id": "uuid", "type": "NUMBERED", "price_minor": 150000,
+       "seats": [{"seat_id": "uuid", "row": "A", "number": 1}]},
+      {"section_id": "uuid", "type": "GENERAL", "price_minor": 80000, "capacity": 500}
+    ]
+  }
+}
+```
+
+En este change, `catalog_seed_fake.py` carga un mensaje de ese formato en las tablas locales, para tests y desarrollo (también como script de siembra). El consumidor real lo entrega el integrante de Catalog.
+
+### D4. Modelo de datos de Ticketing (esquema `ticketing`)
+
+| Tabla | Claves y restricciones relevantes |
+|---|---|
+| `inventory_section` | `section_id`, `event_id`, `type` (`NUMBERED`/`GENERAL`), `price_minor`, `currency` |
+| `seat` | `seat_id`, `section_id`, fila, número |
+| `zone_inventory` | `zone_id`, `capacity`, `available`; `CHECK (available >= 0 AND available <= capacity)` |
+| `hold` | `hold_id`, `user_id`, `event_id`, `status`, `held_until`, `extension_count`, `version` |
+| `seat_allocation` | `hold_id`, `event_id`, `seat_id`, `status`, `held_until`; índice único parcial `uq_seat_active (event_id, seat_id) WHERE status IN ('HELD','SOLD')` |
+| `zone_hold` | `hold_id`, `zone_id`, `qty`, `status`, `held_until` |
+| `orders` | `order_id`, `hold_id`, `user_id`, `status`, `total_minor`, `payment_id` (nulo hasta registrar el pago), `payment_attempts`, `next_payment_attempt_at`, `version` |
+| `ticket` | `ticket_id`, `order_id`, `seat_id` nullable, `zone_id` nullable, `status` |
+| `refund` | `refund_id` (PK), `order_id`, `payment_id`, `status` (`REQUESTED`/`COMPLETED`/`FAILED`), `reason` |
+| `idempotency_key` | PK `(user_id, method, route, key)`, `request_hash`, `status`, `response_status`, `response_body`, `locked_until`, `created_at` |
+| `outbox`, `inbox` | D9 |
+
+`hold` es el agregado que ve la API y el que lleva `version`. `seat_allocation` y `zone_hold` llevan además `status` y `held_until` porque el índice parcial y la expiración por asiento los necesitan sin JOIN; se actualizan en la misma transacción que el `hold` por un único camino de guardado del agregado. El test de invariante lo verifica.
+
+### D5. Holds sin doble venta
+
+**Asientos** (una transacción corta, `READ COMMITTED`):
+
+1. Ordenar los `seat_id` ascendente (evita deadlocks entre holds multi-asiento).
+2. `UPDATE seat_allocation SET status='EXPIRED' WHERE event_id=:e AND seat_id = ANY(:ids) AND status='HELD' AND held_until < now()`.
+3. `INSERT` de una fila `HELD` por asiento. Una violación de `uq_seat_active` revierte toda la transacción y el adaptador la traduce en `SeatUnavailable` → 409 `SEAT_UNAVAILABLE`. No se reintenta (ADR 002).
+
+**Zonas:** `UPDATE zone_inventory SET available = available - :qty WHERE zone_id=:z AND available >= :qty` + `INSERT zone_hold`, en la misma transacción. Cero filas actualizadas → `ZoneSoldOut` → 409 `ZONE_SOLD_OUT`.
+
+`InventoryStrategy` resuelve la modalidad según el tipo de sección; el caso de uso no distingue. `confirm` pasa `HELD` → `SOLD`; `release`/expiración devuelve el cupo de zona sumando `qty` a `available`.
+
+**Locks:** solo optimista (`version`) sobre `hold` y `orders`: `UPDATE ... WHERE id=:id AND version=:v`; cero filas → `StaleVersion` → 409 `STALE_VERSION`. Para consumidores, un `StaleVersion` se reintenta releyendo el agregado, no se responde HTTP.
+
+**Extensión del hold:** ocurre dentro de la transacción de creación de la orden (D7), no antes, para que un 503 no la consuma. `extension_count` pasa de 0 a 1; si ya es 1 → 409 `HOLD_ALREADY_EXTENDED`.
+
+**Alternativa descartada:** `SELECT ... FOR UPDATE SKIP LOCKED` para asientos. Queda como plan B si el índice único mostrara demasiados conflictos (ADR 002).
+
+### D6. `Idempotency-Key` en PostgreSQL
+
+Un *middleware/dependencia* de la capa de infraestructura envuelve las mutaciones (`POST /holds`, `DELETE /holds/{id}`, `POST /orders`) usando el puerto `IdempotencyStore`:
+
+1. `begin`: `INSERT ... ON CONFLICT DO NOTHING` con `status=IN_PROGRESS` y `locked_until = now()+30 s`, en su **propia transacción, confirmada de inmediato** (así los paralelos la ven).
+2. Si hubo conflicto, se lee la fila:
+   - `request_hash` distinto → 422 `IDEMPOTENCY_KEY_REUSED`.
+   - `COMPLETED` → se devuelve `response_status` y `response_body` almacenados.
+   - `IN_PROGRESS` con `locked_until` vigente → 409 `IDEMPOTENCY_IN_PROGRESS` con `Retry-After` (segundos restantes, mínimo 1).
+   - `IN_PROGRESS` vencido (el proceso murió) → se retoma con `UPDATE ... WHERE locked_until < now()`; solo un worker gana.
+3. `complete`: se guarda la respuesta en la misma transacción del efecto de negocio.
+4. `release`: ante 503 `PAYMENTS_UNAVAILABLE` (y errores 5xx) se **borra** la fila: la clave no se consume. Las respuestas 2xx y 4xx de negocio sí se almacenan.
+
+`request_hash` = SHA-256 del cuerpo JSON canónico más los parámetros de ruta. Retención de 24 h; una limpieza periódica borra las vencidas (mismo job que D12). Sin Redis.
+
+### D7. Flujo de compra: orden primero, Payments después (ADR 009)
+
+Se sigue el orden del ADR 009: Ticketing crea la orden `PENDING_PAYMENT` y recién después llama a Payments. El `order_id` (UUID generado al crear la orden) es la `Idempotency-Key` hacia Payments.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor C as Cliente
+    participant G as Gateway
+    participant T as Ticketing
+    participant DB as PostgreSQL ticketing
+    participant P as Payments
+    participant X as Pasarela mock
+    participant MQ as RabbitMQ
+    C->>G: POST /orders (JWT, Idempotency-Key K, hold_id)
+    G->>T: POST /orders (X-User-Id, X-User-Role, X-Request-ID)
+    T->>DB: begin idempotencia K (commit)
+    T->>T: Circuit Breaker permite la llamada
+    T->>DB: tx leer hold HELD, crear orden PENDING_PAYMENT, extender hold, complete K con 202
+    T->>P: POST /payments (Idempotency-Key = order_id) via Circuit Breaker
+    P->>X: charge (timeout 5 s)
+    X-->>P: aprobado
+    P-->>T: 201 payment_id SUCCEEDED
+    T->>DB: registrar payment_id en la orden
+    T-->>G: 202 orden PENDING_PAYMENT
+    G-->>C: 202
+    P->>MQ: relay Outbox payments.payment.succeeded.v1
+    MQ->>T: payments.payment.succeeded.v1
+    T->>DB: tx inbox, hold SOLD, orden PAID, tickets, Outbox order.paid
+```
+
+Decisiones:
+
+- **El breaker se consulta antes de persistir.** Si está abierto: 503 `PAYMENTS_UNAVAILABLE` con `Retry-After`, sin crear la orden, sin extender el hold y liberando la fila de idempotencia (la clave no se consume, D6). En semiabierto, la consulta reserva uno de los 3 permisos de prueba, que se usa en la llamada posterior.
+- **Persistencia en una sola transacción corta:** orden `PENDING_PAYMENT`, extensión única del hold (D5) y `complete` de la clave con la respuesta 202. Si el hold no es del usuario, no existe o venció, se responde 404 / 409 `HOLD_EXPIRED` / 409 `HOLD_ALREADY_EXTENDED` antes de persistir.
+- **La llamada a Payments va fuera de toda transacción de BD:** no se retiene una conexión durante los hasta 6 s de la llamada.
+- **Si la llamada falla después de persistir** (el breaker se abrió entre la consulta y la llamada, timeout de la llamada, error de conexión o 5xx): la orden sigue en `PENDING_PAYMENT`, el fallo se cuenta en el breaker y se responde 202 con la orden. No hay compensación inmediata: la resuelve la saga. Si el pago llegó a crearse, su resultado llega por evento; si no, el reintento acotado (abajo) vuelve a pedirlo con la misma clave; si el hold vence antes, la orden pasa a `EXPIRED` (D12) y un éxito posterior entra por pago tardío (D10).
+- **La orden solo cambia de estado por eventos**, aunque Payments conteste `SUCCEEDED` en la respuesta síncrona. Un único camino de confirmación (D10) y la respuesta es siempre 202 `PENDING_PAYMENT`.
+- Un reintento con la misma clave devuelve la respuesta 202 almacenada, sin repetir la llamada a Payments; la clave hacia Payments (`order_id`) mantiene sin doble cobro cualquier reenvío.
+
+**Reintento acotado de `POST /payments`.** Un servicio de aplicación (`payment_retry_service`), ejecutado por una tarea de fondo de Ticketing, reenvía la creación del pago de las órdenes que cumplan **todas** estas condiciones: `status = PENDING_PAYMENT`, `payment_id` nulo, hold `HELD` con `held_until` futuro, `payment_attempts < 4` y `next_payment_attempt_at <= now()`.
+
+- **Misma clave:** cada reintento usa `Idempotency-Key = order_id`, así Payments responde 200 con el pago existente si el intento anterior sí llegó a crearlo, sin doble cobro.
+- **Cantidad y backoff:** hasta 3 reintentos después del intento inicial (`payment_attempts` cuenta el inicial). Esperas de 2 s, 4 s y 8 s con jitter de ±25 %, calculadas con `Clock` y guardadas en `next_payment_attempt_at`.
+- **Circuit Breaker:** antes de cada reintento se consulta el breaker. Si está abierto, **no se llama, no se consume intento** y `next_payment_attempt_at` se reprograma al fin de la apertura. Los fallos del reintento cuentan en el breaker como cualquier llamada.
+- **Transacciones y concurrencia:** cada reintento son cuatro pasos y ninguna transacción abarca la llamada a Payments.
+  1. **Consulta del breaker** (sin transacción). Si está abierto, se reprograma `next_payment_attempt_at` al fin de la apertura, sin reclamar ni consumir intento.
+  2. **Claim**, en una transacción corta: `SELECT ... FOR UPDATE SKIP LOCKED` sobre las órdenes elegibles, `payment_attempts = payment_attempts + 1` y `next_payment_attempt_at = now() + lease` (el lease supera el timeout de la llamada, 6 s; valor inicial 15 s), y commit. El lease evita que otra instancia reclame la misma orden mientras la llamada está en curso.
+  3. **Llamada a Payments**, fuera de transacción, con `Idempotency-Key = order_id`.
+  4. **Resultado**, en una segunda transacción corta con `WHERE version = :v`: si hubo éxito se guarda `payment_id`; si falló se fija `next_payment_attempt_at` con el backoff correspondiente. Si el proceso muere entre el claim y el resultado, el lease vence y la orden vuelve a ser elegible; el intento ya quedó contado y la clave de idempotencia evita el doble cobro.
+- **Cortes:** el reintento termina al registrarse `payment_id`, al cambiar el estado de la orden, al vencer el hold o al agotar los intentos. En los dos últimos casos la orden sigue `PENDING_PAYMENT` hasta que la expiración (D12) la resuelva. El reintento no extiende el hold ni crea órdenes nuevas.
+- Ninguna respuesta HTTP al cliente depende del reintento: la respuesta 202 ya fue entregada y almacenada.
+
+### D8. Circuit Breaker hacia Payments
+
+Decisión de Etapa I, sin ADR nuevo (ver Open Questions). Es un decorador de `PaymentsClient` en `infrastructure/adapters/circuit_breaker.py`, implementación propia (sin dependencia nueva) con `Clock` inyectado para tests deterministas. Todos los valores son configurables por variable de entorno.
+
+| Parámetro | Valor |
+|---|---|
+| Timeout de la pasarela (ADR 001 y 009) | 5 s |
+| Timeout de la llamada Ticketing → Payments | 6 s (5 s de pasarela + 1 s de margen; Payments absorbe el timeout y responde 202 `UNKNOWN`) |
+| Cuenta como fallo | timeout de la llamada, error de conexión, 5xx |
+| No cuenta como fallo | 2xx (incluido 202 `UNKNOWN`) y 4xx (errores del cliente) |
+| Apertura | tasa de fallos ≥ 50 % en una ventana deslizante de 20 llamadas, con mínimo 10 llamadas |
+| Duración del estado abierto | 30 s |
+| Semiabierto | 3 llamadas de prueba; si todas tienen éxito se cierra, si alguna falla vuelve a abrir 30 s |
+| Respuesta con circuito abierto | 503 `PAYMENTS_UNAVAILABLE` + `Retry-After` = segundos restantes de apertura; **fail closed** |
+| Reintentos | ninguno en el camino síncrono (el reintento lo hace el cliente con la misma clave) |
+| Bulkhead | `httpx.AsyncClient` dedicado con límite de 50 conexiones y semáforo equivalente |
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor C as Cliente
+    participant T as Ticketing
+    participant B as Circuit Breaker
+    participant P as Payments
+    C->>T: POST /orders (clave K)
+    T->>B: consultar antes de persistir
+    Note over B: circuito ABIERTO
+    B-->>T: rechazo, sin llamar a Payments
+    T->>T: liberar clave K, sin orden persistida
+    T-->>C: 503 PAYMENTS_UNAVAILABLE + Retry-After
+    Note over T: el hold sigue vigente y expira por TTL
+    Note over B: pasan 30 s y Payments se recupera, estado SEMIABIERTO
+    C->>T: POST /orders (misma clave K, mismo payload)
+    T->>B: consultar antes de persistir (permiso de prueba)
+    B-->>T: permitido
+    T->>T: persistir orden PENDING_PAYMENT, complete K
+    T->>B: create_payment
+    B->>P: llamada de prueba
+    P-->>B: 201
+    B-->>T: éxito
+    T-->>C: 202 orden PENDING_PAYMENT
+```
+
+### D9. Outbox, inbox y RabbitMQ
+
+- **Outbox** (`outbox` en cada esquema): `id`, `aggregate_id`, `type`, `payload`, `created_at`, `published_at`, `attempts`. Se escribe en la misma transacción que el cambio de estado. Un relay (tarea asyncio del servicio) hace polling cada 1 s con `SELECT ... FOR UPDATE SKIP LOCKED`, publica con *publisher confirms* y marca `published_at`. Garantiza *at-least-once*, sin pérdida.
+- **Inbox** (`inbox`): `PRIMARY KEY (message_id, consumer)`, insertada en la misma transacción que el efecto. Un `message_id` repetido no produce efecto.
+- **Envelope** de todo evento: `message_id`, `type`, `version`, `occurred_at`, `trace_id` (= `X-Request-ID`), más `aggregate_id`.
+- **Topología:** un exchange `topic` (`ticketera.events`), routing key igual al nombre del evento, colas *quorum* por consumidor (`ticketing.payments-events`, `payments.refund-requests`), con reintento por cola de espera (backoff exponencial con jitter, máximo 5 intentos) y DLQ con alerta (ADR 001 y 009).
+- Eventos de este change: `payments.payment.succeeded.v1`, `payments.payment.failed.v1`, `payments.refund.requested.v1` (publicado por Ticketing, ADR 008), `payments.refund.completed.v1`, `payments.refund.failed.v1`, `ticketing.order.paid.v1`, `ticketing.order.failed.v1`.
+
+### D10. Resultado del pago, pago tardío, `UNKNOWN` y reembolso
+
+El consumidor de `payments.payment.succeeded.v1` decide así (en una transacción, con inbox):
+
+| Estado de la orden / hold | Acción |
+|---|---|
+| `PENDING_PAYMENT`, hold `HELD` (aun vencido, si nadie lo tomó) | hold `SOLD`, orden `PAID`, tickets, Outbox `order.paid` |
+| `EXPIRED`, asiento o cupo recuperable | readquirir (INSERT con índice único / decremento atómico) → `SOLD`, orden `PAID` |
+| `EXPIRED`, asiento ya vendido o zona sin cupo | orden `FAILED_LATE_PAYMENT`, fila `refund` `REQUESTED`, Outbox `payments.refund.requested.v1` con `payment_id` y `refund_id` |
+| `FAILED_LATE_PAYMENT`, `PAID` | ignorar (idempotente) |
+
+`refund_id = uuid5(NAMESPACE, order_id)`, de modo que una redelivery no genera un segundo reembolso. `payments.payment.failed.v1` → hold `RELEASED`, zona restituida, orden `FAILED`. Un `StaleVersion` entre confirmación y expiración se reintenta; gana la primera transacción y la otra relee el estado.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant MQ as RabbitMQ
+    participant T as Ticketing
+    participant DB as PostgreSQL ticketing
+    participant P as Payments
+    participant X as Pasarela
+    Note over T,DB: la orden pasó a EXPIRED y otro cliente compró el asiento A-1
+    MQ->>T: payments.payment.succeeded.v1 (message_id M)
+    T->>DB: tx inbox(M), intentar readquirir A-1
+    DB-->>T: violación de uq_seat_active
+    T->>DB: orden FAILED_LATE_PAYMENT, refund REQUESTED, Outbox refund.requested
+    T->>MQ: relay payments.refund.requested.v1 (payment_id, refund_id)
+    MQ->>P: payments.refund.requested.v1
+    P->>P: tx inbox + refund (refund_id) idempotente
+    P->>X: refund (clave refund_id)
+    X-->>P: ok
+    P->>MQ: relay payments.refund.completed.v1
+    MQ->>T: payments.refund.completed.v1
+    T->>DB: registrar resultado del refund, sin cambiar orden ni inventario
+```
+
+**`UNKNOWN`:** Payments responde 202 con el pago `UNKNOWN`. Ticketing deja la orden en `PENDING_PAYMENT` y responde 202. Un job de Payments (cada 10 s) consulta `PaymentGatewayPort.lookup(idempotency_key)` y lleva el pago a `SUCCEEDED` o `FAILED`, publicando el evento correspondiente. Nunca se asume el fallo ni se reenvía un cobro.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant T as Ticketing
+    participant P as Payments
+    participant X as Pasarela mock
+    participant MQ as RabbitMQ
+    T->>P: POST /payments (clave = order_id)
+    P->>X: charge
+    Note over P,X: sin respuesta en 5 s
+    P->>P: pago UNKNOWN, sin evento
+    P-->>T: 202 UNKNOWN
+    T->>T: orden PENDING_PAYMENT, responder 202
+    loop cada 10 s
+        P->>X: lookup(idempotency_key)
+    end
+    X-->>P: cobro registrado una sola vez
+    P->>P: pago SUCCEEDED
+    P->>MQ: payments.payment.succeeded.v1
+    MQ->>T: orden PAID
+```
+
+**`UNKNOWN` y TTL:** mientras el pago esté `UNKNOWN` **dentro del TTL**, el hold no se libera y la orden sigue `PENDING_PAYMENT`. Vencido el TTL, el job de expiración (D12) pasa la orden a `EXPIRED` y libera el inventario; si el pago se resuelve después como éxito, entra por el camino de pago tardío (tabla anterior): readquirir o reembolsar. La resolución cada 10 s hace que esto sea excepcional.
+
+### D11. Payments: modelo, mock configurable y confirmaciones
+
+Esquema `payments`: `payment` (`payment_id`, `order_id`, `amount_minor`, `currency`, `status`, `idempotency_key` único, `request_hash`, `gateway_ref`, `version`), `refund` (`refund_id` PK, `payment_id`, `status`, `reason`), `webhook_event` (`event_id` único, deduplicación), `outbox`, `inbox`. Estados de pago: `PENDING`, `SUCCEEDED`, `FAILED`, `UNKNOWN`, `REFUNDED`; transiciones `PENDING`→`SUCCEEDED`/`FAILED`/`UNKNOWN`, `UNKNOWN`→`SUCCEEDED`/`FAILED`, `SUCCEEDED`→`REFUNDED`.
+
+`POST /payments` inserta el pago `PENDING` con `INSERT ... ON CONFLICT (idempotency_key) DO NOTHING` y compara `request_hash` ante conflicto (→ 200 con el pago existente, o 422 `IDEMPOTENCY_KEY_REUSED`). Invoca la pasarela **fuera de la transacción** con `asyncio.wait_for(..., 5 s)`. Respuestas: 201 si el pago quedó `SUCCEEDED`, `FAILED` o `PENDING`; 202 si quedó `UNKNOWN`.
+
+`MockPaymentGateway` (adaptador de `PaymentGatewayPort`), configurado por `MOCK_GATEWAY_BEHAVIOR` (`success`, `reject`, `timeout`, `late_confirmation`) y, para `timeout`, por `MOCK_TIMEOUT_RESOLVES_TO` (`succeeded`/`failed`) y el timeout (`GATEWAY_TIMEOUT_S`, 5 por defecto, reducido en tests). Mantiene un libro en memoria por clave de idempotencia: un segundo `charge` con la misma clave no suma un cobro (verificable en tests: "1 cobro"). En `late_confirmation`, devuelve `PENDING` y, tras `MOCK_LATE_DELAY_S`, entrega la confirmación pasando por el mismo caso de uso de webhook.
+
+**Confirmaciones:** `POST /webhooks/gateway` verifica firma HMAC-SHA256 y marca de tiempo dentro de ±5 min (firma inválida o fuera de ventana → 401 sin efecto), deduplica por `event_id` del proveedor (`webhook_event`) y responde 200 rápido. El mock firma con el mismo secreto compartido, de modo que la verificación se ejercita también en desarrollo.
+
+**Reembolsos:** el consumidor de `payments.refund.requested.v1` deduplica por `message_id` (inbox) y por `refund_id` (PK de `refund`, `ON CONFLICT DO NOTHING`), llama a `PaymentGatewayPort.refund` con `refund_id` como clave de idempotencia y publica `payments.refund.completed.v1` o `payments.refund.failed.v1` por Outbox. Un pago inexistente o no `SUCCEEDED` publica `refund.failed` con motivo `PAYMENT_NOT_FOUND` o `PAYMENT_NOT_SUCCEEDED`, sin llamar a la pasarela. Ni PAN ni CVV existen en ningún modelo ni log.
+
+### D12. Expiración y limpieza
+
+Una tarea de fondo del servicio (cada 30 s, ADR 002) con `pg_try_advisory_xact_lock` para que solo una instancia trabaje: toma holds `HELD` vencidos en lotes (`FOR UPDATE SKIP LOCKED`), y por cada uno, en una transacción: hold y asignaciones → `EXPIRED`, `available += qty` en zonas, y la orden `PENDING_PAYMENT` asociada → `EXPIRED` con Outbox `ticketing.order.failed.v1` (motivo `EXPIRED`). El mismo ciclo borra claves de idempotencia de más de 24 h. La corrección no depende de este job: la disponibilidad evalúa `held_until` (D5).
+
+### D13. API y errores
+
+| Servicio | Endpoint | Éxito | Errores |
+|---|---|---|---|
+| Ticketing | `POST /holds` | 201 | 401, 403, 404 `SEAT_NOT_FOUND`, 409 `SEAT_UNAVAILABLE`/`ZONE_SOLD_OUT`, 422 `LIMIT_EXCEEDED`/`IDEMPOTENCY_KEY_REQUIRED`/`IDEMPOTENCY_KEY_REUSED`, 409 `IDEMPOTENCY_IN_PROGRESS` |
+| Ticketing | `DELETE /holds/{id}` (`If-Match: <version>`) | 200 (`RELEASED`) | 404 `HOLD_NOT_FOUND`, 409 `STALE_VERSION` |
+| Ticketing | `POST /orders` | 202 | 404 `HOLD_NOT_FOUND`, 409 `HOLD_EXPIRED`/`HOLD_ALREADY_EXTENDED`, 503 `PAYMENTS_UNAVAILABLE`, más los de idempotencia |
+| Ticketing | `GET /orders/{id}` | 200 | 404 `ORDER_NOT_FOUND` |
+| Payments | `POST /payments` | 201 / 202 (`UNKNOWN`) o 200 (repetición) | 422 `IDEMPOTENCY_KEY_REUSED` |
+| Payments | `GET /payments/{id}` | 200 | 404 `PAYMENT_NOT_FOUND` |
+| Payments | `POST /webhooks/gateway` | 200 | 401 |
+
+Cuerpo de error uniforme: `{"code": "...", "message": "...", "request_id": "..."}`. Ambos servicios replican el middleware de `X-Request-ID` y bitácora del gateway (ADR 005) y exponen `/health`. Los contratos OpenAPI se escriben *contract-first* antes de las rutas.
+
+### D14. Estrategia de pruebas (TDD)
+
+- **Dominio:** pruebas unitarias puras (máquinas de estado con tabla de transiciones, `Hold`, `Order`).
+- **Aplicación:** casos de uso con adaptadores fake de los puertos (identidad, reloj, `PaymentsClient`, `PaymentGatewayPort`).
+- **Integración con PostgreSQL real** (obligatorio para concurrencia: SQLite no ofrece índices parciales ni el mismo aislamiento): base `ticketera_test` en el Postgres de Compose, con migraciones Alembic aplicadas. Los escenarios clave se ejecutan con `asyncio.gather`: 100 tareas sobre un asiento; 200 sobre una zona de 50; la misma clave 10 veces. Se verifican por SQL el conteo de asignaciones activas y `capacity = available + held + sold`.
+- **Reintento de pago:** pruebas de aplicación con `FakeClock` y `FakePaymentsClient` guionado (backoff, misma clave, breaker abierto, corte por hold vencido).
+- **Contrato:** pruebas contra el OpenAPI de cada servicio; los consumidores se prueban con los eventos de ejemplo de D3.
+- **Rendimiento:** una prueba de humo que mide p95 de `POST /holds` y de `POST /orders` (con el mock en éxito, sin contar pasarela) contra las metas del ADR 012. La validación con carga real es de la Etapa III.
+
+## Risks / Trade-offs
+
+- [El Gateway es el único control de autenticación; un servicio alcanzable fuera de la red de servicios confiaría en headers falsificables] → Ticketing y Payments no publican puertos en Compose; el Gateway reescribe `X-User-*` desde el JWT; el adaptador de identidad es reemplazable por validación JWT local sin cambiar dominio.
+- [Estado del Circuit Breaker por proceso: con varias instancias de Ticketing cada una tiene su propio estado] → Aceptable en la Etapa I (una instancia). Si se escala, se compartiría el estado o se aceptaría la divergencia.
+- [Contención sobre la fila de `zone_inventory` bajo carga] → Mitigada por la sala de espera (E3); plan B de ADR 002: partir el contador en N sub-contadores.
+- [Falla la llamada a Payments después de persistir la orden, sin que Payments registre el pago] → Reintento acotado con la misma clave (3 reintentos, backoff, respetando el breaker); si se agota, la orden queda `PENDING_PAYMENT` y expira por TTL (D12) sin cobrar nada. El cliente ve el estado por `GET /orders/{id}`.
+- [Orden y pago pueden quedar desfasados por el relay (latencia ≈ 1 s) y la redelivery] → Estados intermedios visibles (`PENDING_PAYMENT`), consumidores idempotentes y reintento con backoff.
+- [El mock en memoria no reproduce una pasarela real] → Suficiente para contratos y concurrencia; el sandbox real queda diferido (proposal).
+- [Los holds multi-asiento pueden abortar completos por un solo asiento tomado] → Es el comportamiento especificado (409 `SEAT_UNAVAILABLE`); la UI ofrece elegir otro.
+- [El pool de conexiones limita la concurrencia efectiva de las pruebas] → Pool de pruebas ajustado por debajo del `max_connections` de PostgreSQL; las 100 tareas contienden igualmente por la restricción única.
+- [Desvío del ADR 010 (validación local de JWT y token de servicio)] → Documentado en D2; no se modifica el ADR dentro de este change.
+
+## Migration Plan
+
+1. **Esquemas y credenciales:** agregar `docker/init-db/02-service-roles.sql` que crea los roles `ticketing_svc` y `payments_svc` con permisos solo sobre su esquema (ADR 001). Los scripts de `init-db` corren solo al crear el volumen: en entornos existentes hay que recrearlo (`docker compose down -v`) o aplicar el script a mano.
+2. **Migraciones:** Alembic por servicio, con tabla de versiones en su propio esquema; migraciones retrocompatibles (expand/contract, ADR 001).
+3. **Compose:** agregar `ticketing` y `payments` (sin puertos publicados, con healthcheck, dependiendo de Postgres y RabbitMQ). El Gateway enruta `/holds` y `/orders` hacia Ticketing y reescribe los headers de identidad.
+4. **Despliegue:** primero Payments, luego Ticketing, luego el cambio de ruteo del Gateway. Rollback: quitar las rutas del Gateway; los servicios y sus esquemas pueden permanecer sin efecto (no existen datos previos que migrar).
+5. **Configuración:** `MOCK_GATEWAY_BEHAVIOR` por entorno (`success` por defecto) y los parámetros del breaker (D8) por variables de entorno.
+
+## Open Questions
+
+- ¿Conviene promover los parámetros del Circuit Breaker (D8) a un ADR cuando se mida en el stress test de la Etapa III? No bloquea este change.
+- ¿Se revisa el ADR 010 (rev.) para reflejar que en la Etapa I los servicios confían en los headers del Gateway, o se mantiene el desvío solo en este diseño hasta que Identity esté disponible? Lo define el equipo junto con quien desarrolla Identity.
+- ¿Cuándo entrega Catalog el consumidor real de `catalog.event.published.v1`? Mientras tanto se siembra inventario con el adaptador fake de D3.
