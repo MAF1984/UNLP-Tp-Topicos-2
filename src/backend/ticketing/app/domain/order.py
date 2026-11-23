@@ -64,19 +64,32 @@ class Order:
 class PaymentDecision(StrEnum):
     CONFIRM = "CONFIRM"  # hold SOLD, orden PAID, tickets
     REACQUIRE_AND_CONFIRM = "REACQUIRE_AND_CONFIRM"  # readquirir asiento/cupo, orden PAID
-    FAIL_LATE_PAYMENT = "FAIL_LATE_PAYMENT"  # FAILED_LATE_PAYMENT, refund REQUESTED
-    IGNORE = "IGNORE"  # redelivery idempotente
+    FAIL_LATE_PAYMENT = "FAIL_LATE_PAYMENT"  # orden FAILED_LATE_PAYMENT + reembolso
+    REFUND_ONLY = "REFUND_ONLY"  # orden en estado final: sin cambios, solo reembolso + log
+    IGNORE = "IGNORE"  # redelivery del propio pago de una orden PAID
+
+
+_FINAL = {OrderStatus.PAID, OrderStatus.FAILED, OrderStatus.FAILED_LATE_PAYMENT}
 
 
 def decide_on_payment_succeeded(
-    order_status: OrderStatus, hold_status: HoldStatus, inventory_recoverable: bool
+    order_status: OrderStatus,
+    hold_status: HoldStatus,
+    inventory_recoverable: bool,
+    payment_matches_order: bool = False,
 ) -> PaymentDecision:
     """Tabla de D10 ante `payments.payment.succeeded.v1`. Función pura: no consulta la hora ni la base.
 
-    `inventory_recoverable` solo importa con la orden EXPIRED: indica si el asiento o cupo se puede readquirir.
+    - `inventory_recoverable` solo importa con la orden EXPIRED: si el asiento o cupo se puede readquirir.
+    - `payment_matches_order`: el `payment_id` entrante es el que ya confirmó la orden. Solo evita reembolsar
+      el pago legítimo de una orden PAID ante una redelivery.
+    En estado final la orden no cambia: se decide un reembolso (el que llama lo registra y loguea
+    `order_id` y `payment_id`); nunca se ignora ni se lanza excepción.
     """
-    if order_status in (OrderStatus.PAID, OrderStatus.FAILED_LATE_PAYMENT):
+    if order_status == OrderStatus.PAID and payment_matches_order:
         return PaymentDecision.IGNORE
+    if order_status in _FINAL:
+        return PaymentDecision.REFUND_ONLY
     if order_status == OrderStatus.PENDING_PAYMENT and hold_status == HoldStatus.HELD:
         return PaymentDecision.CONFIRM
     if order_status == OrderStatus.EXPIRED:

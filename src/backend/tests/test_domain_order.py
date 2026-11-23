@@ -54,36 +54,62 @@ def test_transicionar_incrementa_la_version():
     assert (order.status, order.version) == (S.PAID, 2)
 
 
-# Una fila por cada caso de la tabla de D10 (y los estados no previstos).
+# Una fila por cada caso de la tabla de D10.
 @pytest.mark.parametrize(
-    ("order_status", "hold_status", "recoverable", "decision"),
+    ("order_status", "hold_status", "recoverable", "matches", "decision"),
     [
-        pytest.param(S.PENDING_PAYMENT, H.HELD, False, D.CONFIRM, id="PENDING+HELD→PAID"),
-        pytest.param(S.PENDING_PAYMENT, H.HELD, True, D.CONFIRM, id="PENDING+HELD (aun vencido)→PAID"),
-        pytest.param(S.EXPIRED, H.EXPIRED, True, D.REACQUIRE_AND_CONFIRM, id="EXPIRED+recuperable→readquirir"),
-        pytest.param(S.EXPIRED, H.EXPIRED, False, D.FAIL_LATE_PAYMENT, id="EXPIRED+no recuperable→reembolso"),
-        pytest.param(S.FAILED_LATE_PAYMENT, H.EXPIRED, True, D.IGNORE, id="FAILED_LATE_PAYMENT→ignorar"),
-        pytest.param(S.PAID, H.SOLD, False, D.IGNORE, id="PAID→ignorar"),
+        pytest.param(S.PENDING_PAYMENT, H.HELD, False, True, D.CONFIRM, id="PENDING+HELD→PAID"),
+        pytest.param(S.PENDING_PAYMENT, H.HELD, True, True, D.CONFIRM, id="PENDING+HELD (aun vencido)→PAID"),
+        pytest.param(S.EXPIRED, H.EXPIRED, True, True, D.REACQUIRE_AND_CONFIRM, id="EXPIRED+recuperable→readquirir"),
+        pytest.param(S.EXPIRED, H.EXPIRED, False, True, D.FAIL_LATE_PAYMENT, id="EXPIRED+no recuperable→reembolso"),
+        pytest.param(S.PAID, H.SOLD, False, True, D.IGNORE, id="PAID, mismo pago (redelivery)→ignorar"),
+        pytest.param(S.PAID, H.SOLD, False, False, D.REFUND_ONLY, id="PAID, otro pago→solo reembolso"),
+        pytest.param(S.FAILED, H.RELEASED, False, False, D.REFUND_ONLY, id="FAILED→solo reembolso"),
+        pytest.param(S.FAILED, H.EXPIRED, True, True, D.REFUND_ONLY, id="FAILED (cualquier hold)→solo reembolso"),
+        pytest.param(S.FAILED_LATE_PAYMENT, H.EXPIRED, True, True, D.REFUND_ONLY, id="FAILED_LATE_PAYMENT→reembolso idempotente"),
+        pytest.param(S.FAILED_LATE_PAYMENT, H.EXPIRED, False, False, D.REFUND_ONLY, id="FAILED_LATE_PAYMENT, otro pago→reembolso"),
     ],
 )
-def test_decision_ante_pago_exitoso(order_status, hold_status, recoverable, decision):
+def test_decision_ante_pago_exitoso(order_status, hold_status, recoverable, matches, decision):
     """
-    GIVEN el estado de la orden y del hold, y si el inventario es recuperable
+    GIVEN el estado de la orden y del hold, si el inventario es recuperable y si el pago es el de la orden
     WHEN llega payments.payment.succeeded.v1
-    THEN la decisión pura coincide con la fila de la tabla de D10
+    THEN la decisión pura coincide con la fila de la tabla de D10 (en estado final: solo reembolso, nunca ignorar
+         ni lanzar excepción, salvo la redelivery del propio pago de una orden PAID)
     """
-    assert decide_on_payment_succeeded(order_status, hold_status, inventory_recoverable=recoverable) == decision
+    assert (
+        decide_on_payment_succeeded(
+            order_status, hold_status, inventory_recoverable=recoverable, payment_matches_order=matches
+        )
+        == decision
+    )
 
 
-@pytest.mark.parametrize(
-    ("order_status", "hold_status"),
-    [(S.FAILED, H.RELEASED), (S.PENDING_PAYMENT, H.RELEASED), (S.PENDING_PAYMENT, H.EXPIRED)],
-)
-def test_combinaciones_no_previstas_no_se_deciden_en_silencio(order_status, hold_status):
+@pytest.mark.parametrize(("order_status", "hold_status"), [(S.PENDING_PAYMENT, H.RELEASED), (S.PENDING_PAYMENT, H.EXPIRED)])
+def test_orden_pendiente_con_hold_no_vigente_no_se_decide_en_silencio(order_status, hold_status):
     """
-    GIVEN una combinación que D10 no contempla
+    GIVEN una orden PENDING_PAYMENT cuyo hold ya no está HELD (combinación que D10 no contempla)
     WHEN llega payments.payment.succeeded.v1
     THEN falla con UnhandledPaymentState (se revisa a mano, no se adivina)
     """
     with pytest.raises(UnhandledPaymentState):
-        decide_on_payment_succeeded(order_status, hold_status, inventory_recoverable=False)
+        decide_on_payment_succeeded(
+            order_status, hold_status, inventory_recoverable=False, payment_matches_order=True
+        )
+
+
+@pytest.mark.parametrize("status", [S.PAID, S.FAILED, S.FAILED_LATE_PAYMENT])
+def test_en_estado_final_la_orden_no_cambia_ante_un_pago_exitoso(status):
+    """
+    GIVEN una orden en estado final
+    WHEN se decide ante un pago exitoso de otro pago
+    THEN la decisión es solo reembolso y la orden (estado y version) queda intacta
+    """
+    order = _order()
+    order.status = status
+    before = (order.status, order.version)
+    decision = decide_on_payment_succeeded(
+        order.status, H.RELEASED, inventory_recoverable=False, payment_matches_order=False
+    )
+    assert decision == D.REFUND_ONLY
+    assert (order.status, order.version) == before

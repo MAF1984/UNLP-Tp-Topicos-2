@@ -55,6 +55,32 @@ Cuando llega un pago exitoso tras vencer el hold y el asiento o cupo ya no está
 - **WHEN** el broker lo entrega otra vez
 - **THEN** no se registra una segunda solicitud de reembolso
 
+### Requirement: Pago exitoso sobre una orden en estado final
+Cuando llega `payments.payment.succeeded.v1` de una orden en un estado final (`PAID`, `FAILED` o `FAILED_LATE_PAYMENT`), el sistema SHALL dejar la orden sin cambios y solicitar un reembolso con `payments.refund.requested.v1` por Outbox y un `refund_id` determinístico, registrando en el log el `order_id` y el `payment_id`, sin ignorar el evento ni lanzar una excepción.
+
+#### Scenario: Pago exitoso sobre una orden fallida
+- **GIVEN** una orden `FAILED`
+- **WHEN** Ticketing consume `payments.payment.succeeded.v1` con un `payment_id`
+- **THEN** la orden sigue `FAILED`
+- **AND** se registra en el Outbox `payments.refund.requested.v1` con ese `payment_id` y el `refund_id` derivado del `order_id`
+- **AND** el log contiene el `order_id` y el `payment_id`
+
+#### Scenario: Segundo pago exitoso sobre una orden ya pagada
+- **GIVEN** una orden `PAID` confirmada por el pago P1
+- **WHEN** Ticketing consume `payments.payment.succeeded.v1` de otro pago P2 de la misma orden
+- **THEN** la orden sigue `PAID` y el inventario no cambia
+- **AND** se registra `payments.refund.requested.v1` con el `payment_id` P2
+
+#### Scenario: Redelivery del pago que pagó la orden
+- **GIVEN** una orden `PAID` confirmada por el pago P1
+- **WHEN** el broker entrega otra vez `payments.payment.succeeded.v1` del pago P1
+- **THEN** no se solicita ningún reembolso y la orden sigue `PAID`
+
+#### Scenario: Pago exitoso sobre una orden con pago tardío ya reembolsado
+- **GIVEN** una orden `FAILED_LATE_PAYMENT` con su reembolso ya solicitado
+- **WHEN** Ticketing consume `payments.payment.succeeded.v1` de ese pago
+- **THEN** la orden sigue `FAILED_LATE_PAYMENT` y no se registra una segunda solicitud (mismo `refund_id`)
+
 ### Requirement: Registro del resultado del reembolso
 Cuando Ticketing consume `payments.refund.completed.v1` o `payments.refund.failed.v1` de un reembolso que originó, el sistema SHALL registrar únicamente el resultado de ese reembolso, sin modificar el estado de la orden ni del inventario.
 

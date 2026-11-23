@@ -286,9 +286,10 @@ El consumidor de `payments.payment.succeeded.v1` decide así (en una transacció
 | `PENDING_PAYMENT`, hold `HELD` (aun vencido, si nadie lo tomó) | hold `SOLD`, orden `PAID`, tickets, Outbox `order.paid` |
 | `EXPIRED`, asiento o cupo recuperable | readquirir (INSERT con índice único / decremento atómico) → `SOLD`, orden `PAID` |
 | `EXPIRED`, asiento ya vendido o zona sin cupo | orden `FAILED_LATE_PAYMENT`, fila `refund` `REQUESTED`, Outbox `payments.refund.requested.v1` con `payment_id` y `refund_id` |
-| `FAILED_LATE_PAYMENT`, `PAID` | ignorar (idempotente) |
+| `PAID` confirmada por **este mismo** `payment_id` (redelivery) | ignorar: no se reembolsa un pago legítimo |
+| Estado final (`PAID` por otro pago, `FAILED`, `FAILED_LATE_PAYMENT`) | orden y hold **sin cambios**; fila `refund` `REQUESTED` con `refund_id` determinístico (`ON CONFLICT DO NOTHING`), Outbox `payments.refund.requested.v1` con `payment_id`, y log (nivel `WARNING`) con `order_id` y `payment_id`. No se ignora ni se lanza excepción |
 
-`refund_id = uuid5(NAMESPACE, order_id)`, de modo que una redelivery no genera un segundo reembolso. `payments.payment.failed.v1` → hold `RELEASED`, zona restituida, orden `FAILED`. Un `StaleVersion` entre confirmación y expiración se reintenta; gana la primera transacción y la otra relee el estado.
+`refund_id = uuid5(NAMESPACE, order_id)`, de modo que una redelivery no genera un segundo reembolso (para `FAILED_LATE_PAYMENT` el `refund_id` ya existe y no se solicita otro). Estados de la orden: `PAID`, `FAILED` y `FAILED_LATE_PAYMENT` son finales; `EXPIRED` admite solo `PAID` y `FAILED_LATE_PAYMENT` (pago tardío). La decisión (`decide_on_payment_succeeded`) recibe además si el `payment_id` entrante es el que ya confirmó la orden (`payment_matches_order`) para no reembolsar el pago legítimo ante una redelivery. `payments.payment.failed.v1` → hold `RELEASED`, zona restituida, orden `FAILED`. Un `StaleVersion` entre confirmación y expiración se reintenta; gana la primera transacción y la otra relee el estado.
 
 ```mermaid
 sequenceDiagram

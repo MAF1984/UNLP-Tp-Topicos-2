@@ -120,12 +120,22 @@ El sistema SHALL rechazar con 409 `STALE_VERSION` toda modificación de una orde
 - **THEN** una se aplica y la otra recibe 409 con el código `STALE_VERSION`
 
 ### Requirement: Transiciones válidas de orden
-El sistema SHALL permitir que una orden en `PENDING_PAYMENT` pase solo a `PAID`, `FAILED`, `EXPIRED` o `FAILED_LATE_PAYMENT`, y MUST rechazar toda transición desde un estado final.
+El sistema SHALL permitir que una orden en `PENDING_PAYMENT` pase solo a `PAID`, `FAILED`, `EXPIRED` o `FAILED_LATE_PAYMENT`, y que una orden `EXPIRED` pase solo a `PAID` o `FAILED_LATE_PAYMENT` (pago tardío). Los estados `PAID`, `FAILED` y `FAILED_LATE_PAYMENT` son finales: el sistema MUST rechazar toda transición desde ellos. `EXPIRED` no es final.
 
 #### Scenario: Transición desde un estado final
 - **GIVEN** una orden en estado `PAID`
 - **WHEN** se intenta pasarla a `FAILED`
 - **THEN** la operación falla y la orden sigue `PAID`
+
+#### Scenario: Pago tardío sobre una orden vencida
+- **GIVEN** una orden en estado `EXPIRED`
+- **WHEN** se la pasa a `PAID` o a `FAILED_LATE_PAYMENT`
+- **THEN** la transición se acepta
+
+#### Scenario: Transición no prevista desde una orden vencida
+- **GIVEN** una orden en estado `EXPIRED`
+- **WHEN** se intenta pasarla a `FAILED` o a `PENDING_PAYMENT`
+- **THEN** la operación falla y la orden sigue `EXPIRED`
 
 ### Requirement: Latencia de inicio de pago
 El sistema SHALL responder `POST /orders` con p95 menor a 800 ms, sin contar el tiempo de la pasarela.
