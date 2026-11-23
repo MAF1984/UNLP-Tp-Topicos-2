@@ -33,13 +33,13 @@ Convenciones:
 
 ## 3. Dominio de Ticketing
 
-- [ ] 3.1 Test primero y luego implementar los value objects (`Identity`, `Money`, identificadores) y los errores de dominio (`SeatUnavailable`, `ZoneSoldOut`, `StaleVersion`, `LimitExceeded`, `HoldExpired`, `HoldAlreadyExtended`); verificar con tests unitarios en verde.
-- [ ] 3.2 Test de tabla de transición y luego la máquina de estados de asignación (`HELD→SOLD|EXPIRED|RELEASED`, `SOLD→RELEASED`, el resto rechazado); verificar en verde.
-- [ ] 3.3 Test de tabla de transición y luego la máquina de estados de la orden (`PENDING_PAYMENT→PAID|FAILED|EXPIRED|FAILED_LATE_PAYMENT`, finales rechazados); verificar en verde.
-- [ ] 3.4 Test y luego el agregado `Hold`: TTL de 10 min, `held_until` evaluado contra `Clock`, extensión única de +3 min, límites 6/8, incremento de `version`; verificar en verde.
-- [ ] 3.5 Test y luego el agregado `Order` y la función pura que decide ante `payment.succeeded` según tabla de D10 (PAID, readquirir, `FAILED_LATE_PAYMENT`, ignorar); verificar en verde con un caso por fila de la tabla.
-- [ ] 3.6 Test y luego `Refund` con `refund_id` determinístico a partir de `order_id` (misma entrada, mismo id); verificar en verde.
-- [ ] 3.7 Test de pureza del dominio: ningún módulo de `domain/` importa `fastapi`, `sqlalchemy`, `sqlmodel`, `httpx`, `redis` ni `aio_pika`; verificar que pase y que falle si se agrega un import prohibido de prueba.
+- [x] 3.1 Test primero y luego implementar los value objects (`Identity`, `Money`, identificadores) y los errores de dominio (`SeatUnavailable`, `ZoneSoldOut`, `StaleVersion`, `LimitExceeded`, `HoldExpired`, `HoldAlreadyExtended`); verificar con tests unitarios en verde.
+- [x] 3.2 Test de tabla de transición y luego la máquina de estados de asignación (`HELD→SOLD|EXPIRED|RELEASED`, `SOLD→RELEASED`, el resto rechazado); verificar en verde.
+- [x] 3.3 Test de tabla de transición y luego la máquina de estados de la orden (`PENDING_PAYMENT→PAID|FAILED|EXPIRED|FAILED_LATE_PAYMENT`, finales rechazados); verificar en verde.
+- [x] 3.4 Test y luego el agregado `Hold`: TTL de 10 min, `held_until` evaluado contra `Clock`, extensión única de +3 min, límites 6/8, incremento de `version`; verificar en verde.
+- [x] 3.5 Test y luego el agregado `Order` y la función pura que decide ante `payment.succeeded` según tabla de D10 (PAID, readquirir, `FAILED_LATE_PAYMENT`, ignorar); verificar en verde con un caso por fila de la tabla.
+- [x] 3.6 Test y luego `Refund` con `refund_id` determinístico a partir de `order_id` (misma entrada, mismo id); verificar en verde.
+- [x] 3.7 Test de pureza del dominio: ningún módulo de `domain/` importa `fastapi`, `sqlalchemy`, `sqlmodel`, `httpx`, `redis` ni `aio_pika`; verificar que pase y que falle si se agrega un import prohibido de prueba.
 
 ## 4. Puertos, fakes y casos de uso de Ticketing
 
