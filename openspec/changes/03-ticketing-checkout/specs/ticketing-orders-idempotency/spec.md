@@ -6,13 +6,27 @@ Define la creación de órdenes de compra en Ticketing y la semántica de idempo
 
 ## ADDED Requirements
 
-### Requirement: Idempotency-Key obligatoria en mutaciones
-El sistema SHALL exigir el header `Idempotency-Key` (UUID v4) en toda mutación de estado de Ticketing y MUST responder 422 con el código `IDEMPOTENCY_KEY_REQUIRED` si falta o no es un UUID válido.
+### Requirement: Idempotency-Key obligatoria en POST y opcional en DELETE de holds
+El sistema SHALL exigir el header `Idempotency-Key` (UUID v4) en los `POST` de Ticketing (`POST /holds` y `POST /orders`) y MUST responder 422 con el código `IDEMPOTENCY_KEY_REQUIRED` si falta o no es un UUID válido. En `DELETE /holds/{id}` el header es opcional porque la operación ya está protegida por `If-Match`; si llega, el sistema SHALL aplicarle la misma semántica de idempotencia que a los `POST`.
 
 #### Scenario: Header ausente
 - **WHEN** el cliente envía `POST /orders` sin `Idempotency-Key`
 - **THEN** el sistema responde 422 con el código `IDEMPOTENCY_KEY_REQUIRED`
 - **AND** no se crea ninguna orden
+
+#### Scenario: Liberar un hold sin clave
+- **GIVEN** un hold `HELD` del cliente y su versión vigente
+- **WHEN** el cliente envía `DELETE /holds/{hold_id}` con `If-Match` y sin `Idempotency-Key`
+- **THEN** el sistema libera el hold y responde 200 con el estado `RELEASED`
+
+#### Scenario: Liberar un hold con clave repetida
+- **GIVEN** un `DELETE /holds/{hold_id}` ya procesado con la clave K
+- **WHEN** el cliente repite el `DELETE` con la misma clave K
+- **THEN** el sistema responde 200 con la misma respuesta almacenada, sin volver a liberar
+
+#### Scenario: Clave inválida en DELETE
+- **WHEN** el cliente envía `DELETE /holds/{hold_id}` con un `Idempotency-Key` que no es un UUID válido
+- **THEN** el sistema responde 422 con el código `IDEMPOTENCY_KEY_REQUIRED` y el hold no cambia
 
 ### Requirement: Creación de orden desde un hold
 Cuando un cliente confirma la compra de un hold vigente, el sistema SHALL crear una orden en estado `PENDING_PAYMENT`, iniciar el pago y responder 202.

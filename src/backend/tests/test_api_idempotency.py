@@ -113,3 +113,19 @@ async def test_liberar_un_hold_acepta_la_clave_pero_no_la_exige(client, engine):
     assert first.status_code == 200 and (again.status_code, again.json()) == (200, first.json())
     assert bare.status_code == 200 and bare.json()["status"] == "RELEASED"
     assert USER_A  # la clave se almacena por usuario
+
+
+@pytest.mark.asyncio
+async def test_clave_invalida_en_delete_responde_422_y_no_libera(client, engine):
+    """
+    GIVEN un hold HELD
+    WHEN se envía DELETE con un Idempotency-Key que no es UUID
+    THEN responde 422 IDEMPOTENCY_KEY_REQUIRED y el hold sigue HELD
+    """
+    event = await seed_event(engine, make_event(seats=("A1",)))
+    hold = (await post_hold(client, hold_payload(event, seats=("A1",)))).json()
+
+    resp = await client.delete(f"/holds/{hold['hold_id']}", headers={"If-Match": "1", "Idempotency-Key": "no-es-uuid"})
+
+    assert_error(resp, 422, "IDEMPOTENCY_KEY_REQUIRED")
+    assert await scalar(engine, "SELECT status FROM hold WHERE hold_id = :h", h=hold["hold_id"]) == "HELD"

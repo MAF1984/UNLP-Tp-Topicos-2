@@ -56,6 +56,7 @@ paths:
           required: true
           description: Versión del hold que el cliente conoce (lock optimista)
           schema: {type: integer, minimum: 1}
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
         - $ref: "#/components/parameters/UserId"
         - $ref: "#/components/parameters/UserRole"
         - $ref: "#/components/parameters/RequestId"
@@ -73,12 +74,14 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "409":
-          description: STALE_VERSION
+          description: STALE_VERSION o, si llegó la clave, IDEMPOTENCY_IN_PROGRESS (con Retry-After)
+          headers:
+            Retry-After: {$ref: "#/components/headers/RetryAfter"}
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "422":
-          description: IF_MATCH_REQUIRED (falta el header If-Match) o VALIDATION_ERROR
+          description: IF_MATCH_REQUIRED, VALIDATION_ERROR o, si llegó la clave, IDEMPOTENCY_KEY_REQUIRED (inválida) o IDEMPOTENCY_KEY_REUSED
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -158,7 +161,15 @@ components:
       name: Idempotency-Key
       in: header
       required: true
-      description: UUID v4 por intento de compra. Obligatorio en toda mutación (ticketing-orders-idempotency).
+      description: UUID v4 por intento de compra. Obligatorio en los POST de Ticketing (ticketing-orders-idempotency).
+      schema: {type: string, format: uuid}
+    IdempotencyKeyOptional:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: >-
+        UUID v4. Opcional en DELETE /holds/{hold_id} (la operación ya está protegida por If-Match); si llega se aplica la
+        misma semántica de idempotencia que en los POST. Una clave presente pero inválida responde 422.
       schema: {type: string, format: uuid}
     UserId:
       name: X-User-Id
