@@ -69,12 +69,12 @@ Convenciones:
 
 ## 7. Outbox e inbox
 
-- [ ] 7.1 Escribir tests en rojo: el evento se guarda en la misma transacción que el cambio de estado (rollback → sin evento), el relay publica y marca `published_at`, un corte entre commit y publicación no pierde el evento, dos relays en paralelo no duplican (`SKIP LOCKED`); verificar en rojo.
-- [ ] 7.2 Migración de `outbox` e `inbox` (`PRIMARY KEY (message_id, consumer)`) en `ticketing`; verificar con `\d`.
-- [ ] 7.3 Implementar `Outbox` e `InboxGuard` sobre el `UnitOfWork` con el envelope de D9; verificar en verde los tests de atomicidad y de inbox duplicado.
-- [ ] 7.4 Implementar el relay de polling (cada 1 s, `FOR UPDATE SKIP LOCKED`) con un publicador fake; verificar en verde 7.1.
-- [ ] 7.5 Implementar el publicador RabbitMQ con *publisher confirms* y la topología (exchange `topic`, colas *quorum*, cola de espera y DLQ); verificar con un test de integración contra `rabbitmq` de Compose: publicar y consumir un evento.
-- [ ] 7.6 Implementar la base de consumidores con reintento y backoff (máximo 5 intentos) y DLQ; test: un mensaje entregado 3 veces produce un solo efecto y uno que falla 5 veces termina en DLQ; verificar en verde.
+- [x] 7.1 Escribir tests en rojo: el evento se guarda en la misma transacción que el cambio de estado (rollback → sin evento), el relay publica y marca `published_at`, un corte entre commit y publicación no pierde el evento, dos relays en paralelo no duplican (`SKIP LOCKED`); verificar en rojo.
+- [x] 7.2 Migración de `outbox` e `inbox` (`PRIMARY KEY (message_id, consumer)`) en `ticketing`; verificar con `\d`.
+- [x] 7.3 Implementar `Outbox` e `InboxGuard` sobre el `UnitOfWork` con el envelope de D9; verificar en verde los tests de atomicidad y de inbox duplicado.
+- [x] 7.4 Implementar el relay de polling (cada 1 s, `FOR UPDATE SKIP LOCKED`) con un publicador fake; verificar en verde 7.1.
+- [x] 7.5 Implementar el publicador RabbitMQ con *publisher confirms* y la topología (exchange `topic`, colas *quorum*, cola de espera y DLQ); verificar con un test de integración contra `rabbitmq` de Compose: publicar y consumir un evento.
+- [x] 7.6 Implementar la base de consumidores con reintento y backoff (máximo 5 intentos) y DLQ; test: un mensaje entregado 3 veces produce un solo efecto y uno que falla 5 veces termina en DLQ; verificar en verde.
 
 ## 8. Payments: dominio, mock de pagos y reembolsos
 

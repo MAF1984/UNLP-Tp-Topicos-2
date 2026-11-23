@@ -1,4 +1,5 @@
 import os
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
@@ -12,6 +13,7 @@ from app.infrastructure.adapters.system_clock import SystemClock
 from app.infrastructure.api.errors import register_error_handlers
 from app.infrastructure.api.middlewares.request_logging import RequestLoggingMiddleware
 from app.infrastructure.api.routes import health, holds
+from app.infrastructure.background import BackgroundTasks, relay_enabled
 
 SERVICE_SCHEMA = "ticketing"
 
@@ -33,20 +35,32 @@ def create_app(
     payments_client: PaymentsClient | None = None,
 ) -> FastAPI:
     """Fábrica de la app: los puertos se inyectan (adaptadores reales en runtime, fakes en tests)."""
+    clock = clock or SystemClock()
+    if engine is None and os.getenv("DATABASE_URL"):
+        engine = _default_engine()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        background = None
+        if engine is not None and relay_enabled():  # relay del Outbox hacia RabbitMQ (D9)
+            background = BackgroundTasks(lambda: PostgresUnitOfWork(engine, clock), clock)
+            background.start()
+        yield
+        if background is not None:
+            await background.stop()
+
     app = FastAPI(
         title="Ticketera Virtual - Servicio Ticketing",
         version="1.0.0",
         description="Servicio Ticketing de la plataforma de venta de tickets (Arquitectura Hexagonal).",
+        lifespan=lifespan,
     )
-    clock = clock or SystemClock()
-    if engine is None and os.getenv("DATABASE_URL"):
-        engine = _default_engine()
     app.state.clock = clock
     app.state.identity = identity or HeaderIdentityAdapter()
     app.state.engine = engine
     app.state.payments_client = payments_client  # lo usa OrderService (tarea 10.2)
     if engine is not None:
-        app.state.hold_service = HoldService(uow_factory=lambda: PostgresUnitOfWork(engine), clock=clock)
+        app.state.hold_service = HoldService(uow_factory=lambda: PostgresUnitOfWork(engine, clock), clock=clock)
         app.state.idempotency_store = PostgresIdempotencyStore(engine)  # begin/release en su propia transacción
 
     # Middleware transversal: X-Request-ID y bitácora HTTP (ADR 005)

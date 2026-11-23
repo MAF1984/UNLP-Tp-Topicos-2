@@ -4,13 +4,16 @@
 bloque falla, de modo que el rollback también revierte el inventario.
 """
 
+import asyncio
 import copy
 import math
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
+from app.application.event_naming import event_version
 from app.application.ports import (
+    EventPublisher,
     HoldRepository,
     IdempotencyDecision,
     IdempotencyOutcome,
@@ -19,6 +22,7 @@ from app.application.ports import (
     InboxGuard,
     OrderRepository,
     Outbox,
+    OutboxMessage,
     PaymentsClient,
     PriceQuote,
     RefundRepository,
@@ -38,11 +42,13 @@ from app.domain.hold import Hold, HoldStatus
 from app.domain.ids import HoldId, OrderId, SeatId, ZoneId
 from app.domain.order import Order
 from app.domain.refund import Refund
+from app.infrastructure.tracing import trace_id_var
+from tests.fakes import FakeClock
 
 IDEMPOTENCY_LOCK = timedelta(seconds=30)
 IDEMPOTENCY_RETENTION = timedelta(hours=24)
 _STATE = (
-    "holds", "orders", "refunds", "idempotency", "outbox", "inbox", "seat_known", "seat_active", "zone_capacity",
+    "holds", "orders", "refunds", "idempotency", "outbox", "outbox_messages", "inbox", "seat_known", "seat_active", "zone_capacity",
     "zone_available", "zone_price",
 )
 
@@ -60,7 +66,8 @@ class InMemoryDb:
         self.orders: dict[OrderId, Order] = {}
         self.refunds: dict[uuid.UUID, Refund] = {}
         self.idempotency: dict[tuple, dict] = {}
-        self.outbox: list[tuple[str, str, dict]] = []
+        self.outbox: list[tuple[str, str, dict]] = []  # (tipo, aggregate_id, payload) en orden de alta
+        self.outbox_messages: dict[str, dict] = {}  # message_id -> mensaje con su estado de publicación
         self.inbox: set[tuple[str, str]] = set()
         self.seat_known: dict[tuple[uuid.UUID, SeatId], int] = {}  # (evento, asiento) -> precio
         self.seat_active: dict[tuple[uuid.UUID, SeatId], SeatAllocation] = {}
@@ -196,11 +203,31 @@ class FakeIdempotencyStore(IdempotencyStore):
 
 
 class FakeOutbox(Outbox):
-    def __init__(self, db: InMemoryDb):
+    def __init__(self, db: InMemoryDb, clock=None):
         self._db = db
+        self._clock = clock or FakeClock()
 
     async def add(self, event_type: str, aggregate_id: str, payload: dict) -> None:
+        version = event_version(event_type)
+        message = OutboxMessage(
+            message_id=str(uuid.uuid4()), type=event_type, version=version, aggregate_id=aggregate_id,
+            occurred_at=self._clock.now(), trace_id=trace_id_var.get() or str(uuid.uuid4()),
+            payload=copy.deepcopy(payload),
+        )
         self._db.outbox.append((event_type, aggregate_id, copy.deepcopy(payload)))
+        self._db.outbox_messages[message.message_id] = {"message": message, "published_at": None, "last_error": None}
+
+    async def claim_pending(self, limit: int) -> list[OutboxMessage]:
+        pending = [r for r in self._db.outbox_messages.values() if r["published_at"] is None]
+        return [replace(r["message"], attempts=r.get("attempts", 0)) for r in pending[:limit]]
+
+    async def mark_published(self, message_id: str, now: datetime) -> None:
+        self._db.outbox_messages[message_id]["published_at"] = now
+
+    async def record_failure(self, message_id: str, error: str) -> None:
+        row = self._db.outbox_messages[message_id]
+        row["attempts"] = row.get("attempts", 0) + 1
+        row["last_error"] = error
 
 
 class FakeInboxGuard(InboxGuard):
@@ -279,13 +306,13 @@ class FakeZoneInventory(ZoneInventory):
 
 # ------------------------------------------------------------------ unidad de trabajo
 class FakeUnitOfWork(UnitOfWork):
-    def __init__(self, db: InMemoryDb):
+    def __init__(self, db: InMemoryDb, clock=None):
         self._db = db
         self._snapshot: dict | None = None
         self.holds = FakeHoldRepository(db)
         self.orders = FakeOrderRepository(db)
         self.refunds = FakeRefundRepository(db)
-        self.outbox = FakeOutbox(db)
+        self.outbox = FakeOutbox(db, clock)
         self.inbox = FakeInboxGuard(db)
         self.idempotency = FakeIdempotencyStore(db)
         self.inventory = (FakeSeatInventory(db), FakeZoneInventory(db))
@@ -339,3 +366,20 @@ class FakePaymentsClient(PaymentsClient):
                 raise outcome
             return outcome
         return {"payment_id": f"pay-{order_id}", "status": "SUCCEEDED"}
+
+
+class FakeEventPublisher(EventPublisher):
+    """Publicador fake: registra lo publicado; puede fallar las primeras `fail_times` veces y simular latencia."""
+
+    def __init__(self, fail_times: int = 0, delay: float = 0.0):
+        self.published: list[OutboxMessage] = []
+        self._fail_times = fail_times
+        self._delay = delay
+
+    async def publish(self, message: OutboxMessage) -> None:
+        if self._delay:
+            await asyncio.sleep(self._delay)
+        if self._fail_times > 0:
+            self._fail_times -= 1
+            raise RuntimeError("broker caído")
+        self.published.append(message)

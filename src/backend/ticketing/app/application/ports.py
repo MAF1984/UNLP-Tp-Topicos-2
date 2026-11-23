@@ -186,10 +186,54 @@ class PaymentsClient(ABC):
 
 
 # --------------------------------------------------------------------------- eventos confiables (D9)
+@dataclass(frozen=True)
+class OutboxMessage:
+    """Evento pendiente de publicar, con el envelope de D9."""
+
+    message_id: str
+    type: str
+    version: int
+    aggregate_id: str
+    occurred_at: datetime
+    trace_id: str
+    payload: dict
+    attempts: int = 0
+
+    def to_envelope(self) -> dict:
+        return {
+            "message_id": self.message_id,
+            "type": self.type,
+            "version": self.version,
+            "occurred_at": self.occurred_at.isoformat(),
+            "trace_id": self.trace_id,
+            "aggregate_id": self.aggregate_id,
+            "payload": self.payload,
+        }
+
+
 class Outbox(ABC):
     @abstractmethod
     async def add(self, event_type: str, aggregate_id: str, payload: dict) -> None:
-        """Registra el evento en la misma transacción que el cambio de estado."""
+        """Registra el evento en la misma transacción que el cambio de estado. El nombre debe ser
+        <contexto>.<entidad>.<hecho>.v<N> (ValueError si no)."""
+
+    @abstractmethod
+    async def claim_pending(self, limit: int) -> list[OutboxMessage]:
+        """Eventos sin publicar, en orden de creación, bloqueados para esta transacción (FOR UPDATE SKIP LOCKED):
+        dos relays en paralelo nunca reciben el mismo evento."""
+
+    @abstractmethod
+    async def mark_published(self, message_id: str, now: datetime) -> None: ...
+
+    @abstractmethod
+    async def record_failure(self, message_id: str, error: str) -> None:
+        """Suma un intento y guarda el error; el evento sigue pendiente."""
+
+
+class EventPublisher(ABC):
+    @abstractmethod
+    async def publish(self, message: OutboxMessage) -> None:
+        """Publica con confirmación del broker (publisher confirms). Lanza si no hay confirmación."""
 
 
 class InboxGuard(ABC):
