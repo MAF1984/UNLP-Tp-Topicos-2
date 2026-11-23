@@ -1,0 +1,762 @@
+openapi: 3.1.0
+info:
+  title: Ticketera Virtual - Catalog Service API
+  version: 1.0.0
+  description: >
+    Microservicio de Catálogo de Eventos (Etapa I - 02-catalog-events).
+    Gestiona ciclo de vida de eventos (DRAFT, PUBLISHED, CANCELLED),
+    metadatos de sede/participantes y definición de secciones NUMBERED y GENERAL (ADR 011 rev. 2).
+servers:
+  - url: http://localhost:8000
+    description: API Gateway local (Docker Compose)
+  - url: http://catalog:8002
+    description: Catalog Service interno (red Docker)
+
+tags:
+  - name: Health
+  - name: Events
+  - name: Inventory
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Health check interno de Catalog Service
+      operationId: getCatalogHealth
+      responses:
+        "200":
+          description: Servicio saludable
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, service]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  service:
+                    type: string
+                    enum: [catalog]
+
+  /events:
+    get:
+      tags: [Events]
+      summary: Listado público paginado de eventos publicados vigentes
+      operationId: listPublicEvents
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: category
+          in: query
+          schema:
+            type: string
+        - name: city
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Página de eventos PUBLISHED con ends_at >= now() ordenados por (starts_at ASC, id ASC)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventListResponse"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+    post:
+      tags: [Events]
+      summary: Crear un evento en estado DRAFT
+      operationId: createEvent
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateEventRequest"
+      responses:
+        "201":
+          description: Evento creado en estado DRAFT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventResponse"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "503":
+          $ref: "#/components/responses/AuthUnavailable"
+
+  /events/mine:
+    get:
+      tags: [Events]
+      summary: Listado paginado de gestión (propios para event_owner, todos para admin)
+      operationId: listMyEvents
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/EventStatus"
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: Página de eventos accesibles al actor
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "503":
+          $ref: "#/components/responses/AuthUnavailable"
+
+  /events/{event_id}:
+    get:
+      tags: [Events]
+      summary: Detalle de un evento (público para PUBLISHED; owner/admin autenticados ven DRAFT y CANCELLED)
+      operationId: getEventById
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+      responses:
+        "200":
+          description: Detalle del evento con resumen de secciones
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventDetailResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+    patch:
+      tags: [Events]
+      summary: Editar metadatos de un evento (restringido en PUBLISHED, bloqueado en CANCELLED)
+      operationId: updateEvent
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateEventRequest"
+      responses:
+        "200":
+          description: Evento actualizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventResponse"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "503":
+          $ref: "#/components/responses/AuthUnavailable"
+
+  /events/{event_id}/publish:
+    post:
+      tags: [Events]
+      summary: Publicar un evento (DRAFT -> PUBLISHED)
+      operationId: publishEvent
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+      responses:
+        "200":
+          description: Evento publicado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventResponse"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "503":
+          $ref: "#/components/responses/AuthUnavailable"
+
+  /events/{event_id}/cancel:
+    post:
+      tags: [Events]
+      summary: Cancelar un evento (DRAFT|PUBLISHED -> CANCELLED)
+      operationId: cancelEvent
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+      responses:
+        "200":
+          description: Evento cancelado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventResponse"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "503":
+          $ref: "#/components/responses/AuthUnavailable"
+
+  /events/{event_id}/sections:
+    get:
+      tags: [Inventory]
+      summary: Listar secciones de inventario de un evento
+      operationId: listEventSections
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+      responses:
+        "200":
+          description: Lista de secciones del evento
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SectionResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+    post:
+      tags: [Inventory]
+      summary: Agregar sección NUMBERED o GENERAL a un evento en DRAFT
+      operationId: createEventSection
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSectionRequest"
+      responses:
+        "201":
+          description: Sección creada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SectionResponse"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "503":
+          $ref: "#/components/responses/AuthUnavailable"
+
+  /events/{event_id}/sections/{section_id}:
+    patch:
+      tags: [Inventory]
+      summary: Actualizar una sección (en PUBLISHED solo capacity de GENERAL)
+      operationId: updateEventSection
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+        - $ref: "#/components/parameters/SectionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSectionRequest"
+      responses:
+        "200":
+          description: Sección actualizada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SectionResponse"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "503":
+          $ref: "#/components/responses/AuthUnavailable"
+
+    delete:
+      tags: [Inventory]
+      summary: Eliminar una sección (solo permitido en estado DRAFT)
+      operationId: deleteEventSection
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+        - $ref: "#/components/parameters/SectionId"
+      responses:
+        "204":
+          description: Sección eliminada
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "503":
+          $ref: "#/components/responses/AuthUnavailable"
+
+  /events/{event_id}/sections/{section_id}/seats:
+    get:
+      tags: [Inventory]
+      summary: Obtener mapa de asientos de una sección NUMBERED
+      operationId: listSectionSeats
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+        - $ref: "#/components/parameters/SectionId"
+      responses:
+        "200":
+          description: Lista ordenada de asientos de la sección
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SeatResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    EventId:
+      name: event_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    SectionId:
+      name: section_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    Unauthenticated:
+      description: Token ausente o inválido
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: Rol insuficiente o sin ownership sobre el recurso
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: Recurso no encontrado o no visible para el actor
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Conflict:
+      description: Conflicto de estado, unicidad o inmutabilidad
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    ValidationError:
+      description: Error de validación o precondición de negocio
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    AuthUnavailable:
+      description: No se pudieron obtener claves JWKS con caché fría
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+  schemas:
+    EventStatus:
+      type: string
+      enum: [DRAFT, PUBLISHED, CANCELLED]
+
+    SectionType:
+      type: string
+      enum: [NUMBERED, GENERAL]
+
+    VenueSchema:
+      type: object
+      required: [name, address, city]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        address:
+          type: string
+          minLength: 1
+          maxLength: 300
+        city:
+          type: string
+          minLength: 1
+          maxLength: 120
+
+    ParticipantSchema:
+      type: object
+      required: [name, role]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        role:
+          type: string
+          minLength: 1
+          maxLength: 64
+
+    RowSpecInput:
+      type: object
+      required: [row_label, count]
+      properties:
+        row_label:
+          type: string
+          minLength: 1
+          maxLength: 16
+        count:
+          type: integer
+          minimum: 1
+          maximum: 5000
+        start_number:
+          type: integer
+          minimum: 1
+          default: 1
+        coord_y:
+          type: integer
+          nullable: true
+
+    CreateEventRequest:
+      type: object
+      required: [title, category, starts_at, ends_at, venue]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 5000
+          default: ""
+        category:
+          type: string
+          minLength: 1
+          maxLength: 64
+        starts_at:
+          type: string
+          format: date-time
+        ends_at:
+          type: string
+          format: date-time
+        venue:
+          $ref: "#/components/schemas/VenueSchema"
+        participants:
+          type: array
+          maxItems: 20
+          default: []
+          items:
+            $ref: "#/components/schemas/ParticipantSchema"
+
+    UpdateEventRequest:
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 5000
+        category:
+          type: string
+          minLength: 1
+          maxLength: 64
+        starts_at:
+          type: string
+          format: date-time
+        ends_at:
+          type: string
+          format: date-time
+        venue:
+          $ref: "#/components/schemas/VenueSchema"
+        participants:
+          type: array
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/ParticipantSchema"
+
+    EventResponse:
+      type: object
+      required:
+        [id, owner_id, title, description, category, status, starts_at, ends_at, venue, participants, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        owner_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: string
+        category:
+          type: string
+        status:
+          $ref: "#/components/schemas/EventStatus"
+        starts_at:
+          type: string
+          format: date-time
+        ends_at:
+          type: string
+          format: date-time
+        venue:
+          $ref: "#/components/schemas/VenueSchema"
+        participants:
+          type: array
+          items:
+            $ref: "#/components/schemas/ParticipantSchema"
+        published_at:
+          type: string
+          format: date-time
+          nullable: true
+        cancelled_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    EventDetailResponse:
+      allOf:
+        - $ref: "#/components/schemas/EventResponse"
+        - type: object
+          required: [sections]
+          properties:
+            sections:
+              type: array
+              items:
+                $ref: "#/components/schemas/SectionResponse"
+
+    EventListResponse:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EventResponse"
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+
+    CreateSectionRequest:
+      type: object
+      required: [name, section_type, price_cents]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        section_type:
+          $ref: "#/components/schemas/SectionType"
+        price_cents:
+          type: integer
+          minimum: 0
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+          default: ARS
+        capacity:
+          type: integer
+          minimum: 1
+          nullable: true
+        max_per_order:
+          type: integer
+          minimum: 1
+          maximum: 20
+          nullable: true
+        rows:
+          type: array
+          nullable: true
+          items:
+            $ref: "#/components/schemas/RowSpecInput"
+
+    UpdateSectionRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        price_cents:
+          type: integer
+          minimum: 0
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+        capacity:
+          type: integer
+          minimum: 1
+        max_per_order:
+          type: integer
+          minimum: 1
+          maximum: 20
+
+    SectionResponse:
+      type: object
+      required: [id, event_id, name, section_type, price_cents, currency, capacity, max_per_order]
+      properties:
+        id:
+          type: string
+          format: uuid
+        event_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        section_type:
+          $ref: "#/components/schemas/SectionType"
+        price_cents:
+          type: integer
+        currency:
+          type: string
+        capacity:
+          type: integer
+        max_per_order:
+          type: integer
+
+    SeatResponse:
+      type: object
+      required: [id, section_id, row_label, seat_number, coord_x, coord_y]
+      properties:
+        id:
+          type: string
+          format: uuid
+        section_id:
+          type: string
+          format: uuid
+        row_label:
+          type: string
+        seat_number:
+          type: integer
+        coord_x:
+          type: integer
+        coord_y:
+          type: integer
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            request_id:
+              type: string
