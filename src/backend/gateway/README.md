@@ -51,14 +51,18 @@ La validación del JWT la entrega Identity (contrato pendiente, ADR 010). Mientr
 
 | Valor | Comportamiento |
 |---|---|
-| `none` (por defecto del código) | rechaza todo con 401: **falla cerrado** |
-| `dev` (por defecto en `docker-compose.yml`) | acepta `Authorization: Bearer dev:<uuid>:<ROL>` **sin validar firma**. SOLO desarrollo. |
+| `none` (por defecto, también en `docker-compose.yml`) | rechaza todo con 401: **falla cerrado** |
+| `dev` | acepta `Authorization: Bearer dev:<uuid>:<ROL>` **sin validar firma**: cualquiera que arme ese token entra con el rol que quiera. |
+
+> **`dev` es solo para desarrollo local.** No se activa solo: hay que definir `GATEWAY_AUTH_MODE=dev` en `.env` (el
+> `.env.example` ya lo trae: `cp .env.example .env`) y el Gateway deja un `WARNING` al arrancar. Nunca en un entorno expuesto.
 
 Otro valor impide arrancar. `TICKETING_URL` (por defecto `http://ticketing:8000`) es el destino.
 
 ## Verificación con `curl` (todo en Docker)
 
 ```bash
+cp -n .env.example .env                                              # activa GATEWAY_AUTH_MODE=dev (solo desarrollo)
 docker compose up -d --build postgres rabbitmq redis payments ticketing gateway
 docker compose run --rm ticketing alembic upgrade head
 docker compose run --rm ticketing python -m scripts.seed_catalog      # evento 11111111-1111-4111-8111-111111111111

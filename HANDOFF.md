@@ -25,7 +25,7 @@ de otra sección, mirá `git log` y `tasks.md`: la verdad está ahí; este archi
 | 8 Payments | hecha | `d24a4ce` (+ `d659d8e` reembolso en tres pasos, `5e205f7` backoff y un refund activo por pago) |
 | 9 Circuit Breaker y cliente de Payments | hecha | `a9c21fc` |
 | 10 Órdenes y saga en Ticketing | hecha | `81272e0` (+ `87775e6` HOLD_HAS_ORDER y reintento de deadlocks) |
-| 11 Gateway y contratos | hecha | ver `git log` (`feat(gateway): ruteo…`) |
+| 11 Gateway y contratos | hecha | `7c7e473` |
 | 12 Integración y cierre | pendiente | |
 
 ## Tests (todo vía Docker)
@@ -100,7 +100,7 @@ Cada vez que se verifica en vivo, hay que limpiar los datos de prueba y purgar l
 ## Gateway (sección 11)
 - Rutas: `POST /holds`, `DELETE /holds/{uuid}`, `POST /orders`, `GET /orders/{uuid}` hacia Ticketing; `/payments` y `/webhooks/gateway` dan 404. Detalle en `src/backend/gateway/README.md` y D2.
 - Identidad siempre reescrita desde el token; `Authorization`, cookies y `X-User-*` del cliente no se reenvían. Solo `CUSTOMER` compra (403 si no).
-- **Autenticación provisoria:** `GATEWAY_AUTH_MODE=none` (código: rechaza todo) o `dev` (`Bearer dev:<uuid>:<ROL>`, sin validar firma; es el valor de `docker-compose.yml`). Pendiente: JWT real cuando Identity entregue el contrato (ADR 010).
+- **Autenticación provisoria:** `GATEWAY_AUTH_MODE=none` (código: rechaza todo) o `dev` (`Bearer dev:<uuid>:<ROL>`, sin validar firma, solo desarrollo, loguea WARNING al arrancar). Compose usa `none` por defecto; `dev` se activa con `GATEWAY_AUTH_MODE=dev` en `.env` (`.env.example` lo trae). Pendiente: JWT real cuando Identity entregue el contrato (ADR 010).
 - Tests del Gateway: `test_gateway_*.py` (29 + contrato). CI del Gateway reproducido desde la raíz: 31 passed. `pyyaml` agregado a `gateway/requirements.txt` (el pipeline no se tocó).
 - Contratos: `test_contract_routes.py`, `test_payments_contract_routes.py`, `test_gateway_contract.py`, `test_contract_events.py`, `test_payments_contract_events.py` (envelope en `envelope_contract.py`).
 - Trampa de zsh: escribir `${U}:ADMIN` y no `$U:ADMIN` (`:A` es un modificador).
