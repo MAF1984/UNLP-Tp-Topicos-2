@@ -65,6 +65,8 @@ Puertos (todos `ABC` en `application/ports.py`, según AGENTS.md):
 | Payments | `PaymentGatewayPort` | `charge`, `lookup(idempotency_key)`, `refund(refund_id, ...)` |
 | Payments | `PaymentRepository`, `RefundRepository`, `Outbox`, `InboxGuard`, `Clock` | Igual que arriba |
 
+**Tiempo:** todo instante (`held_until`, `locked_until`, retención, backoff, expiración) lo entrega el puerto `Clock`, nunca `now()` de la base de datos. El adaptador real (`SystemClock`) devuelve `datetime.now(UTC)` y los tests inyectan `FakeClock`. Los adaptadores PostgreSQL reciben el instante como parámetro (`:now`) y lo compara la consulta; así los tests con `FakeClock` (hold vencido, claves de 24 h, backoff) controlan el tiempo de punta a punta, incluida la base.
+
 Los modelos SQLModel/SQLAlchemy viven solo en `infrastructure/adapters/postgres/`; los repositorios mapean entre ORM y entidades de dominio. Las excepciones de BD se traducen en el adaptador a errores de dominio (violación de `uq_seat_active` → `SeatUnavailable`), nunca se propagan al dominio.
 
 **Alternativa descartada:** usar los modelos SQLModel como entidades de dominio. Ahorra mapeo, pero viola la regla de la capa y acopla las máquinas de estado al ORM.
@@ -123,12 +125,27 @@ En este change, `catalog_seed_fake.py` carga un mensaje de ese formato en las ta
 
 `hold` es el agregado que ve la API y el que lleva `version`. `seat_allocation` y `zone_hold` llevan además `status` y `held_until` porque el índice parcial y la expiración por asiento los necesitan sin JOIN; se actualizan en la misma transacción que el `hold` por un único camino de guardado del agregado. El test de invariante lo verifica.
 
+**Columnas fijadas por los tests (contrato de la migración 5.1 y 6.1).** Los tests de la sección 2 siembran y consultan estas tablas con SQL directo, de modo que la migración **debe respetar** estos nombres y tipos; cualquier otra columna debe ser nullable o tener `DEFAULT`, porque los `INSERT` de los tests no la informan:
+
+| Tabla | Columnas que usan los tests (tipo) |
+|---|---|
+| `hold` | `hold_id` uuid PK, `user_id` uuid, `event_id` uuid, `status` text (`HELD`/`EXPIRED`/`RELEASED`/`SOLD`), `held_until` timestamptz, `extension_count` int, `version` int |
+| `seat_allocation` | `hold_id` uuid, `event_id` uuid, `seat_id` uuid, `status` text (`HELD`/`SOLD`/`EXPIRED`/`RELEASED`), `held_until` timestamptz |
+| `zone_inventory` | `zone_id` uuid PK, `capacity` int, `available` int |
+| `zone_hold` | `hold_id` uuid, `zone_id` uuid, `qty` int, `status` text, `held_until` timestamptz |
+| `orders` | `order_id` uuid PK (los tests solo cuentan filas) |
+| `idempotency_key` | `user_id` uuid, `method` text, `route` text, `key` text, `request_hash` text, `status` text (`IN_PROGRESS`/`COMPLETED`), `locked_until` timestamptz, `created_at` timestamptz; `response_status` y `response_body` nullable |
+
+Sin claves foráneas hacia tablas que los tests no siembren: `hold.user_id` no referencia ninguna tabla (Identity es otro contexto) y `seat_allocation.hold_id` referencia a `hold`, que los tests insertan primero.
+
+**Zona = sección general.** El `section_id` que el cliente envía en el payload de zonas (`zones[].section_id`) es el `zone_id` de `zone_inventory`: la fila se crea con el `section_id` de la sección `GENERAL` del evento. Por eso el `UPDATE` de D5 filtra por `zone_id = :section_id` y el invariante de inventario (`capacity = available + held + sold`) se verifica por `zone_id`.
+
 ### D5. Holds sin doble venta
 
 **Asientos** (una transacción corta, `READ COMMITTED`):
 
 1. Ordenar los `seat_id` ascendente (evita deadlocks entre holds multi-asiento).
-2. `UPDATE seat_allocation SET status='EXPIRED' WHERE event_id=:e AND seat_id = ANY(:ids) AND status='HELD' AND held_until < now()`.
+2. `UPDATE seat_allocation SET status='EXPIRED' WHERE event_id=:e AND seat_id = ANY(:ids) AND status='HELD' AND held_until < :now`, con `:now = Clock.now()` (no `now()` de la base).
 3. `INSERT` de una fila `HELD` por asiento. Una violación de `uq_seat_active` revierte toda la transacción y el adaptador la traduce en `SeatUnavailable` → 409 `SEAT_UNAVAILABLE`. No se reintenta (ADR 002).
 
 **Zonas:** `UPDATE zone_inventory SET available = available - :qty WHERE zone_id=:z AND available >= :qty` + `INSERT zone_hold`, en la misma transacción. Cero filas actualizadas → `ZoneSoldOut` → 409 `ZONE_SOLD_OUT`.
@@ -145,16 +162,16 @@ En este change, `catalog_seed_fake.py` carga un mensaje de ese formato en las ta
 
 Un *middleware/dependencia* de la capa de infraestructura envuelve las mutaciones (`POST /holds`, `DELETE /holds/{id}`, `POST /orders`) usando el puerto `IdempotencyStore`:
 
-1. `begin`: `INSERT ... ON CONFLICT DO NOTHING` con `status=IN_PROGRESS` y `locked_until = now()+30 s`, en su **propia transacción, confirmada de inmediato** (así los paralelos la ven).
+1. `begin`: `INSERT ... ON CONFLICT DO NOTHING` con `status=IN_PROGRESS` y `locked_until = :now + 30 s` (`:now = Clock.now()`), en su **propia transacción, confirmada de inmediato** (así los paralelos la ven).
 2. Si hubo conflicto, se lee la fila:
    - `request_hash` distinto → 422 `IDEMPOTENCY_KEY_REUSED`.
    - `COMPLETED` → se devuelve `response_status` y `response_body` almacenados.
    - `IN_PROGRESS` con `locked_until` vigente → 409 `IDEMPOTENCY_IN_PROGRESS` con `Retry-After` (segundos restantes, mínimo 1).
-   - `IN_PROGRESS` vencido (el proceso murió) → se retoma con `UPDATE ... WHERE locked_until < now()`; solo un worker gana.
+   - `IN_PROGRESS` vencido (el proceso murió) → se retoma con `UPDATE ... WHERE locked_until < :now`; solo un worker gana.
 3. `complete`: se guarda la respuesta en la misma transacción del efecto de negocio.
 4. `release`: ante 503 `PAYMENTS_UNAVAILABLE` (y errores 5xx) se **borra** la fila: la clave no se consume. Las respuestas 2xx y 4xx de negocio sí se almacenan.
 
-`request_hash` = SHA-256 del cuerpo JSON canónico más los parámetros de ruta. Retención de 24 h; una limpieza periódica borra las vencidas (mismo job que D12). Sin Redis.
+`request_hash` = `sha256(json_canónico + "|" + método + "|" + ruta)` en hexadecimal, donde `json_canónico = json.dumps(cuerpo, sort_keys=True, separators=(",", ":"))` (UTF-8; un cuerpo ausente se canoniza como `{}`), `método` va en mayúsculas (`POST`, `DELETE`) y `ruta` es el path de la request con los parámetros ya sustituidos y sin query (ej. `/holds`, `/holds/3f2a…`). Es el mismo valor que se guarda en la columna `route` de la clave. Los tests lo calculan igual (`canonical_request_hash` en `tests/support_ticketing.py`) para sembrar claves `IN_PROGRESS`. Retención de 24 h; una limpieza periódica borra las vencidas (mismo job que D12). Sin Redis.
 
 ### D7. Flujo de compra: orden primero, Payments después (ADR 009)
 
@@ -203,7 +220,7 @@ Decisiones:
 - **Circuit Breaker:** antes de cada reintento se consulta el breaker. Si está abierto, **no se llama, no se consume intento** y `next_payment_attempt_at` se reprograma al fin de la apertura. Los fallos del reintento cuentan en el breaker como cualquier llamada.
 - **Transacciones y concurrencia:** cada reintento son cuatro pasos y ninguna transacción abarca la llamada a Payments.
   1. **Consulta del breaker** (sin transacción). Si está abierto, se reprograma `next_payment_attempt_at` al fin de la apertura, sin reclamar ni consumir intento.
-  2. **Claim**, en una transacción corta: `SELECT ... FOR UPDATE SKIP LOCKED` sobre las órdenes elegibles, `payment_attempts = payment_attempts + 1` y `next_payment_attempt_at = now() + lease` (el lease supera el timeout de la llamada, 6 s; valor inicial 15 s), y commit. El lease evita que otra instancia reclame la misma orden mientras la llamada está en curso.
+  2. **Claim**, en una transacción corta: `SELECT ... FOR UPDATE SKIP LOCKED` sobre las órdenes elegibles, `payment_attempts = payment_attempts + 1` y `next_payment_attempt_at = :now + lease` (el lease supera el timeout de la llamada, 6 s; valor inicial 15 s), y commit. El lease evita que otra instancia reclame la misma orden mientras la llamada está en curso.
   3. **Llamada a Payments**, fuera de transacción, con `Idempotency-Key = order_id`.
   4. **Resultado**, en una segunda transacción corta con `WHERE version = :v`: si hubo éxito se guarda `payment_id`; si falló se fija `next_payment_attempt_at` con el backoff correspondiente. Si el proceso muere entre el claim y el resultado, el lease vence y la orden vuelve a ser elegible; el intento ya quedó contado y la clave de idempotencia evita el doble cobro.
 - **Cortes:** el reintento termina al registrarse `payment_id`, al cambiar el estado de la orden, al vencer el hold o al agotar los intentos. En los dos últimos casos la orden sigue `PENDING_PAYMENT` hasta que la expiración (D12) la resuelva. El reintento no extiende el hold ni crea órdenes nuevas.
@@ -336,7 +353,7 @@ Esquema `payments`: `payment` (`payment_id`, `order_id`, `amount_minor`, `curren
 
 ### D12. Expiración y limpieza
 
-Una tarea de fondo del servicio (cada 30 s, ADR 002) con `pg_try_advisory_xact_lock` para que solo una instancia trabaje: toma holds `HELD` vencidos en lotes (`FOR UPDATE SKIP LOCKED`), y por cada uno, en una transacción: hold y asignaciones → `EXPIRED`, `available += qty` en zonas, y la orden `PENDING_PAYMENT` asociada → `EXPIRED` con Outbox `ticketing.order.failed.v1` (motivo `EXPIRED`). El mismo ciclo borra claves de idempotencia de más de 24 h. La corrección no depende de este job: la disponibilidad evalúa `held_until` (D5).
+Una tarea de fondo del servicio (cada 30 s, ADR 002) con `pg_try_advisory_xact_lock` para que solo una instancia trabaje: toma holds `HELD` con `held_until < :now` (`Clock`) en lotes (`FOR UPDATE SKIP LOCKED`), y por cada uno, en una transacción: hold y asignaciones → `EXPIRED`, `available += qty` en zonas, y la orden `PENDING_PAYMENT` asociada → `EXPIRED` con Outbox `ticketing.order.failed.v1` (motivo `EXPIRED`). El mismo ciclo borra claves de idempotencia de más de 24 h (contadas con `Clock`). El ciclo se expone como `ExpirationService.run_once()` (también lo invoca la tarea de fondo y los tests). La corrección no depende de este job: la disponibilidad evalúa `held_until` (D5).
 
 ### D13. API y errores
 

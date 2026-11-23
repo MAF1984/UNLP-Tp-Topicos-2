@@ -43,7 +43,7 @@ Convenciones:
 
 ## 4. Puertos, fakes y casos de uso de Ticketing
 
-- [ ] 4.1 Declarar en `application/ports.py` los puertos de D1 (`UnitOfWork`, `InventoryStrategy`, `HoldRepository`, `OrderRepository`, `RefundRepository`, `IdempotencyStore`, `PaymentsClient`, `IdentityPort`, `Outbox`, `InboxGuard`, `Clock`); verificar que cada uno sea `ABC` con un test que falle al instanciarlo.
+- [ ] 4.1 Declarar en `application/ports.py` los puertos de D1 (`UnitOfWork`, `InventoryStrategy`, `HoldRepository`, `OrderRepository`, `RefundRepository`, `IdempotencyStore`, `PaymentsClient`, `IdentityPort`, `Outbox`, `InboxGuard`, `Clock`); verificar que cada uno sea `ABC` con un test que falle al instanciarlo. **La interfaz de `PaymentsClient` debe coincidir con lo que asumen los tests de 2.7/2.8** (`make_fake_payments_client` en `tests/support_ticketing.py`): `async create_payment(*, order_id, amount_minor, currency) -> dict` y estado del breaker consultable antes de persistir (el fake lo simula con el atributo `circuit_open`); además `create_app` acepta `payments_client=` y `Clock` se usa en todos los puertos de tiempo (D1). Si la interfaz real cambia, se actualizan tests y fake en la misma tarea, sin debilitar las aserciones.
 - [ ] 4.2 Implementar los fakes en memoria para tests de aplicación (`FakeClock`, `FakeIdentityAdapter`, `FakePaymentsClient` guionable y contador, repositorios y almacén de idempotencia en memoria); verificar con tests que cada fake cumpla el contrato de su puerto.
 - [ ] 4.3 Test y luego `hold_service` (crear, liberar, expirar) con fakes y `InventoryStrategy` por tipo de sección; verificar en verde que no distinga la modalidad.
 - [ ] 4.4 Test y luego `order_service` con fakes: consultar el breaker antes de persistir, persistir orden + extender hold + completar clave, llamar a Payments fuera de transacción, `202`; verificar en verde los escenarios del requisito de orden.
@@ -94,8 +94,8 @@ Convenciones:
 ## 9. Circuit Breaker y cliente de Payments
 
 - [ ] 9.1 Escribir tests en rojo con `FakeClock`: abre con tasa de fallos ≥ 50 % en ventana de 20 y mínimo 10 llamadas; 4xx y 2xx (incluido `202 UNKNOWN`) no cuentan; permanece abierto 30 s; semiabierto con 3 permisos de prueba; cierra si las 3 tienen éxito y reabre 30 s si una falla; verificar en rojo.
-- [ ] 9.2 Implementar `CircuitBreaker` y su decorador de `PaymentsClient` (consulta previa con reserva de permiso, `retry_after` = segundos restantes); verificar en verde 9.1.
-- [ ] 9.3 Test y luego `PaymentsHttpClient` con `httpx.AsyncClient` dedicado (límite de 50 conexiones, timeout de 6 s, `X-Request-ID`, `Idempotency-Key = order_id`) y clasificación de fallos (timeout, conexión, 5xx); verificar con `httpx.MockTransport`.
+- [ ] 9.2 Implementar `CircuitBreaker` y su decorador de `PaymentsClient` (consulta previa con reserva de permiso, `retry_after` = segundos restantes); verificar en verde 9.1. La interfaz del decorador es la de `PaymentsClient` de 4.1 (`create_payment(*, order_id, amount_minor, currency)`, consulta previa del estado del breaker) y debe coincidir con lo que asumen los tests de 2.7 y 2.8.
+- [ ] 9.3 Test y luego `PaymentsHttpClient` con `httpx.AsyncClient` dedicado (límite de 50 conexiones, timeout de 6 s, `X-Request-ID`, `Idempotency-Key = order_id`) y clasificación de fallos (timeout, conexión, 5xx); verificar con `httpx.MockTransport`. Debe cumplir la misma interfaz de `PaymentsClient` de 4.1 que asumen los tests de 2.7 y 2.8.
 - [ ] 9.4 Exponer los parámetros del breaker por variables de entorno con los valores de D8; verificar con un test de configuración y documentarlos en `src/backend/ticketing/README.md`.
 
 ## 10. Órdenes y saga en Ticketing
@@ -109,7 +109,7 @@ Convenciones:
 - [ ] 10.7 Test y luego el pago tardío: asiento libre → readquirir y `PAID`; asiento vendido a otro → `FAILED_LATE_PAYMENT`, fila `refund` y `payments.refund.requested.v1` con `payment_id` y `refund_id`, una única asignación `SOLD`, sin segundo reembolso ante redelivery; verificar en verde contra PostgreSQL con una compra concurrente de otro cliente.
 - [ ] 10.8 Test y luego `UNKNOWN`: dentro del TTL la orden sigue `PENDING_PAYMENT` y el hold no se libera; resolución posterior → `PAID`/`FAILED`; vencido el TTL → `EXPIRED` e inventario liberado; éxito posterior → pago tardío; verificar en verde.
 - [ ] 10.9 Test y luego el consumidor de `payments.refund.completed.v1` y `failed.v1` que solo registra el resultado en `refund`, sin tocar orden ni inventario, e idempotente ante repetición; verificar en verde.
-- [ ] 10.10 Test y luego el job de expiración (cada 30 s, `pg_try_advisory_xact_lock`, lotes con `SKIP LOCKED`): holds y asignaciones `EXPIRED`, `available += qty`, orden `EXPIRED` con Outbox; verificar en verde y que dos instancias en paralelo no dupliquen el efecto.
+- [ ] 10.10 Test y luego el job de expiración (cada 30 s, `pg_try_advisory_xact_lock`, lotes con `SKIP LOCKED`): holds y asignaciones `EXPIRED`, `available += qty`, orden `EXPIRED` con Outbox; verificar en verde y que dos instancias en paralelo no dupliquen el efecto. El servicio se expone como `ExpirationService` en `app/application/expiration_service.py`, con `async run_once()` accesible en `app.state.expiration_service`: es lo que asume el test de 2.9 (liberación y expiración simultáneas).
 - [ ] 10.11 Test de resolución de `StaleVersion` entre confirmación de pago y expiración simultáneas: gana una y la otra relee y reintenta; verificar en verde contra PostgreSQL.
 
 ## 11. Gateway y contratos
