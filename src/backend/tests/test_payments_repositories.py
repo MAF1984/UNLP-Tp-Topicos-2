@@ -1,6 +1,7 @@
 """Adaptadores PostgreSQL de Payments: repositorios, Outbox/inbox y UnitOfWork (contratos compartidos con los fakes)."""
 
 import uuid
+from datetime import timedelta
 
 import pytest
 
@@ -101,3 +102,25 @@ async def test_el_inbox_de_payments_deduplica_dentro_de_la_transaccion(pg_uow):
             raise RuntimeError("el efecto falló")
     async with pg_uow() as uow:
         assert await uow.inbox.first_time(other, "payments") is True
+
+
+@pytest.mark.asyncio
+async def test_list_pending_devuelve_solo_los_pending_anteriores_al_umbral(pg_uow, clock):
+    """
+    GIVEN un refund PENDING viejo, uno PENDING reciente y uno ya COMPLETED viejo
+    WHEN se listan los pendientes anteriores a un umbral
+    THEN solo aparece el PENDING viejo (los recientes pueden estar en vuelo y los resueltos no se retoman)
+    """
+    old, recent, done = (Refund.request(refund_id=uuid.uuid4(), payment_id=uuid.uuid4()) for _ in range(3))
+    async with pg_uow() as uow:
+        await uow.refunds.add(old)
+        await uow.refunds.add(done)
+        await uow.refunds.save(done.complete())
+    clock.advance(minutes=10)
+    async with pg_uow() as uow:
+        await uow.refunds.add(recent)
+    async with pg_uow() as uow:
+        threshold = clock.now() - timedelta(minutes=5)
+        assert [r.refund_id for r in await uow.refunds.list_pending(threshold, 10)] == [old.refund_id]
+        assert await uow.refunds.list_pending(clock.now() - timedelta(minutes=30), 10) == []
+        assert (await uow.refunds.get(old.refund_id, for_update=True)).status == RefundStatus.PENDING

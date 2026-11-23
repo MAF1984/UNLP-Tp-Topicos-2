@@ -19,17 +19,18 @@ from app.application.ports import (
 )
 from app.domain.errors import StaleVersion
 from app.domain.payment import Payment, PaymentStatus
-from app.domain.refund import Refund
+from app.domain.refund import Refund, RefundStatus
 from app.infrastructure.tracing import trace_id_var
 from tests.fakes import FakeClock
 
-_STATE = ("payments", "refunds", "webhooks", "outbox", "outbox_messages", "inbox")
+_STATE = ("payments", "refunds", "refund_created", "webhooks", "outbox", "outbox_messages", "inbox")
 
 
 class InMemoryDb:
     def __init__(self):
         self.payments: dict[uuid.UUID, Payment] = {}
         self.refunds: dict[uuid.UUID, Refund] = {}
+        self.refund_created: dict[uuid.UUID, datetime] = {}
         self.webhooks: set[str] = set()
         self.outbox: list[tuple[str, str, dict]] = []  # (tipo, aggregate_id, payload) en orden de alta
         self.outbox_messages: dict[str, dict] = {}
@@ -79,17 +80,26 @@ class FakePaymentRepository(PaymentRepository):
 
 
 class FakeRefundRepository(RefundRepository):
-    def __init__(self, db: InMemoryDb):
+    def __init__(self, db: InMemoryDb, clock):
         self._db = db
+        self._clock = clock
 
     async def add(self, refund: Refund) -> bool:
         if refund.refund_id in self._db.refunds:
             return False
         self._db.refunds[refund.refund_id] = refund
+        self._db.refund_created[refund.refund_id] = self._clock.now()
         return True
 
-    async def get(self, refund_id: uuid.UUID) -> Refund | None:
+    async def get(self, refund_id: uuid.UUID, for_update: bool = False) -> Refund | None:
         return self._db.refunds.get(refund_id)
+
+    async def list_pending(self, created_before: datetime, limit: int) -> list[Refund]:
+        pending = [
+            r for r in self._db.refunds.values()
+            if r.status == RefundStatus.PENDING and self._db.refund_created[r.refund_id] < created_before
+        ]
+        return pending[:limit]
 
     async def save(self, refund: Refund) -> None:
         self._db.refunds[refund.refund_id] = refund
@@ -148,10 +158,11 @@ class FakeUnitOfWork(UnitOfWork):
     def __init__(self, db: InMemoryDb, clock=None):
         self._db = db
         self._snapshot: dict | None = None
+        clock = clock or FakeClock()
         self.payments = FakePaymentRepository(db)
-        self.refunds = FakeRefundRepository(db)
+        self.refunds = FakeRefundRepository(db, clock)
         self.webhooks = FakeWebhookEventRepository(db)
-        self.outbox = FakeOutbox(db, clock or FakeClock())
+        self.outbox = FakeOutbox(db, clock)
         self.inbox = FakeInboxGuard(db)
 
     async def __aenter__(self) -> "FakeUnitOfWork":

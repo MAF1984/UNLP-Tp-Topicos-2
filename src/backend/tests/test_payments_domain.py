@@ -62,12 +62,12 @@ def test_el_importe_de_un_pago_debe_ser_positivo():
 
 def test_refund_resuelve_una_sola_vez():
     """
-    GIVEN un refund REQUESTED
+    GIVEN un refund PENDING
     WHEN se completa, o falla con motivo
     THEN queda COMPLETED o FAILED y un refund ya resuelto rechaza otro resultado
     """
     refund = Refund.request(refund_id=uuid.uuid4(), payment_id=uuid.uuid4())
-    assert refund.status == RefundStatus.REQUESTED
+    assert refund.status == RefundStatus.PENDING
     done = refund.complete()
     assert done.status == RefundStatus.COMPLETED
     with pytest.raises(InvalidTransition):

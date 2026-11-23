@@ -1,0 +1,56 @@
+"""Tarea 8.10 sobre PostgreSQL: el retomado de refunds PENDING es seguro bajo concurrencia (bloqueo de la fila)."""
+
+import asyncio
+import uuid
+
+import pytest
+
+from app.domain.money import Money
+from app.domain.payment import Payment, PaymentStatus
+from app.domain.refund import Refund
+from tests.support_payments import SECRET, only_payments, scalar_sql
+
+pytestmark = only_payments
+
+
+@pytest.mark.asyncio
+async def test_dos_resolvers_en_paralelo_aplican_el_resultado_una_sola_vez(engine, clock):
+    """
+    GIVEN un pago SUCCEEDED y su refund PENDING vencido, y una pasarela lenta
+    WHEN dos instancias retoman los refunds pendientes a la vez
+    THEN el resultado se aplica una sola vez: un evento refund.completed, el pago REFUNDED y el refund COMPLETED
+    """
+    from app.application.refund_service import RefundService
+    from app.infrastructure.adapters.mock_payment_gateway import MockPaymentGateway
+    from app.infrastructure.adapters.postgres.uow import PostgresUnitOfWork
+
+    uow = lambda: PostgresUnitOfWork(engine, clock=clock)  # noqa: E731
+    gateway = MockPaymentGateway(secret=SECRET)
+    await gateway.charge(idempotency_key="k1", amount_minor=4600, currency="ARS")
+    payment = Payment.create(uuid.uuid4(), Money(4600, "ARS"), "k1", "h")
+    refund = Refund.request(refund_id=uuid.uuid4(), payment_id=payment.payment_id)
+    async with uow() as tx:
+        await tx.payments.add_if_absent(payment)
+        stored = await tx.payments.get(payment.payment_id)
+        stored.transition_to(PaymentStatus.SUCCEEDED, gateway_ref="gw-1")
+        await tx.payments.save(stored, expected_version=1)
+        await tx.refunds.add(refund)
+    clock.advance(minutes=5)
+
+    original = gateway.refund
+
+    async def slow(**kwargs):
+        await asyncio.sleep(0.1)
+        return await original(**kwargs)
+
+    gateway.refund = slow
+    first = RefundService(uow, gateway, clock, timeout_s=1, resume_after_s=30)
+    second = RefundService(uow, gateway, clock, timeout_s=1, resume_after_s=30)
+
+    resumed = await asyncio.gather(first.resume_pending(), second.resume_pending())
+
+    assert sum(resumed) == 1
+    assert await scalar_sql(engine, "SELECT count(*) FROM outbox WHERE type = 'payments.refund.completed.v1'") == 1
+    assert await scalar_sql(engine, "SELECT status FROM payment") == "REFUNDED"
+    assert await scalar_sql(engine, "SELECT status FROM refund") == "COMPLETED"
+    assert gateway.refund_count(str(refund.refund_id)) == 1

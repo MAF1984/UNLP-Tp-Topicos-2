@@ -84,11 +84,17 @@ class PostgresRefundRepository(RefundRepository):
         )
         return inserted.first() is not None
 
-    async def get(self, refund_id: uuid.UUID) -> Refund | None:
-        row = (await self._conn.execute(text("SELECT * FROM refund WHERE refund_id = :r"), {"r": refund_id})).first()
-        if row is None:
-            return None
-        return Refund(row.refund_id, row.payment_id, RefundStatus(row.status), row.reason)
+    async def get(self, refund_id: uuid.UUID, for_update: bool = False) -> Refund | None:
+        lock = " FOR UPDATE" if for_update else ""
+        row = (await self._conn.execute(text(f"SELECT * FROM refund WHERE refund_id = :r{lock}"), {"r": refund_id})).first()
+        return Refund(row.refund_id, row.payment_id, RefundStatus(row.status), row.reason) if row else None
+
+    async def list_pending(self, created_before: datetime, limit: int) -> list[Refund]:
+        rows = await self._conn.execute(
+            text("SELECT * FROM refund WHERE status = 'PENDING' AND created_at < :t ORDER BY created_at LIMIT :n"),
+            {"t": created_before, "n": limit},
+        )
+        return [Refund(r.refund_id, r.payment_id, RefundStatus(r.status), r.reason) for r in rows.all()]
 
     async def save(self, refund: Refund) -> None:
         await self._conn.execute(

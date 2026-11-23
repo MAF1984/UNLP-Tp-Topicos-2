@@ -6,7 +6,7 @@ from app.domain.errors import InvalidTransition
 
 
 class RefundStatus(StrEnum):
-    REQUESTED = "REQUESTED"
+    PENDING = "PENDING"
     COMPLETED = "COMPLETED"
     FAILED = "FAILED"
 
@@ -17,7 +17,7 @@ class Refund:
 
     refund_id: uuid.UUID
     payment_id: uuid.UUID
-    status: RefundStatus = RefundStatus.REQUESTED
+    status: RefundStatus = RefundStatus.PENDING
     reason: str | None = None
 
     @classmethod
@@ -25,7 +25,7 @@ class Refund:
         return cls(refund_id=refund_id, payment_id=payment_id)
 
     def _resolve(self, status: RefundStatus, reason: str | None) -> "Refund":
-        if self.status != RefundStatus.REQUESTED:
+        if self.status != RefundStatus.PENDING:
             raise InvalidTransition(f"Refund {self.status}: ya tiene resultado")
         return replace(self, status=status, reason=reason)
 

@@ -90,10 +90,15 @@ class RefundRepository(ABC):
         """ON CONFLICT DO NOTHING: False si el refund_id ya existía."""
 
     @abstractmethod
-    async def get(self, refund_id: uuid.UUID) -> Refund | None: ...
+    async def get(self, refund_id: uuid.UUID, for_update: bool = False) -> Refund | None:
+        """`for_update` bloquea la fila hasta el fin de la transacción: dos instancias no resuelven el mismo refund."""
 
     @abstractmethod
     async def save(self, refund: Refund) -> None: ...
+
+    @abstractmethod
+    async def list_pending(self, created_before: datetime, limit: int) -> list[Refund]:
+        """Refunds PENDING creados antes del umbral (los recientes pueden estar en vuelo): candidatos a retomarse."""
 
 
 class WebhookEventRepository(ABC):

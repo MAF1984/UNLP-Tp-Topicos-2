@@ -1,4 +1,5 @@
-"""Tareas de fondo de Payments (D9, D10, D11): relay del Outbox, resolución de pagos UNKNOWN y consumidor de reembolsos.
+"""Tareas de fondo de Payments (D9, D10, D11): relay del Outbox, resolución de pagos UNKNOWN, consumidor de
+reembolsos y reintento de reembolsos PENDING.
 
 Se activan con PAYMENTS_BACKGROUND_ENABLED=true. Si RabbitMQ no está disponible, se reintenta la conexión
 sin tumbar el servicio.
@@ -61,17 +62,19 @@ class BackgroundTasks:
                         channel,
                         PAYMENTS_CONSUMERS[0],
                         "payments",
-                        self._uow_factory,
-                        self._refunds.handle,
+                        self._refunds.process,
                         RetryPolicy(),
                     )
                     await consumer.start()
                     relay = OutboxRelay(self._uow_factory, RabbitMQPublisher(channel, exchange), self._clock)
-                    logger.info("Payments: relay, resolución de UNKNOWN y consumidor de reembolsos activos")
+                    logger.info("Payments: relay, resolución de UNKNOWN, consumidor y reintento de reembolsos activos")
                     await asyncio.gather(
                         relay.run_forever(self._stop, interval=float(os.getenv("OUTBOX_RELAY_INTERVAL_S", "1"))),
                         self._resolver.run_forever(
                             self._stop, interval=float(os.getenv("UNKNOWN_RESOLVER_INTERVAL_S", "10"))
+                        ),
+                        self._refunds.run_forever(
+                            self._stop, interval=float(os.getenv("REFUND_RESOLVER_INTERVAL_S", "10"))
                         ),
                     )
                     await consumer.stop()

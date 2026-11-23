@@ -1,20 +1,22 @@
 import json
 import logging
 import random
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 
 import aio_pika
 from aio_pika.abc import AbstractChannel, AbstractIncomingMessage, AbstractQueue
 
-from app.application.event_consumer import Handler, RetryPolicy, process_event
-from app.application.ports import UnitOfWork
+from app.application.event_consumer import RetryPolicy
 from app.infrastructure.adapters.rabbitmq_topology import QUORUM, ConsumerSpec, dlq_name, wait_queue_name
 
 logger = logging.getLogger("payments.consumer")
 
 
 class RabbitMQConsumer:
-    """Consumidor con entrega at-least-once, inbox idempotente, reintento con backoff y DLQ (D9).
+    """Consumidor con entrega at-least-once, reintento con backoff y DLQ (D9).
+
+    `process(envelope)` implementa el caso de uso completo, incluida la deduplicación por inbox y sus transacciones
+    (en Payments el reembolso usa tres pasos y no cabe en una única transacción).
 
     Cada mensaje se confirma (ack) solo después de haber sido procesado, derivado a una cola de espera o enviado a la
     DLQ, y esos reenvíos usan publisher confirms: nunca se pierde un mensaje entre la cola original y el destino.
@@ -25,15 +27,13 @@ class RabbitMQConsumer:
         channel: AbstractChannel,
         spec: ConsumerSpec,
         consumer_name: str,
-        uow_factory: Callable[[], UnitOfWork],
-        handler: Handler,
+        process: Callable[[dict], Awaitable[object]],
         policy: RetryPolicy | None = None,
     ):
         self._channel = channel
         self._spec = spec
         self._name = consumer_name
-        self._uow_factory = uow_factory
-        self._handler = handler
+        self._process = process
         self._policy = policy or RetryPolicy(base_delay_s=spec.base_delay_s, max_attempts=spec.max_attempts)
         self._queue: AbstractQueue | None = None
         self._tag: str | None = None
@@ -51,7 +51,7 @@ class RabbitMQConsumer:
         envelope = json.loads(incoming.body)
         attempt = int((incoming.headers or {}).get("x-attempt", 0)) + 1  # número de esta entrega
         try:
-            await process_event(self._uow_factory, envelope, self._name, self._handler)
+            await self._process(envelope)
         except Exception as error:  # noqa: BLE001 - cualquier falla del handler se reintenta o va a la DLQ
             await self._on_failure(incoming, attempt, error)
         await incoming.ack()

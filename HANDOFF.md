@@ -1,0 +1,84 @@
+# HANDOFF — change `03-ticketing-checkout`
+
+Estado para retomar el trabajo sin contexto previo. **Actualizado hasta: sección 8 (Payments).** Si leés esto después
+de otra sección, mirá `git log` y `tasks.md`: la verdad está ahí; este archivo es el resumen.
+
+## Dónde estamos
+
+- Rama: `E1-feature/03-ticketing-checkout` (parte de `Development`). **Sin push y sin PR**: el PR a `Development` se abre
+  recién al final, con código y tests pasando (decisión del equipo).
+- Change de OpenSpec: `openspec/changes/03-ticketing-checkout/` (`proposal.md`, `design.md`, `tasks.md`, `specs/`).
+  Validar siempre con `openspec validate 03-ticketing-checkout --strict`.
+- Flujo: TDD estricto (test en rojo → código → verde), todo dentro de Docker, una sección por vez y **parar al terminarla
+  para revisión**. `AGENTS.md` y `CLAUDE.md` están sin trackear a propósito: no tocarlos ni commitearlos.
+- Commits: Conventional Commits en español, terminan con la línea `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`.
+
+| Sección | Estado | Commit principal |
+|---|---|---|
+| 1 Andamiaje y arnés | hecha | `0c2371d` |
+| 2 Tests en rojo (concurrencia, idempotencia) | hecha; **2.9 abierta hasta 10.10** | `7abe8e8` |
+| 3 Dominio de Ticketing | hecha | `5f566b9` (+ `4b7928e` ajuste de spec) |
+| 4 Puertos, fakes y casos de uso | hecha | `33d7c0f` (+ `4906c21` copia del precio) |
+| 5 Adaptadores PostgreSQL, rutas de holds | hecha | `ea193ac` (+ `09cacd3`, `b914c92` ajustes) |
+| 6 Idempotencia en PostgreSQL | hecha | `201235c` (+ `cbba03f` spec) |
+| 7 Outbox, inbox y RabbitMQ | hecha | `e725489` |
+| 8 Payments | hecha (el reembolso en tres pasos está en el commit que agrega este archivo) | `d24a4ce` |
+| 9 Circuit Breaker y cliente de Payments | **pendiente** | |
+| 10 Órdenes y saga en Ticketing | pendiente | |
+| 11 Gateway y contratos | pendiente | |
+| 12 Integración y cierre | pendiente | |
+
+## Tests (todo vía Docker)
+
+- Ticketing: `docker compose run --rm ticketing pytest tests/<archivo>`. Hoy: 252 passed + **10 rojos a propósito**
+  (órdenes `test_orders_state.py`, `test_idempotency_orders.py` y el test de expiración de `test_stale_version.py`):
+  se ponen en verde en la sección 10 (rutas de órdenes) y 10.10 (`ExpirationService`).
+- Payments: `docker compose run --rm payments pytest tests` → 117 passed.
+- Lint: `docker compose run --rm ticketing ruff check .` (config única en el `pyproject.toml` de la raíz).
+- Cada servicio solo colecta sus tests (`collect_ignore_glob` en `src/backend/tests/conftest.py` según `SERVICE_NAME`);
+  los de Payments se llaman `test_payments_*`. El CI del gateway (sin dependencias de los servicios) colecta solo
+  `test_health.py`; se verificó reproduciéndolo con una imagen limpia.
+- El código de los servicios está **dentro de la imagen** (solo `tests/` se monta): tras editar código, `docker compose build`.
+  Para autocorregir lint en el host: `docker run --rm -v "$PWD":/r -w /r --entrypoint ruff <imagen> check src/backend --fix`.
+
+## Entorno de desarrollo
+
+`docker compose up -d` levanta postgres, redis, rabbitmq, gateway, ticketing y payments (sin puertos publicados para estos
+dos). La base de desarrollo está en la última migración (`alembic upgrade head` por servicio). Las tareas de fondo se
+activan por variables de Compose (`OUTBOX_RELAY_ENABLED` en Ticketing, `PAYMENTS_BACKGROUND_ENABLED` en Payments).
+Cada vez que se verifica en vivo, hay que limpiar los datos de prueba y purgar las colas.
+
+## Decisiones vigentes (todas aceptadas por el equipo)
+
+- Hexagonal: el dominio no importa frameworks (hay un test). SQLAlchemy 2 usado como **Core con SQL explícito**, sin ORM ni `sqlmodel`.
+- Todo instante sale del puerto `Clock` (nunca `now()` de la base); los tests usan `FakeClock`.
+- Hold: guarda una **copia del precio por línea** (`unit_price_minor`) y la moneda; el total de la orden sale de esa copia (`Hold.price()`).
+- Orden: `PAID`, `FAILED` y `FAILED_LATE_PAYMENT` son finales; `EXPIRED` admite solo `PAID` y `FAILED_LATE_PAYMENT` (pago tardío).
+  Un pago exitoso sobre una orden final no cambia la orden: se decide un reembolso (`REFUND_ONLY`), salvo la redelivery del mismo `payment_id` de una orden `PAID` (`IGNORE`).
+- `Idempotency-Key`: obligatoria en `POST /holds` y `POST /orders`, opcional en `DELETE /holds/{id}` (protegido por `If-Match`). Hash: `sha256(json canónico|método|ruta)`.
+  Las 4xx de negocio se almacenan; 503/5xx liberan la clave.
+- Eventos: `<contexto>.<entidad>.<hecho>.v<N>`; Outbox con `seq`; colas quorum + esperas clásicas por intento con backoff y DLQ; el publicador no usa `mandatory`.
+- Payments: firma del webhook = HMAC-SHA256 de `<X-Timestamp>.<cuerpo>`; el refund nace `PENDING` y se resuelve en tres pasos
+  (inbox+refund / pasarela idempotente por `refund_id` fuera de transacción / resultado+Outbox); un `PENDING` se retoma con el mismo `refund_id`.
+- Outbox/inbox/relay/consumidor están replicados en cada servicio (database-per-service, sin librería compartida).
+
+## Pendientes y avisos para quien siga
+
+- **Sección 10.10 (expiración):** la ruta perezosa (`expire_holds` al reservar) y el job comparten la expiración de la orden
+  (orden `PENDING_PAYMENT` → `EXPIRED` + `ticketing.order.failed.v1` por Outbox). Hoy `expire_holds` no toca órdenes porque la tabla
+  `orders` llega en 10.1. `ExpirationService.run_once()` también debe invocar `IdempotencyCleanupService.run_once()`.
+- **Interfaces que asumen los tests de la sección 2** (4.1, 9.2, 9.3): `PaymentsClient.create_payment(*, order_id, amount_minor, currency) -> dict`
+  y `ensure_available()` antes de persistir; `create_app(payments_client=...)`; `app.state.expiration_service.run_once()`.
+- **CI del equipo:** el pipeline actual solo instala las dependencias del gateway y corre `pytest` en la raíz. Los tests de
+  Ticketing/Payments necesitan Postgres/RabbitMQ y sus dependencias: se corren con Docker Compose. Cambiar el pipeline es decisión del
+  equipo (no se tocó). Antes del PR hay que acordar cómo se ejecutan.
+- Contratos con Identity y Catalog sin confirmar: Ticketing usa `FakeIdentityAdapter` / `HeaderIdentityAdapter` (headers `X-User-*`) y
+  `catalog_seed_fake` (`scripts/seed_catalog.py`). Documentado en `src/backend/ticketing/README.md`.
+- El gateway de la rama usa la estructura `gateway/app`; en `E1-feature/01-auth-gateway` (otro integrante) se renombró a `gateway_app`:
+  habrá que reconciliarlo al integrar.
+
+## Mapa rápido
+
+- `src/backend/ticketing/` y `src/backend/payments/`: `main.py` (fábrica `create_app`), `app/{domain,application,infrastructure}`, `alembic/`, `openapi.yaml`, `README.md`.
+- `src/backend/tests/`: tests de los tres servicios, fakes (`fakes*.py`), contratos compartidos (`contract_*.py`) y soporte (`support_*.py`).
+- `docker/init-db/`: esquemas y roles por servicio. `docker-compose.yml`: servicios y variables.

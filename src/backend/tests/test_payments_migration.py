@@ -73,7 +73,7 @@ async def test_un_refund_puede_referir_un_pago_inexistente_y_refund_id_es_clave(
     WHEN se inserta, y se repite el mismo refund_id
     THEN la primera inserción funciona (sin FK) y la repetición falla por la PK
     """
-    insert = text("INSERT INTO refund (refund_id, payment_id, status, created_at) VALUES (:r, :p, 'REQUESTED', :t)")
+    insert = text("INSERT INTO refund (refund_id, payment_id, status, created_at) VALUES (:r, :p, 'PENDING', :t)")
     refund = uuid.uuid4()
     async with engine.begin() as conn:
         await conn.execute(insert, {"r": refund, "p": uuid.uuid4(), "t": NOW})
@@ -96,3 +96,24 @@ async def test_webhook_event_deduplica_por_event_id_y_outbox_tiene_indice_de_pen
             text("SELECT indexdef FROM pg_indexes WHERE schemaname = 'payments' AND indexname = 'ix_outbox_pending'")
         )
     assert definition and "published_at IS NULL" in definition
+
+
+@pytest.mark.asyncio
+async def test_el_estado_del_refund_es_pending_completed_o_failed_y_hay_indice_de_pendientes(engine):
+    """
+    GIVEN la migración que renombra REQUESTED a PENDING
+    WHEN se inserta un refund con estado REQUESTED, o se consultan los índices
+    THEN el estado viejo se rechaza por CHECK y existe un índice parcial de refunds PENDING para retomarlos
+    """
+    insert = text("INSERT INTO refund (refund_id, payment_id, status, created_at) VALUES (:r, :p, :s, :t)")
+    for status in ("PENDING", "COMPLETED", "FAILED"):
+        async with engine.begin() as conn:
+            await conn.execute(insert, {"r": uuid.uuid4(), "p": uuid.uuid4(), "s": status, "t": NOW})
+    with pytest.raises(IntegrityError):
+        async with engine.begin() as conn:
+            await conn.execute(insert, {"r": uuid.uuid4(), "p": uuid.uuid4(), "s": "REQUESTED", "t": NOW})
+    async with engine.connect() as conn:
+        definition = await conn.scalar(
+            text("SELECT indexdef FROM pg_indexes WHERE schemaname = 'payments' AND indexname = 'ix_refund_pending'")
+        )
+    assert definition and "PENDING" in definition
