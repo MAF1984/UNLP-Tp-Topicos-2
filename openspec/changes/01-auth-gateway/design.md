@@ -2,173 +2,222 @@
 
 ## Context
 
-Ver `proposal.md` para la motivación y alcance. Actualmente el repositorio cuenta con la Iteración Cero (`00-project-bootstrap`) ya archivada: `docker-compose.yml` con PostgreSQL 16 (esquemas `identity`, `catalog`, `ticketing`, `payments`, `reco`), Redis 7, RabbitMQ 3 y un `API Gateway` base en `src/backend/gateway/` que expone `GET /health` y un `RequestLoggingMiddleware` inicial (sin `user_id` ni validación de autenticación).
+Ver `proposal.md` para motivación y alcance. Punto de partida (change `00-project-bootstrap` archivado): `docker-compose.yml` con PostgreSQL 16 (esquemas `identity`, `catalog`, `ticketing`, `payments`, `reco`), Redis 7, RabbitMQ 3 y un Gateway en `src/backend/gateway/` con `GET /health` y un `RequestLoggingMiddleware` basado en `BaseHTTPMiddleware` que loguea el `path` crudo, con timestamp epoch y sin identidad.
 
-Este diseño implementa los lineamientos de:
-- [ADR 001 - Arquitectura base de microservicios](file:///c:/Users/MAF/repos/UNLP-Tp-Topicos-2/docs/adr/001-Arquitectura%20base%20de%20microservicios.md)
-- [ADR 005 - Observabilidad, bitácora de solicitudes HTTP y auditoría](file:///c:/Users/MAF/repos/UNLP-Tp-Topicos-2/docs/adr/005-Observabilidad,%20bit%C3%A1cora%20de%20solicitudes%20HTTP%20y%20auditor%C3%ADa.md)
-- [ADR 010 - Autenticación y autorización](file:///c:/Users/MAF/repos/UNLP-Tp-Topicos-2/docs/adr/010-Autenticaci%C3%B3n%20y%20autorizaci%C3%B3n.md)
+Lineamientos: [ADR 001](file:///c:/Users/MAF/repos/UNLP-Tp-Topicos-2/docs/adr/001-Arquitectura%20base%20de%20microservicios.md), [ADR 005](file:///c:/Users/MAF/repos/UNLP-Tp-Topicos-2/docs/adr/005-Observabilidad,%20bit%C3%A1cora%20de%20solicitudes%20HTTP%20y%20auditor%C3%ADa.md) y [ADR 010](file:///c:/Users/MAF/repos/UNLP-Tp-Topicos-2/docs/adr/010-Autenticaci%C3%B3n%20y%20autorizaci%C3%B3n.md). Los desvíos están listados en `proposal.md` y se formalizan en esos ADR (tarea 7.3).
 
 ## Goals / Non-Goals
 
 **Goals:**
-- Construir el microservicio `Identity Service` (`src/backend/identity/`) con Arquitectura Hexagonal estricta, aislado en el esquema PostgreSQL `identity` con migraciones Alembic propias.
-- Emitir access tokens JWT stateless firmados asimétricamente (RS256/ES256 con `kid` y JWKS público) y refresh tokens opacos rotativos con detección de reutilización.
-- Evolucionar el `API Gateway` (`src/backend/gateway/`) para validar JWT localmente contra JWKS cacheado, aplicar RBAC con denegación por defecto y enrutar solicitudes hacia `Identity Service`.
-- Evolucionar el middleware de observabilidad del Gateway para incluir `user_id`, `role`, `auth_ms`, `duration_ms` y sanitización verificable por test automático.
-- Entregar colección Bruno (`bruno/01-auth-gateway/`) y suite completa de pruebas TDD con `pytest`.
+- Identity hexagonal en esquema `identity` con credenciales de BD propias y migraciones Alembic.
+- JWT ES256 + JWKS con rotación; refresh rotativo atómico; bloqueo progresivo; auditoría append-only.
+- Gateway con tabla declarativa de rutas, JWT local, RBAC default-deny, proxy seguro y middleware ASGI de observabilidad.
+- Contrato OpenAPI contract-first, tests TDD (unit, integración, E2E), `import-linter`, Bruno, CI/Sonar.
 
 **Non-Goals:**
-- No implementa MFA (TOTP) ni lista distribuida de revocación por eventos RabbitMQ (quedan preparados los puertos/esquema para futuras iteraciones sin bloquear Etapa I).
-- No implementa el frontend Flask/HTMX (reservado para `04-web-frontend`).
-- No implementa rate limiting distribuido avanzado en Redis (se mantiene el diseño stateless del Gateway listo para incorporarlo luego).
+- MFA (TOTP), lista de revocación por eventos RabbitMQ y tokens servicio-a-servicio (diferidos; el diseño no los bloquea).
+- Rate limiting distribuido en Redis (el bloqueo de login usa contador en BD).
+- Frontend (`04-web-frontend`) y outbox/eventos de dominio de Identity.
 
 ## Decisions
 
-### 1. Firma Asimétrica de JWT (RS256/ES256) y Validación Local vía JWKS (ADR 010)
-- **Decisión:** `Identity Service` firma access tokens con par de claves asimétricas (ES256 por defecto, configurable vía variables de entorno o generadas en dev para reproducibilidad local) y expone `GET /.well-known/jwks.json`. El `API Gateway` descarga y cachea las claves públicas en memoria (TTL 10 min, con refresco automático ante `kid` desconocido).
-- **Claims obligatorios:** `sub` (UUID del usuario), `role` (`admin` | `event_owner` | `client`), `iss`, `aud`, `exp` (15 min), `iat`, `jti`, `kid`.
-- **Alternativa descartada:** Introspección síncrona por request hacia Identity o sesiones en memoria del servidor (rompen escalado horizontal y convierten a Identity en cuello de botella durante picos de venta).
-- **Alineación de nombres de rol:** Se estandarizan los valores `admin`, `event_owner` y `client` en minúsculas (en línea con HU-01 y el prompt), correspondiéndose 1:1 con `ADMIN`, `EVENT_OWNER` y `CUSTOMER` de ADR 010.
+### 1. Paquetes únicos por servicio (corrige colisión de nombres)
+Los paquetes se llaman `gateway_app` e `identity_app`, cada uno con su `main.py` interno (`gateway_app.main:app`, `identity_app.main:app`). Ya no existen `app` ni `main` de nivel superior. `pyproject.toml` fija `pythonpath = ["src/backend/gateway", "src/backend/identity", "src/backend/tests"]`. Tests en `src/backend/tests/{gateway,identity,e2e,shared}/`.
+- **Alternativa descartada:** ejecutar pytest por servicio por separado; duplica CI y cobertura.
 
-### 2. Hashing de Contraseñas y Refresh Tokens Rotativos
-- **Decisión:** Contraseñas hasheadas con **Argon2id** detrás de un puerto `PasswordHasherPort`. Los refresh tokens son cadenas aleatorias criptográficamente seguras (256 bits), almacenadas únicamente por su hash SHA-256 en `identity.refresh_tokens` con `family_id`, `expires_at`, `revoked_at` y `replaced_by`. Si un token ya rotado vuelve a presentarse, se revocan todos los registros de ese `family_id`.
-- **Alternativa descartada:** JWT de larga duración sin refresh token (imposibilita revocación).
+### 2. JWT ES256 con claves por entorno y rotación (ADR 010)
+- Algoritmo fijo **ES256 (P-256)**. Header `kid`; claims `sub`, `role`, `iss="ticketera-identity"`, `aud="ticketera-api"`, `iat`, `exp` (15 min), `jti`.
+- Clave privada vía `JWT_PRIVATE_KEY_PEM` y `JWT_KEY_ID`. Claves públicas previas vía `JWT_PREVIOUS_PUBLIC_KEYS_PEM` (solapamiento en rotación). Sin clave configurada Identity falla al iniciar, salvo `JWT_DEV_EPHEMERAL_KEY=true` (solo desarrollo; invalida tokens al reiniciar).
+- Gateway e Identity verifican con PyJWT: `algorithms=["ES256"]`, `leeway=30`, `iss`, `aud` y exp obligatorios. Se usa **una audiencia única** para tokens de usuario (desvío de ADR 010: sin tokens servicio-a-servicio en este change).
+- **Alternativa descartada:** RS256 (claves y firmas más grandes sin beneficio acá).
 
-### 3. Modelo de Datos en Esquema `identity` (Database-per-Service)
-Todas las tablas residen exclusivamente en el esquema PostgreSQL `identity`:
-- `identity.users`: `id (UUID PK)`, `email (UNIQUE, indexed)`, `password_hash`, `role`, `is_active`, `created_at`, `updated_at`.
-- `identity.refresh_tokens`: `id (UUID PK)`, `user_id (FK -> identity.users.id)`, `token_hash (UNIQUE)`, `family_id (UUID, indexed)`, `expires_at`, `revoked_at`, `created_at`.
-- `identity.audit_log`: `id (UUID PK)`, `actor_id`, `actor_role`, `action`, `resource_id`, `previous_state (JSONB)`, `new_state (JSONB)`, `trace_id`, `created_at` (append-only, ADR 005).
+### 3. Credenciales, bloqueo y refresh
+- **Argon2id** (`argon2-cffi`) detrás de `PasswordHasherPort`, ejecutado en threadpool para no bloquear el event loop. En login con usuario inexistente o deshabilitado se verifica un hash dummy para igualar tiempos.
+- **Política de contraseña:** 10 a 128 caracteres y distinta del email (criterio por longitud). Email normalizado (trim + minúsculas).
+- **Bloqueo progresivo:** `failed_login_count`, `lock_level`, `locked_until` en `users`. 5 fallos activan bloqueo de 1 min, que se duplica por ciclo hasta 15 min; éxito reinicia. Responde 429 con `Retry-After`.
+- **Refresh opaco** de 256 bits, guardado como SHA-256, TTL 7 días. Canje atómico:
+  `UPDATE refresh_tokens SET revoked_at = now(), replaced_by = :new WHERE token_hash = :h AND revoked_at IS NULL AND expires_at > now() RETURNING ...`
+  Si afecta 0 filas: si el token existe y está revocado, es reutilización (se revoca toda la `family_id`); si no, es inválido o expirado. Al canjear se relee `role` e `is_active`.
+- **Trade-off aceptado:** el 409 de registro permite enumerar emails; se acepta por usabilidad y queda mitigado por el bloqueo de login.
 
-### 4. Estructura Hexagonal en `Identity Service` y `API Gateway`
+### 4. Modelo de datos (solo esquema `identity`)
+- `users`: `id UUID PK`, `email` (normalizado, índice único), `password_hash`, `role`, `is_active`, `failed_login_count`, `lock_level`, `locked_until`, `created_at`, `updated_at`.
+- `refresh_tokens`: `id`, `user_id FK`, `token_hash UNIQUE`, `family_id` (índice), `expires_at`, `revoked_at`, `replaced_by`, `created_at`.
+- `audit_log` (append-only): `id`, `actor_id`, `actor_role`, `action`, `resource_id`, `previous_state JSONB`, `new_state JSONB`, `trace_id`, `created_at`.
+- **Roles de BD (ADR 001/005):** la migración, ejecutada con `DATABASE_MIGRATION_URL` (owner), hace `CREATE SCHEMA IF NOT EXISTS identity` (el script de init solo corre en volúmenes vacíos) y crea el rol `identity_svc` con CRUD sobre `users` y `refresh_tokens`, **solo INSERT** sobre `audit_log`, y sin acceso a otros esquemas. Identity corre con `DATABASE_URL` de `identity_svc`.
+
+### 5. Estructura hexagonal
 ```text
 src/backend/
 ├── identity/
-│   ├── app/
-│   │   ├── domain/                  # Núcleo puro (sin FastAPI ni SQLAlchemy/SQLModel)
-│   │   │   ├── entities.py          # User, Role, RefreshToken, AuditEntry
-│   │   │   └── exceptions.py        # EmailAlreadyExistsError, InvalidCredentialsError, TokenReuseError
-│   │   ├── application/             # Casos de uso y puertos
-│   │   │   ├── ports.py             # UserRepositoryPort, RefreshTokenRepositoryPort, PasswordHasherPort, TokenIssuerPort, AuditLogPort
-│   │   │   └── auth_service.py      # Register, Login, Refresh, GetMe, UpdateUserRole
-│   │   └── infrastructure/          # Adaptadores concretos
-│   │       ├── db/
-│   │       │   ├── models.py        # Modelos SQLModel apuntando a schema="identity"
-│   │       │   ├── session.py       # AsyncSession factory
-│   │       │   └── repositories.py  # Implementaciones PostgreSQL
-│   │       ├── security/
-│   │       │   ├── argon2_hasher.py
-│   │       │   └── jwt_issuer.py    # Firma ES256 + exportación JWKS
-│   │       └── api/
-│   │           ├── routes/
-│   │           │   ├── auth.py      # /auth/register, /auth/login, /auth/refresh, /auth/me, /.well-known/jwks.json
-│   │           │   └── admin.py     # /admin/users/{id}/role
-│   │           └── schemas.py       # DTOs Pydantic v2
-│   ├── alembic/                     # Migraciones aisladas para esquema identity
-│   ├── main.py
-│   ├── Dockerfile
-│   └── requirements.txt
+│   ├── identity_app/
+│   │   ├── domain/           # entities.py, exceptions.py (sin frameworks)
+│   │   ├── application/      # ports.py, auth_service.py, admin_service.py, bootstrap.py
+│   │   ├── infrastructure/
+│   │   │   ├── db/           # models.py (SQLModel, schema="identity"), session.py, repositories.py
+│   │   │   ├── security/     # argon2_hasher.py, jwt_issuer.py, jwt_verifier.py
+│   │   │   └── api/          # routes/, dependencies.py (require_role), errors.py, schemas.py
+│   │   └── main.py           # lifespan: seed de admin; migraciones en el comando del contenedor
+│   ├── alembic/
+│   ├── Dockerfile  requirements.txt
 ├── gateway/
-│   ├── app/
-│   │   ├── domain/
-│   │   │   ├── models.py            # ComponentStatus, HealthReport
-│   │   │   └── auth_models.py       # AuthenticatedUser, RoutePolicy (puro)
-│   │   ├── application/
-│   │   │   ├── ports.py             # InfrastructureHealthPort, TokenVerifierPort, IdentityProxyPort
-│   │   │   ├── health_service.py
-│   │   │   └── rbac_service.py      # Evaluación de políticas RBAC con denegación por defecto
-│   │   └── infrastructure/
-│   │       ├── adapters/
-│   │       │   ├── infrastructure_checker.py
-│   │       │   ├── jwks_verifier.py # Cache JWKS + verificación local PyJWT
-│   │       │   └── identity_proxy.py# Cliente httpx hacia Identity Service (timeout 5s)
-│   │       └── api/
-│   │           ├── middlewares/
-│   │           │   └── request_logging.py # Timer -> X-Request-ID -> Auth/RBAC -> JSON Log sanitizado
-│   │           └── routes/
-│   │               ├── health.py
-│   │               └── auth_proxy.py # Proxy /auth/*, /admin/users/* y /.well-known/jwks.json
-└── bruno/
-    └── 01-auth-gateway/             # Colección Bruno versionada (bruno.json + requests .bru)
+│   ├── gateway_app/
+│   │   ├── domain/           # models.py, auth_models.py, route_policy.py (RoutePolicy, matching puro)
+│   │   ├── application/      # ports.py, health_service.py, rbac_service.py, proxy_service.py
+│   │   ├── infrastructure/
+│   │   │   ├── adapters/     # infrastructure_checker.py, jwks_verifier.py, identity_proxy.py
+│   │   │   ├── api/
+│   │   │   │   ├── middleware.py   # ASGI puro: observabilidad + auth/RBAC
+│   │   │   │   └── routes/         # health.py, admin_ping.py, proxy.py (genérico)
+│   │   │   └── route_table.py      # tabla declarativa; otros changes agregan filas
+│   │   └── main.py
+├── tests/{gateway,identity,e2e,shared}/    # shared/jwt_factory.py
+docs/api/identity.openapi.yaml              # contrato (contract-first)
+bruno/01-auth-gateway/
 ```
+`import-linter` impone: `domain` no importa frameworks (`fastapi`, `starlette`, `sqlalchemy`, `sqlmodel`, `httpx`, `jwt`, `argon2`), y `application` no importa `infrastructure`.
 
-### 5. Orden de Ejecución del Middleware Transversal en Gateway (ADR 005)
-1. Inicia `start_time = time.perf_counter()`.
-2. Extrae `X-Request-ID` (o genera UUID v4) y lo guarda en `request.state.request_id`.
-3. Evalúa si la ruta es pública o protegida; si recibe `Authorization: Bearer <token>` (o si la ruta exige autenticación), valida el JWT localmente midiendo `auth_ms`, poblando `request.state.user_id` y `request.state.user_role`.
-4. Aplica política RBAC: si falta/falla JWT en ruta protegida devuelve `401`; si el rol no está permitido devuelve `403`.
-5. Invoca `call_next(request)` para continuar al handler o proxy.
-6. En bloque `finally` / cierre de respuesta (cubriendo `2xx`, `401`, `403`, `422`, `500`), calcula `duration_ms`, adjunta `X-Request-ID` y `X-Response-Time-Ms` y escribe una única línea JSON en stdout:
-   `{timestamp, request_id, user_id, role, method, path, status_code, duration_ms, auth_ms}` — **nunca** registrando headers sensibles ni bodies.
+### 6. Tabla de rutas y orden del middleware del Gateway
+`route_table.py` declara por fila `(método, plantilla, acceso, upstream)`:
 
-### 6. Diagramas de Secuencia (Mermaid)
+| Método | Plantilla | Acceso | Destino |
+|---|---|---|---|
+| GET | `/health` | público | local |
+| POST | `/auth/register`, `/auth/login`, `/auth/refresh` | público | identity |
+| GET | `/.well-known/jwks.json` | público | identity |
+| GET | `/auth/me` | cualquier rol | identity |
+| POST | `/auth/logout` | cualquier rol | identity |
+| PATCH | `/admin/users/{id}/role`, `/admin/users/{id}/status` | `admin` | identity |
+| GET | `/admin/ping` | `admin` | local |
 
-#### 6.1 Flujo de Login y Emisión de JWT
+El middleware es **ASGI puro** (no `BaseHTTPMiddleware`) para garantizar un único registro incluso ante corte del cliente o excepciones. Orden:
+1. Inicia `perf_counter`; valida o genera `X-Request-ID`; toma o genera `traceparent`.
+2. Resuelve la ruta en la tabla: sin coincidencia 404, método distinto 405 (antes de autenticar).
+3. Ruta pública: ignora `Authorization`. Ruta protegida: verifica JWT con `JWKSVerifier` (mide `auth_ms`) y aplica `RBACService`; 401, 403 o 503 `AUTH_UNAVAILABLE`.
+4. Despacha al handler local o al proxy (elimina `X-User-*` y hop-by-hop, reenvía `Authorization`, `X-Request-ID`, `traceparent`; timeout 5 s, límite 1 MiB).
+5. Al cerrar la respuesta (o ante excepción, o `http.disconnect`) emite **un** registro JSON con la lista blanca de campos; la excepción registra solo su clase.
+
+`JWKSVerifier`: caché 10 min en memoria, refresco ante `kid` desconocido con cooldown de 30 s, y conserva la caché si Identity falla (*stale-if-error*). Con caché fría y Identity caído responde 503 en rutas protegidas.
+
+### 7. Health con Identity informativo
+`InfrastructureHealthPort` suma `check_identity` (GET al `/health` de Identity, 2 s). El código HTTP depende solo de PostgreSQL, Redis y RabbitMQ. Si falla Identity, `status` es `degraded` con HTTP 200. El Gateway no declara `depends_on` de Identity.
+
+### 8. Estrategia de pruebas
+- **Unit:** casos de uso con fakes de los puertos, rápidos y sin I/O.
+- **Integración (`@pytest.mark.integration`):** repositorios, migraciones, concurrencia de refresh y permisos de `audit_log` contra PostgreSQL real. En local se omiten si la BD no responde; en CI `REQUIRE_INTEGRATION=1` las vuelve obligatorias.
+- **E2E en proceso:** Gateway con `IdentityProxy` apuntando por `httpx.ASGITransport` a la app de Identity sobre PostgreSQL.
+- **Contrato:** test que compara `app.openapi()` con `docs/api/identity.openapi.yaml`.
+- `shared/jwt_factory.py` mintea tokens ES256 de prueba (con overrides de `exp`, `aud`, `kid`, `alg`) y lo reutiliza el change `02-catalog-events`.
+
+### 9. Diagramas de secuencia
+
+#### 9.1 Login con bloqueo progresivo
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Client as Cliente / Bruno
-    participant GW as API Gateway (Middleware)
-    participant ID as Identity Service
-    participant PG as PostgreSQL (schema: identity)
+    actor C as Cliente
+    participant GW as Gateway (middleware)
+    participant ID as Identity
+    participant PG as PostgreSQL (identity)
 
-    Client->>GW: POST /auth/login {email, password}
-    Note over GW: Timer start (perf_counter)<br/>X-Request-ID generado/propagado<br/>Ruta pública -> pasa sin JWT
-    GW->>ID: POST /auth/login (Header: X-Request-ID)
-    ID->>PG: SELECT user FROM identity.users WHERE email = :email
-    PG-->>ID: User(id, password_hash, role, is_active)
-    Note over ID: Verificar password con Argon2id<br/>Firmar JWT (ES256, exp 15m)<br/>Generar RefreshToken opaco
-    ID->>PG: INSERT INTO identity.refresh_tokens (token_hash, family_id)
-    PG-->>ID: OK
-    ID-->>GW: 200 OK {access_token, refresh_token, expires_in}
-    Note over GW: Timer end -> duration_ms<br/>Log JSON (sin password ni token)
-    GW-->>Client: 200 OK + Header X-Request-ID
+    C->>GW: POST /auth/login {email, password}
+    Note over GW: timer, X-Request-ID, traceparent<br/>ruta pública: sin JWT
+    GW->>ID: POST /auth/login (+ headers de correlación)
+    ID->>PG: SELECT user (email normalizado)
+    alt usuario bloqueado (locked_until > now)
+        ID-->>GW: 429 ACCOUNT_LOCKED + Retry-After
+    else usuario inexistente / deshabilitado / clave incorrecta
+        Note over ID: verifica hash dummy o real (mismo costo)
+        ID->>PG: UPDATE failed_login_count (+ lock si llega a 5)
+        ID-->>GW: 401 INVALID_CREDENTIALS
+    else credenciales válidas
+        ID->>PG: UPDATE reset contador; INSERT refresh_token (family nueva)
+        ID-->>GW: 200 {access_token ES256, refresh_token, expires_in}
+    end
+    Note over GW: log JSON (sin password ni tokens)
+    GW-->>C: respuesta + X-Request-ID + traceparent
 ```
 
-#### 6.2 Flujo de Ruta Protegida con Validación Stateless JWT + RBAC
+#### 9.2 Refresh con detección de reutilización
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Client as Cliente / Admin
-    participant GW as API Gateway (Middleware + RBAC)
-    participant JWKS as Cache JWKS (In-Process)
-    participant ID as Identity Service
-    participant PG as PostgreSQL (schema: identity)
+    actor C as Cliente
+    participant ID as Identity
+    participant PG as PostgreSQL (identity)
 
-    Client->>GW: PATCH /admin/users/{id}/role (Authorization: Bearer JWT)
-    Note over GW: Timer start (perf_counter)<br/>Extraer/Generar X-Request-ID
-    GW->>JWKS: Obtener clave pública por kid
-    alt Clave no en caché
-        JWKS->>ID: GET /.well-known/jwks.json
-        ID-->>JWKS: JWKS JSON
+    C->>ID: POST /auth/refresh {refresh_token}
+    ID->>PG: UPDATE refresh_tokens SET revoked_at=now() WHERE hash AND revoked_at IS NULL AND not expired RETURNING
+    alt 1 fila afectada
+        ID->>PG: SELECT user (rol e is_active actuales)
+        alt usuario activo
+            ID->>PG: INSERT nuevo refresh_token (misma family, replaced_by)
+            ID-->>C: 200 nuevo par de tokens
+        else deshabilitado
+            ID-->>C: 401 INVALID_REFRESH_TOKEN
+        end
+    else 0 filas
+        ID->>PG: SELECT token por hash
+        alt existe y estaba revocado
+            ID->>PG: UPDATE revoca toda la family_id
+            ID-->>C: 401 REFRESH_TOKEN_REUSED
+        else no existe o expirado
+            ID-->>C: 401 INVALID_REFRESH_TOKEN
+        end
     end
-    Note over GW: Verificar firma, exp, iss, aud (auth_ms)<br/>Extraer user_id y role
-    alt Token ausente o inválido
-        Note over GW: Log JSON (user_id=null, status=401)
-        GW-->>Client: 401 Unauthorized
-    else Rol != admin
-        Note over GW: Log JSON (user_id=sub, status=403)
-        GW-->>Client: 403 Forbidden (FORBIDDEN_ROLE)
-    else Rol == admin
-        GW->>ID: PATCH /admin/users/{id}/role (X-Request-ID, Authorization)
-        ID->>PG: BEGIN -> UPDATE identity.users + INSERT identity.audit_log -> COMMIT
-        PG-->>ID: OK
-        ID-->>GW: 200 OK {user actualizado}
-        Note over GW: Log JSON (user_id=sub, status=200, duration_ms)
-        GW-->>Client: 200 OK + Header X-Request-ID
+```
+
+#### 9.3 Ruta protegida: JWT stateless + RBAC + defensa en Identity
+```mermaid
+sequenceDiagram
+    autonumber
+    actor C as Admin
+    participant GW as Gateway (middleware)
+    participant K as JWKSVerifier (caché)
+    participant ID as Identity
+    participant PG as PostgreSQL (identity)
+
+    C->>GW: PATCH /admin/users/{id}/role (Bearer JWT)
+    Note over GW: timer, ids de correlación
+    GW->>GW: resolver ruta en tabla (404 / 405 si no existe)
+    GW->>K: clave por kid
+    opt kid desconocido y cooldown cumplido
+        K->>ID: GET /.well-known/jwks.json
+        ID-->>K: JWKS
     end
+    alt token inválido
+        GW-->>C: 401 UNAUTHENTICATED (WWW-Authenticate)
+    else JWKS no disponible y caché fría
+        GW-->>C: 503 AUTH_UNAVAILABLE
+    else rol != admin
+        GW-->>C: 403 FORBIDDEN_ROLE
+    else rol admin
+        GW->>ID: PATCH (Authorization, sin X-User-*, correlación)
+        Note over ID: verifica JWT otra vez y exige rol admin
+        ID->>PG: BEGIN; UPDATE users; INSERT audit_log; COMMIT
+        alt degrada al último admin
+            ID-->>GW: 409 LAST_ADMIN_PROTECTED
+        else
+            ID-->>GW: 200 usuario actualizado
+        end
+        GW-->>C: respuesta
+    end
+    Note over GW: un registro JSON con user_id, route, status, duration_ms, auth_ms
 ```
 
 ## Risks / Trade-offs
 
-- **[Riesgo] Desincronización de claves JWKS en el arranque de Docker Compose** → *Mitigación:* El Gateway refresca JWKS de forma perezosa (*lazy*) ante el primer request o `kid` desconocido, con reintento acotado y clave configurable por entorno para tests determinísticos.
-- **[Riesgo] Filtración accidental de secretos en logs JSON** → *Mitigación:* Lista blanca estricta de campos logueados y test automatizado en `pytest` que inspecciona la salida capturada del logger verificando ausencia de `Bearer`, JWTs y contraseñas.
-- **[Trade-off] Dos servicios Python (`gateway` e `identity`) en monorepo** → *Mitigación:* Dependencias y Dockerfiles independientes, manteniendo ejecución unificada de tests en `pytest` vía `pyproject.toml`.
+- **[Riesgo] Refactor de paquetes rompe lo ya archivado** → *Mitigación:* tarea 1.1 mueve código y tests con los 3 tests actuales en verde antes de agregar nada.
+- **[Riesgo] Claves JWT mal gestionadas** → *Mitigación:* falla al iniciar sin clave, bandera explícita para clave efímera de desarrollo y rotación documentada con `kid`.
+- **[Riesgo] Bloqueo de login usable como DoS contra un email víctima** → *Mitigación:* bloqueo acotado a 15 min y registrado; MFA y rate limiting por IP quedan para un change posterior.
+- **[Riesgo] Conflictos de merge con `02-catalog-events`** (`docker-compose.yml`, tabla de rutas, `tests/`) → *Mitigación:* mergear primero la tarea 1.x y 5.x, documentar cómo agregar rutas en `src/backend/gateway/README.md`.
+- **[Trade-off] Rol en el JWT puede quedar viejo hasta 15 min** → se acepta; el refresh relee rol y estado, y deshabilitar revoca refresh tokens.
+- **[Trade-off] Auditoría append-only solo en Identity** → el middleware compartido y las demás auditorías llegan con sus servicios.
 
 ## Migration Plan
 
-1. Crear migración Alembic inicial en `src/backend/identity/alembic/` para crear las tablas `identity.users`, `identity.refresh_tokens` e `identity.audit_log`.
-2. Incorporar el servicio `identity` en `docker-compose.yml` (puerto interno `8001`, salud `/health`, dependiente de `postgres`) y variables de entorno en `.env.example` (`JWT_PRIVATE_KEY`, `JWT_ISSUER`, `JWT_AUDIENCE`, `IDENTITY_SERVICE_URL`).
-3. Actualizar el Gateway con proxy hacia `identity`, verificación JWKS y middleware unificado.
-4. Ejecutar suite completa de tests TDD (`pytest`) y colección Bruno (`bruno/01-auth-gateway/`).
+1. Refactor de paquetes y base de pruebas (tareas 1.x), verificando que todo siga en verde.
+2. Migración Alembic: esquema, tablas, rol `identity_svc` y permisos. El contenedor ejecuta `alembic upgrade head` y luego `uvicorn`.
+3. Variables nuevas en `.env.example`: `JWT_*`, `BOOTSTRAP_ADMIN_*`, `DATABASE_URL`, `DATABASE_MIGRATION_URL`, `IDENTITY_SERVICE_URL`, `LOGIN_LOCK_*`.
+4. Si un volumen de PostgreSQL local ya existía, la migración es autosuficiente (`CREATE SCHEMA IF NOT EXISTS`); `docker compose down -v` solo es necesario para recrear roles desde cero.
+5. Rollback: `alembic downgrade base` elimina tablas y rol; el Gateway vuelve a operar solo con `/health`.

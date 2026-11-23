@@ -2,46 +2,71 @@
 
 ## Purpose
 
-Centraliza en el API Gateway la validación stateless de tokens JWT y el control de acceso basado en roles (RBAC) con denegación por defecto, protegiendo las rutas de negocio sin introducir llamadas síncronas al Identity Service en cada solicitud.
+Centraliza en el API Gateway el enrutamiento declarativo, la validación stateless de JWT y el control de acceso por roles con denegación por defecto, protegiendo las rutas sin llamar a Identity en cada solicitud.
 
 ## ADDED Requirements
 
-### Requirement: Validación stateless de JWT en el API Gateway
-El API Gateway SHALL validar localmente la firma, expiración (`exp`), emisor (`iss`) y audiencia (`aud`) de todo token Bearer recibido en rutas protegidas utilizando las claves públicas JWKS cacheadas.
+### Requirement: Tabla declarativa de rutas con denegación por defecto
+El Gateway SHALL resolver cada solicitud contra una tabla de rutas (método, plantilla, acceso público o roles permitidos, upstream) antes de autenticar. Una ruta no registrada SHALL responder 404 `ROUTE_NOT_FOUND` y un método no permitido 405, sin invocar upstreams.
 
-#### Scenario: Acceso con token JWT válido sin consultar a Identity
-- **GIVEN** que el API Gateway tiene en caché la clave pública correspondiente al `kid` del token
-- **WHEN** un cliente invoca una ruta protegida enviando `Authorization: Bearer <jwt_valido>`
-- **THEN** el API Gateway valida el token localmente, extrae `user_id` (`sub`) y `role` al contexto del request y permite continuar hacia el destino
+#### Scenario: Ruta o método no registrado
+- **WHEN** se invoca una ruta inexistente o con un método no declarado, con o sin token
+- **THEN** responde HTTP 404 `ROUTE_NOT_FOUND` o HTTP 405 `METHOD_NOT_ALLOWED` sin autenticar ni invocar servicios internos
 
-#### Scenario: Rechazo por token ausente, malformado o expirado
-- **WHEN** un cliente invoca una ruta protegida sin header `Authorization`, con firma inválida, `aud` incorrecta o token expirado
-- **THEN** el API Gateway rechaza la solicitud inmediatamente con código HTTP 401 (Unauthorized) y error estructurado sin invocar servicios aguas abajo
-
-### Requirement: Control de acceso basado en roles (RBAC) con denegación por defecto
-El API Gateway SHALL aplicar una matriz de permisos por ruta y método HTTP exigiendo que el rol del JWT (`admin`, `event_owner`, `client`) esté explícitamente autorizado; toda ruta no marcada como pública requerirá autenticación.
-
-#### Scenario: Acceso permitido según rol autorizado
-- **GIVEN** que un usuario autenticado posee rol `admin`
-- **WHEN** invoca un endpoint administrativo protegido (por ejemplo `PATCH /admin/users/{id}/role` o `GET /admin/ping`)
-- **THEN** el API Gateway autoriza la solicitud y retorna la respuesta exitosa del servicio (HTTP 200)
-
-#### Scenario: Acceso denegado por rol insuficiente
-- **GIVEN** que un usuario autenticado posee rol `client` o `event_owner`
-- **WHEN** intenta invocar un endpoint reservado exclusivamente para `admin`
-- **THEN** el API Gateway rechaza la solicitud con código HTTP 403 (Forbidden) y código de error `FORBIDDEN_ROLE`
-
-#### Scenario: Rutas públicas accesibles sin autenticación
+#### Scenario: Rutas públicas
 - **WHEN** un cliente anónimo invoca `GET /health`, `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh` o `GET /.well-known/jwks.json`
-- **THEN** el API Gateway permite el paso sin exigir header `Authorization`
+- **THEN** el Gateway permite el paso sin exigir `Authorization`
 
-### Requirement: Enrutamiento proxy hacia Identity Service con propagación de contexto
-El API Gateway SHALL actuar como punto único de entrada reenviando las peticiones de `/auth/*` y `/admin/users/*` hacia el Identity Service con timeout explícito y propagando `X-Request-ID` y los encabezados de identidad verificada.
+#### Scenario: Authorization inválido en ruta pública
+- **WHEN** una ruta pública recibe un header `Authorization` malformado o expirado
+- **THEN** el Gateway lo ignora y procesa la solicitud como anónima
 
-#### Scenario: Proxy exitoso hacia Identity Service
-- **WHEN** un cliente realiza `POST /auth/login` o `GET /auth/me` contra el API Gateway
-- **THEN** el API Gateway reenvía la petición al Identity Service propagando `X-Request-ID` y devuelve al cliente el código HTTP y payload resultantes
+### Requirement: Validación stateless de JWT
+En rutas protegidas el Gateway SHALL validar localmente firma, `exp` (con tolerancia de reloj de 30 s), `iss` y `aud`, aceptando solo ES256 y rechazando `none` y algoritmos simétricos.
 
-#### Scenario: Identity Service no disponible
-- **WHEN** el Identity Service no responde dentro del timeout configurado o se encuentra caído
-- **THEN** el API Gateway responde con código HTTP 503 (Service Unavailable) o 504 (Gateway Timeout) controlado sin exponer trazas internas
+#### Scenario: Token válido
+- **GIVEN** que el JWKS con el `kid` del token está en caché
+- **WHEN** se invoca una ruta protegida con `Authorization: Bearer <jwt_valido>`
+- **THEN** valida sin consultar a Identity y expone `sub` y `role` al contexto del request
+
+#### Scenario: Token inválido
+- **WHEN** falta el header, el token está malformado, expirado, con firma, `iss` o `aud` incorrectos, o usa `alg` distinto de ES256
+- **THEN** responde HTTP 401 `UNAUTHENTICATED` con header `WWW-Authenticate: Bearer` sin invocar upstreams
+
+### Requirement: Resiliencia de claves JWKS
+El Gateway SHALL cachear el JWKS 10 minutos y refrescarlo ante un `kid` desconocido como máximo una vez cada 30 s. Con caché vigente SHALL seguir validando aunque Identity esté caído.
+
+#### Scenario: kid desconocido repetido
+- **WHEN** llegan muchas solicitudes con `kid` inexistente
+- **THEN** el Gateway consulta el JWKS a lo sumo una vez por ventana de 30 s y responde 401 a las demás
+
+#### Scenario: Identity caído con caché fría
+- **GIVEN** que el JWKS nunca se obtuvo y Identity no responde
+- **WHEN** se invoca una ruta protegida
+- **THEN** responde HTTP 503 `AUTH_UNAVAILABLE`, mientras las rutas públicas siguen operando
+
+### Requirement: Autorización por rol
+El Gateway SHALL permitir una ruta protegida solo si el `role` del token está en los roles de su política: `GET /auth/me` y `POST /auth/logout` para cualquier rol; `/admin/*` solo para `admin`.
+
+#### Scenario: Rol autorizado
+- **WHEN** un `admin` invoca `GET /admin/ping`
+- **THEN** el Gateway responde HTTP 200 localmente, sin proxy, con `{"status": "ok", "role": "admin"}`
+
+#### Scenario: Rol insuficiente
+- **WHEN** un `client` o `event_owner` invoca una ruta exclusiva de `admin`
+- **THEN** responde HTTP 403 con `error.code = "FORBIDDEN_ROLE"` sin invocar upstreams
+
+### Requirement: Proxy seguro hacia Identity
+El Gateway SHALL reenviar las rutas de Identity propagando `Authorization`, `X-Request-ID` y `traceparent`, eliminando headers `X-User-*` del cliente y hop-by-hop, con timeout de 5 s y body máximo de 1 MiB.
+
+#### Scenario: Reenvío exitoso y headers falsificados
+- **WHEN** un cliente invoca `POST /auth/login` enviando además `X-User-Id` y `X-User-Role`
+- **THEN** Identity no recibe esos headers y el Gateway devuelve su código y cuerpo sin alterarlos
+
+#### Scenario: Identity caído o lento
+- **WHEN** Identity rechaza la conexión o no responde en 5 s
+- **THEN** responde HTTP 503 `UPSTREAM_UNAVAILABLE` o HTTP 504 `UPSTREAM_TIMEOUT` sin exponer detalles internos
+
+#### Scenario: Body excesivo
+- **WHEN** el body supera 1 MiB
+- **THEN** responde HTTP 413 `PAYLOAD_TOO_LARGE` sin reenviar la solicitud
