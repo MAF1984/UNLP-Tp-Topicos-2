@@ -78,18 +78,18 @@ Convenciones:
 
 ## 8. Payments: dominio, mock de pagos y reembolsos
 
-- [ ] 8.1 Escribir tests en rojo del `MockPaymentGateway`: `success`, `reject`, `timeout` (resuelve a `succeeded` o `failed` según config), `late_confirmation`, y que dos `charge` con la misma clave registren **un** cobro en el libro; verificar en rojo con `pytest-P`.
-- [ ] 8.2 Test y luego la máquina de estados de pago (`PENDING→SUCCEEDED|FAILED|UNKNOWN`, `UNKNOWN→SUCCEEDED|FAILED`, `SUCCEEDED→REFUNDED`) y la entidad `Refund`; verificar en verde.
-- [ ] 8.3 Declarar los puertos de Payments (`PaymentGatewayPort`, `PaymentRepository`, `RefundRepository`, `Outbox`, `InboxGuard`, `Clock`); verificar que sean `ABC`.
-- [ ] 8.4 Implementar `MockPaymentGateway` configurable por `MOCK_GATEWAY_BEHAVIOR`, `MOCK_TIMEOUT_RESOLVES_TO`, `GATEWAY_TIMEOUT_S` y `MOCK_LATE_DELAY_S`; verificar en verde 8.1.
-- [ ] 8.5 Migración de `payment`, `refund`, `webhook_event`, `outbox` e `inbox` en `payments`; verificar con `\d`.
-- [ ] 8.6 Test y luego `POST /payments`: `201` (éxito, rechazo, pendiente), `202` ante `UNKNOWN`, `200` en repetición, `422 IDEMPOTENCY_KEY_REUSED`, llamada a la pasarela fuera de transacción con `asyncio.wait_for`; verificar en verde.
-- [ ] 8.7 Test y luego `GET /payments/{id}` (`200`/`404 PAYMENT_NOT_FOUND`) y la publicación por Outbox de `payments.payment.succeeded.v1` y `failed.v1`; verificar en verde.
-- [ ] 8.8 Test y luego el job de resolución de `UNKNOWN` por `lookup(idempotency_key)` (cada 10 s): pasa a `SUCCEEDED`/`FAILED`, publica el evento y registra un único cobro; verificar en verde.
-- [ ] 8.9 Test y luego `POST /webhooks/gateway`: firma HMAC válida → `200`; firma inválida o fuera de ventana → `401` sin efecto; mismo `event_id` repetido 5 veces → un solo cambio de estado; y la `late_confirmation` del mock entra por el mismo caso de uso; verificar en verde.
-- [ ] 8.10 Test y luego el consumidor de `payments.refund.requested.v1`: reembolso único por `refund_id` aunque el mensaje se repita 3 veces o llegue con otro `message_id`, `refund.completed` en éxito, `refund.failed` con motivo `PAYMENT_NOT_SUCCEEDED` o `PAYMENT_NOT_FOUND` sin llamar a la pasarela; verificar en verde.
-- [ ] 8.11 Test de que ninguna tabla ni log de Payments contiene PAN ni CVV (escaneo de esquema y de logs de la suite); verificar en verde.
-- [ ] 8.12 Documentar en `src/backend/payments/README.md` las variables del mock, el contrato de eventos y cómo simular cada comportamiento; verificar ejecutando el ejemplo del README con `MOCK_GATEWAY_BEHAVIOR=timeout`.
+- [x] 8.1 Escribir tests en rojo del `MockPaymentGateway`: `success`, `reject`, `timeout` (resuelve a `succeeded` o `failed` según config), `late_confirmation`, y que dos `charge` con la misma clave registren **un** cobro en el libro; verificar en rojo con `pytest-P`.
+- [x] 8.2 Test y luego la máquina de estados de pago (`PENDING→SUCCEEDED|FAILED|UNKNOWN`, `UNKNOWN→SUCCEEDED|FAILED`, `SUCCEEDED→REFUNDED`) y la entidad `Refund`; verificar en verde.
+- [x] 8.3 Declarar los puertos de Payments (`PaymentGatewayPort`, `PaymentRepository`, `RefundRepository`, `Outbox`, `InboxGuard`, `Clock`); verificar que sean `ABC`.
+- [x] 8.4 Implementar `MockPaymentGateway` configurable por `MOCK_GATEWAY_BEHAVIOR`, `MOCK_TIMEOUT_RESOLVES_TO`, `GATEWAY_TIMEOUT_S` y `MOCK_LATE_DELAY_S`; verificar en verde 8.1.
+- [x] 8.5 Migración de `payment`, `refund`, `webhook_event`, `outbox` e `inbox` en `payments`; verificar con `\d`.
+- [x] 8.6 Test y luego `POST /payments`: `201` (éxito, rechazo, pendiente), `202` ante `UNKNOWN`, `200` en repetición, `422 IDEMPOTENCY_KEY_REUSED`, llamada a la pasarela fuera de transacción con `asyncio.wait_for`; verificar en verde.
+- [x] 8.7 Test y luego `GET /payments/{id}` (`200`/`404 PAYMENT_NOT_FOUND`) y la publicación por Outbox de `payments.payment.succeeded.v1` y `failed.v1`; verificar en verde.
+- [x] 8.8 Test y luego el job de resolución de `UNKNOWN` por `lookup(idempotency_key)` (cada 10 s): pasa a `SUCCEEDED`/`FAILED`, publica el evento y registra un único cobro; verificar en verde.
+- [x] 8.9 Test y luego `POST /webhooks/gateway`: firma HMAC válida → `200`; firma inválida o fuera de ventana → `401` sin efecto; mismo `event_id` repetido 5 veces → un solo cambio de estado; y la `late_confirmation` del mock entra por el mismo caso de uso; verificar en verde.
+- [x] 8.10 Test y luego el consumidor de `payments.refund.requested.v1`: reembolso único por `refund_id` aunque el mensaje se repita 3 veces o llegue con otro `message_id`, `refund.completed` en éxito, `refund.failed` con motivo `PAYMENT_NOT_SUCCEEDED` o `PAYMENT_NOT_FOUND` sin llamar a la pasarela; verificar en verde.
+- [x] 8.11 Test de que ninguna tabla ni log de Payments contiene PAN ni CVV (escaneo de esquema y de logs de la suite); verificar en verde.
+- [x] 8.12 Documentar en `src/backend/payments/README.md` las variables del mock, el contrato de eventos y cómo simular cada comportamiento; verificar ejecutando el ejemplo del README con `MOCK_GATEWAY_BEHAVIOR=timeout`.
 
 ## 9. Circuit Breaker y cliente de Payments
 

@@ -51,7 +51,7 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Payment"}
         "422":
-          description: IDEMPOTENCY_KEY_REUSED (misma clave con otro payload)
+          description: IDEMPOTENCY_KEY_REUSED (misma clave con otro payload), IDEMPOTENCY_KEY_REQUIRED (falta la clave o no es UUID) o VALIDATION_ERROR (cuerpo inválido; no se admiten campos de tarjeta)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -83,7 +83,7 @@ paths:
         - name: X-Signature
           in: header
           required: true
-          description: HMAC-SHA256 hexadecimal del cuerpo con el secreto compartido
+          description: HMAC-SHA256 hexadecimal de `<X-Timestamp>.<cuerpo exacto>` con el secreto compartido (GATEWAY_WEBHOOK_SECRET)
           schema: {type: string}
         - name: X-Timestamp
           in: header
@@ -100,7 +100,7 @@ paths:
         "200":
           description: Evento aceptado (también si ya fue procesado; se deduplica por event_id)
         "401":
-          description: Firma inválida o marca de tiempo fuera de ventana; sin efecto
+          description: INVALID_SIGNATURE (firma inválida o marca de tiempo fuera de la ventana de ±5 min); sin efecto
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -120,6 +120,14 @@ components:
         code:
           type: string
           example: IDEMPOTENCY_KEY_REUSED
+          enum:
+            - INVALID_SIGNATURE
+            - PAYMENT_NOT_FOUND
+            - INVALID_TRANSITION
+            - STALE_VERSION
+            - VALIDATION_ERROR
+            - IDEMPOTENCY_KEY_REQUIRED
+            - IDEMPOTENCY_KEY_REUSED
         message: {type: string}
         request_id: {type: string}
     CreatePaymentRequest:

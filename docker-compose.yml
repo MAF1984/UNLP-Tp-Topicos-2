@@ -163,6 +163,13 @@ services:
       DATABASE_URL: postgresql+asyncpg://payments_svc:${PAYMENTS_DB_PASSWORD:-payments_dev_pw}@postgres:5432/${POSTGRES_DB:-ticketera_db}
       # Solo para el arnés de pruebas (crea y migra la base ticketera_test). Nunca para runtime.
       TEST_ADMIN_URL: postgresql+asyncpg://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-secret_password}@postgres:5432/postgres
+      # Pasarela mock (D11) y tareas de fondo: relay del Outbox, resolución de UNKNOWN y consumidor de reembolsos
+      PAYMENTS_BACKGROUND_ENABLED: "true"
+      MOCK_GATEWAY_BEHAVIOR: ${MOCK_GATEWAY_BEHAVIOR:-success}
+      MOCK_TIMEOUT_RESOLVES_TO: ${MOCK_TIMEOUT_RESOLVES_TO:-succeeded}
+      GATEWAY_TIMEOUT_S: ${GATEWAY_TIMEOUT_S:-5}
+      MOCK_LATE_DELAY_S: ${MOCK_LATE_DELAY_S:-2}
+      GATEWAY_WEBHOOK_SECRET: ${GATEWAY_WEBHOOK_SECRET:-dev-webhook-secret}
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PORT: 5672
       RABBITMQ_USER: ${RABBITMQ_USER:-guest}

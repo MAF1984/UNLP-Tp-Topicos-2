@@ -154,6 +154,8 @@ def make_app(clock, engine):
 
             kwargs["identity"] = FakeIdentityAdapter(user_id=USER_A)  # el usuario A de los tests
             kwargs["engine"] = engine
+        else:
+            kwargs["engine"] = engine
         kwargs.update(overrides)
         return create_app(**kwargs)
 
