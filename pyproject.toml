@@ -29,3 +29,5 @@ known-third-party = ["alembic"]
 [tool.ruff.lint.per-file-ignores]
 # El gateway (E0) precede a estas reglas; no se modifica en este change.
 "src/backend/gateway/**" = ["I", "B905", "ASYNC109"]
+# Tests: líneas largas por SQL embebido y docstrings GIVEN/WHEN/THEN
+"**/tests/**" = ["E501"]

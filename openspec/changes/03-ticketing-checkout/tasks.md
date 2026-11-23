@@ -19,17 +19,17 @@ Convenciones:
 
 ## 2. Tests en rojo: concurrencia e idempotencia (Ticketing)
 
-- [ ] 2.1 Escribir el helper `assert_inventory_invariants` (SQL: a lo sumo 1 asignación activa por asiento y `capacity = available + held + sold` por zona) y su test contra datos sembrados a mano; verificar que el helper pase con datos válidos y falle con datos corrompidos a propósito.
-- [ ] 2.2 Escribir `test_holds_seat_concurrency.py`: 100 tareas con `asyncio.gather` piden el mismo asiento → exactamente 1 `201` y 99 `409 SEAT_UNAVAILABLE`, 1 asignación activa; verificar con `pytest-T` que falla en rojo.
-- [ ] 2.3 Agregar a ese archivo: asiento `SOLD` → 409; hold vencido no tomado por el job → el nuevo cliente recibe 201 y el anterior queda `EXPIRED`; verificar en rojo.
-- [ ] 2.4 Agregar el caso multi-asiento: pedir `[A1, A2]` con A2 ocupado → 409 y A1 no queda retenido; dos holds cruzados `[A1,A2]` y `[A2,A1]` en paralelo sin deadlock; verificar en rojo.
-- [ ] 2.5 Escribir `test_holds_zone_concurrency.py`: zona de capacidad 50 y 200 solicitudes de 1 entrada → 50 `201`, 150 `409 ZONE_SOLD_OUT`, `available = 0` e invariante; más zona con 1 disponible pidiendo 2 → 409 sin cambios; verificar en rojo.
-- [ ] 2.6 Escribir `test_idempotency_holds.py` sobre `POST /holds`: sin header → `422 IDEMPOTENCY_KEY_REQUIRED`; misma clave y payload → misma respuesta almacenada; payload distinto → `422 IDEMPOTENCY_KEY_REUSED`; request en curso → `409 IDEMPOTENCY_IN_PROGRESS` con `Retry-After`; clave de otro usuario es independiente; clave vencida a las 24 h (con `FakeClock`) se procesa como nueva; verificar en rojo.
-- [ ] 2.7 Escribir `test_idempotency_orders.py` sobre `POST /orders` con `FakePaymentsClient` contador: misma clave 10 veces en paralelo → 1 orden, 1 llamada de cobro y respuestas `202` o `409 IDEMPOTENCY_IN_PROGRESS`; verificar en rojo.
-- [ ] 2.8 Agregar en ese archivo: con el breaker abierto → `503 PAYMENTS_UNAVAILABLE` sin orden ni extensión del hold, y reintentar la misma clave con Payments recuperado → `202` con una sola orden; verificar en rojo.
-- [ ] 2.9 Escribir `test_stale_version.py`: `DELETE /holds/{id}` con `If-Match` desactualizado → `409 STALE_VERSION`; liberación y expiración simultáneas aplican una sola; verificar en rojo.
-- [ ] 2.10 Escribir `test_orders_state.py` con los escenarios de `ticketing-orders-idempotency` restantes (hold ajeno `404 HOLD_NOT_FOUND`, hold vencido `409 HOLD_EXPIRED`, segunda extensión `409 HOLD_ALREADY_EXTENDED`, `GET /orders/{id}` `200` y `404`); verificar en rojo.
-- [ ] 2.11 Escribir los tests de límites (`7` asientos y `9` entradas → `422 LIMIT_EXCEEDED`) y de asiento inexistente (`404 SEAT_NOT_FOUND`); verificar en rojo.
+- [x] 2.1 Escribir el helper `assert_inventory_invariants` (SQL: a lo sumo 1 asignación activa por asiento y `capacity = available + held + sold` por zona) y su test contra datos sembrados a mano; verificar que el helper pase con datos válidos y falle con datos corrompidos a propósito.
+- [x] 2.2 Escribir `test_holds_seat_concurrency.py`: 100 tareas con `asyncio.gather` piden el mismo asiento → exactamente 1 `201` y 99 `409 SEAT_UNAVAILABLE`, 1 asignación activa; verificar con `pytest-T` que falla en rojo.
+- [x] 2.3 Agregar a ese archivo: asiento `SOLD` → 409; hold vencido no tomado por el job → el nuevo cliente recibe 201 y el anterior queda `EXPIRED`; verificar en rojo.
+- [x] 2.4 Agregar el caso multi-asiento: pedir `[A1, A2]` con A2 ocupado → 409 y A1 no queda retenido; dos holds cruzados `[A1,A2]` y `[A2,A1]` en paralelo sin deadlock; verificar en rojo.
+- [x] 2.5 Escribir `test_holds_zone_concurrency.py`: zona de capacidad 50 y 200 solicitudes de 1 entrada → 50 `201`, 150 `409 ZONE_SOLD_OUT`, `available = 0` e invariante; más zona con 1 disponible pidiendo 2 → 409 sin cambios; verificar en rojo.
+- [x] 2.6 Escribir `test_idempotency_holds.py` sobre `POST /holds`: sin header → `422 IDEMPOTENCY_KEY_REQUIRED`; misma clave y payload → misma respuesta almacenada; payload distinto → `422 IDEMPOTENCY_KEY_REUSED`; request en curso → `409 IDEMPOTENCY_IN_PROGRESS` con `Retry-After`; clave de otro usuario es independiente; clave vencida a las 24 h (con `FakeClock`) se procesa como nueva; verificar en rojo.
+- [x] 2.7 Escribir `test_idempotency_orders.py` sobre `POST /orders` con `FakePaymentsClient` contador: misma clave 10 veces en paralelo → 1 orden, 1 llamada de cobro y respuestas `202` o `409 IDEMPOTENCY_IN_PROGRESS`; verificar en rojo.
+- [x] 2.8 Agregar en ese archivo: con el breaker abierto → `503 PAYMENTS_UNAVAILABLE` sin orden ni extensión del hold, y reintentar la misma clave con Payments recuperado → `202` con una sola orden; verificar en rojo.
+- [x] 2.9 Escribir `test_stale_version.py`: `DELETE /holds/{id}` con `If-Match` desactualizado → `409 STALE_VERSION`; liberación y expiración simultáneas aplican una sola; verificar en rojo.
+- [x] 2.10 Escribir `test_orders_state.py` con los escenarios de `ticketing-orders-idempotency` restantes (hold ajeno `404 HOLD_NOT_FOUND`, hold vencido `409 HOLD_EXPIRED`, segunda extensión `409 HOLD_ALREADY_EXTENDED`, `GET /orders/{id}` `200` y `404`); verificar en rojo.
+- [x] 2.11 Escribir los tests de límites (`7` asientos y `9` entradas → `422 LIMIT_EXCEEDED`) y de asiento inexistente (`404 SEAT_NOT_FOUND`); verificar en rojo.
 
 ## 3. Dominio de Ticketing
 
