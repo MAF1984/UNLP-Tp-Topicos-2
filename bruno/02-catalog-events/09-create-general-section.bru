@@ -1,0 +1,38 @@
+meta {
+  name: 09 Create General Section
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{baseUrl}}/events/{{eventId}}/sections
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{owner1Token}}
+}
+
+body:json {
+  {
+    "name": "Campo",
+    "section_type": "GENERAL",
+    "price_cents": 12000,
+    "capacity": 300
+  }
+}
+
+script:post-response {
+  if (res.getStatus() === 201) {
+    bru.setVar("generalSectionId", res.getBody().id);
+  }
+}
+
+tests {
+  test("status 201 GENERAL section", function() {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getBody().capacity).to.equal(300);
+    expect(res.getBody().max_per_order).to.equal(8);
+  });
+}

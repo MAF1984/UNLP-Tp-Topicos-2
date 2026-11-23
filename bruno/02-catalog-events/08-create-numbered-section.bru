@@ -1,0 +1,41 @@
+meta {
+  name: 08 Create Numbered Section
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{baseUrl}}/events/{{eventId}}/sections
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{owner1Token}}
+}
+
+body:json {
+  {
+    "name": "Platea Baja",
+    "section_type": "NUMBERED",
+    "price_cents": 25000,
+    "rows": [
+      { "row_label": "A", "count": 4 },
+      { "row_label": "B", "count": 4 }
+    ]
+  }
+}
+
+script:post-response {
+  if (res.getStatus() === 201) {
+    bru.setVar("numberedSectionId", res.getBody().id);
+  }
+}
+
+tests {
+  test("status 201 with 8 seats capacity", function() {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getBody().capacity).to.equal(8);
+    expect(res.getBody().max_per_order).to.equal(6);
+  });
+}

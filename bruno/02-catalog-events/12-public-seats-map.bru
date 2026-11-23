@@ -1,0 +1,18 @@
+meta {
+  name: 12 Public List and Seats Map
+  type: http
+  seq: 12
+}
+
+get {
+  url: {{baseUrl}}/events/{{eventId}}/sections/{{numberedSectionId}}/seats
+  body: none
+  auth: none
+}
+
+tests {
+  test("status 200 with 8 seats", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().length).to.equal(8);
+  });
+}

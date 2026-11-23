@@ -1,0 +1,22 @@
+meta {
+  name: 07 Draft Visible To Owner (200)
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/events/{{eventId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{owner1Token}}
+}
+
+tests {
+  test("status 200 DRAFT visible to owner", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().status).to.equal("DRAFT");
+  });
+}
