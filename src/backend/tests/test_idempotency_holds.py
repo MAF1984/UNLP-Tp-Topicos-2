@@ -105,7 +105,7 @@ async def test_solicitud_en_curso_responde_409_con_retry_after(client, engine, c
 @pytest.mark.asyncio
 async def test_la_clave_de_otro_usuario_es_independiente(client, engine):
     """
-    GIVEN la clave K usada por el usuario A
+    GIVEN la clave K usada por el usuario A (cuyo replay devuelve su respuesta almacenada)
     WHEN el usuario B envía la misma clave con otro asiento
     THEN se procesa como una solicitud nueva (201, hold distinto), sin 422 REUSED ni replay
     """
@@ -113,6 +113,10 @@ async def test_la_clave_de_otro_usuario_es_independiente(client, engine):
     key = str(uuid.uuid4())
     first = await post_hold(client, hold_payload(event, seats=("A1",)), key)
     assert first.status_code == 201, first.text
+    own_replay = await post_hold(client, hold_payload(event, seats=("A1",)), key)
+    assert (own_replay.status_code, own_replay.json()) == (201, first.json()), (
+        "el replay del propio usuario debe devolver la respuesta almacenada"
+    )
 
     client.app.state.identity.set(USER_B)
     second = await post_hold(client, hold_payload(event, seats=("A2",)), key)
@@ -124,7 +128,7 @@ async def test_la_clave_de_otro_usuario_es_independiente(client, engine):
 @pytest.mark.asyncio
 async def test_clave_vencida_a_las_24_horas_se_procesa_como_nueva(client, engine, clock):
     """
-    GIVEN la clave K usada hace más de 24 h (FakeClock)
+    GIVEN la clave K usada hace más de 24 h (FakeClock), que antes de vencer hacía replay
     WHEN se repite la misma solicitud con K
     THEN se procesa como nueva (201 con otro hold_id), no como replay
     """
@@ -132,6 +136,8 @@ async def test_clave_vencida_a_las_24_horas_se_procesa_como_nueva(client, engine
     payload, key = hold_payload(event, seats=("A1",)), str(uuid.uuid4())
     first = await post_hold(client, payload, key)
     assert first.status_code == 201, first.text
+    replay = await post_hold(client, payload, key)
+    assert (replay.status_code, replay.json()) == (201, first.json()), "dentro de las 24 h la clave hace replay"
 
     clock.advance(hours=24, seconds=1)
     second = await post_hold(client, payload, key)

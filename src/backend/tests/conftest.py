@@ -11,6 +11,36 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
+# --- Qué archivos de test colecta cada entorno -------------------------------------------------------------
+# Los tests de gateway, ticketing y payments conviven en este directorio y cada entorno tiene dependencias y un
+# paquete `app` distintos. Un `skipif` no alcanza: el ImportError ocurre al colectar, antes de poder omitir.
+#   - sin SERVICE_NAME (CI del gateway, pytest en la raíz): solo los tests del gateway.
+#   - SERVICE_NAME=ticketing | payments: sus propios tests y los compartidos, nunca los del gateway.
+GATEWAY_TESTS = {"test_health.py"}
+SHARED_TESTS = {"test_harness_smoke.py"}
+PAYMENTS_PREFIX = "test_payments_"
+
+
+def _ignored_for(service: str | None, names: list[str]) -> list[str]:
+    ignored = []
+    for name in names:
+        if name in GATEWAY_TESTS:
+            wanted = service is None
+        elif name in SHARED_TESTS:
+            wanted = service is not None
+        elif name.startswith(PAYMENTS_PREFIX):
+            wanted = service == "payments"
+        else:  # el resto de los tests son de Ticketing
+            wanted = service == "ticketing"
+        if not wanted:
+            ignored.append(name)
+    return ignored
+
+
+collect_ignore_glob = _ignored_for(
+    os.getenv("SERVICE_NAME"), sorted(p.name for p in Path(__file__).parent.glob("test_*.py"))
+)
+
 TEST_DB_NAME = "ticketera_test"
 POOL_SIZE = 50  # por debajo de max_connections (100) de PostgreSQL (ver Risks de design.md)
 
