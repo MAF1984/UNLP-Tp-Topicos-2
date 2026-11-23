@@ -51,7 +51,7 @@ Convenciones:
 
 ## 5. Adaptadores PostgreSQL: inventario y holds
 
-- [ ] 5.1 Migración Alembic con `inventory_section`, `seat`, `zone_inventory` (`CHECK`), `hold`, `seat_allocation` con el índice único parcial `uq_seat_active` y `zone_hold`; verificar con `\d ticketing.seat_allocation` y que un INSERT duplicado activo falle.
+- [ ] 5.1 Migración Alembic con `inventory_section`, `seat`, `zone_inventory` (`CHECK`), `hold` (con `currency`), `seat_allocation` (con `unit_price_minor`) con el índice único parcial `uq_seat_active` y `zone_hold` (con `unit_price_minor`), donde `currency` y `unit_price_minor` son la copia del precio del hold (D4) y son `NULL`-ables a nivel de base por los `INSERT` de los tests; verificar con `\d ticketing.seat_allocation` y que un INSERT duplicado activo falle.
 - [ ] 5.2 Implementar `SeatInventory` (ordenar ids, expirar vencidos, INSERT, traducir la violación de unicidad en `SeatUnavailable`); verificar en verde 2.2, 2.3 y 2.4.
 - [ ] 5.3 Implementar `ZoneInventory` (decremento atómico condicional + `zone_hold`, `ZoneSoldOut`); verificar en verde 2.5.
 - [ ] 5.4 Implementar `HoldRepository` y `UnitOfWork` sobre SQLAlchemy 2 async con mapeo ORM↔dominio y lock optimista por `version`; verificar en verde 2.9 (parte repositorio) y que el ORM no aparezca en `domain/`.

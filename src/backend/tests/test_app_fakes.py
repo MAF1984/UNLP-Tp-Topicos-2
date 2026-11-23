@@ -23,6 +23,7 @@ from app.domain.errors import (
     SeatNotFound,
     SeatUnavailable,
     StaleVersion,
+    ZoneNotFound,
     ZoneSoldOut,
 )
 from app.domain.hold import Hold, HoldStatus
@@ -54,7 +55,10 @@ def db():
 
 
 def _hold(clock, seats=(), zones=()):
-    return Hold.create(HoldId.new(), UserId.new(), EVENT, tuple(seats), tuple(zones), now=clock.now())
+    prices = {**{str(s): 1500 for s in seats}, **{str(z): 800 for z, _ in zones}}
+    return Hold.create(
+        HoldId.new(), UserId.new(), EVENT, tuple(seats), tuple(zones), now=clock.now(), unit_prices=prices, currency="ARS"
+    )
 
 
 def _req(key="k1", user="u1", body_hash="h1"):
@@ -283,7 +287,12 @@ async def test_seat_inventory_es_todo_o_nada_y_cede_holds_vencidos(db, clock):
 
     await seats.release(taken, HoldStatus.RELEASED)
     assert (EVENT, b) not in db.seat_active
-    assert await seats.price(_hold(clock, seats=[a, b])) == Money(3000, "ARS")
+
+    quote = await seats.quote(EVENT, [a, b], ())
+    assert (quote.currency, quote.unit_prices) == ("ARS", {str(a): 1500, str(b): 1500})
+    with pytest.raises(SeatNotFound):
+        await seats.quote(EVENT, [SeatId.new()], ())
+    assert (await seats.quote(EVENT, (), [(ZoneId.new(), 1)])).unit_prices == {}  # no atiende zonas
 
 
 @pytest.mark.asyncio
@@ -307,5 +316,8 @@ async def test_zone_inventory_decrementa_y_restituye_el_cupo(db, clock):
 
     await zones.release(first, HoldStatus.EXPIRED)
     assert db.zone_available[z] == 3
-    assert await zones.price(first) == Money(1600, "ARS")
-    assert await zones.price(_hold(clock, seats=[SeatId.new()])) == Money(0, "ARS")  # no atiende asientos
+    quote = await zones.quote(EVENT, (), [(z, 2)])
+    assert (quote.currency, quote.unit_prices) == ("ARS", {str(z): 800})
+    assert (await zones.quote(EVENT, [SeatId.new()], ())).unit_prices == {}  # no atiende asientos
+    with pytest.raises(ZoneNotFound):
+        await zones.quote(EVENT, (), [(ZoneId.new(), 1)])

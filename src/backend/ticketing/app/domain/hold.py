@@ -1,10 +1,13 @@
+import re
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 
 from app.domain.errors import HoldAlreadyExtended, HoldExpired, InvalidTransition, LimitExceeded, StaleVersion
 from app.domain.ids import HoldId, SeatId, UserId, ZoneId
+from app.domain.money import Money
 
 HOLD_TTL = timedelta(minutes=10)
 HOLD_EXTENSION = timedelta(minutes=3)
@@ -29,6 +32,8 @@ class Hold:
     seat_ids: tuple[SeatId, ...]
     zones: tuple[tuple[ZoneId, int], ...]
     held_until: datetime
+    unit_prices: dict[str, int]  # copia del precio unitario por asiento o zona, tomada al crear (D4)
+    currency: str
     status: HoldStatus = HoldStatus.HELD
     extension_count: int = 0
     version: int = 1
@@ -42,6 +47,9 @@ class Hold:
         seat_ids: tuple[SeatId, ...],
         zones: tuple[tuple[ZoneId, int], ...],
         now: datetime,
+        *,
+        unit_prices: Mapping[str, int],
+        currency: str,
         ttl: timedelta = HOLD_TTL,
         max_seats: int = MAX_SEATS_PER_ORDER,
         max_zone_qty: int = MAX_ZONE_QTY_PER_ORDER,
@@ -52,7 +60,24 @@ class Hold:
             raise ValueError("La cantidad de cada zona debe ser al menos 1")
         if len(seat_ids) > max_seats or sum(qty for _, qty in zones) > max_zone_qty:
             raise LimitExceeded(f"Máximo {max_seats} asientos y {max_zone_qty} entradas de zona por orden")
-        return cls(hold_id, user_id, event_id, tuple(seat_ids), tuple(zones), held_until=now + ttl)
+        if not re.fullmatch(r"[A-Z]{3}", currency):
+            raise ValueError("currency debe ser un código de 3 letras mayúsculas (ISO 4217)")
+        snapshot: dict[str, int] = {}
+        for line_id in [*map(str, seat_ids), *(str(zone) for zone, _ in zones)]:
+            price = unit_prices.get(line_id)
+            if not isinstance(price, int) or isinstance(price, bool) or price < 0:
+                raise ValueError(f"Falta un precio unitario válido para {line_id}")
+            snapshot[line_id] = price
+        return cls(
+            hold_id, user_id, event_id, tuple(seat_ids), tuple(zones), held_until=now + ttl,
+            unit_prices=snapshot, currency=currency,
+        )
+
+    def price(self) -> Money:
+        """Total del hold calculado solo desde la copia del precio tomada al crearlo (nunca del catálogo vigente)."""
+        seats = sum(self.unit_prices[str(seat)] for seat in self.seat_ids)
+        zones = sum(self.unit_prices[str(zone)] * qty for zone, qty in self.zones)
+        return Money(seats + zones, self.currency)
 
     def is_expired(self, now: datetime) -> bool:
         """Vencido cuando held_until < now (mismo criterio que la disponibilidad, D5)."""

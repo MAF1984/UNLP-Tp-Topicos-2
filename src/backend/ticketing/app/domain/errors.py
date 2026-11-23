@@ -79,3 +79,8 @@ class PaymentsCallFailed(DomainError):
 
     code = "PAYMENTS_CALL_FAILED"
     default_message = "Falló la llamada a Payments"
+
+
+class ZoneNotFound(DomainError):
+    code = "ZONE_NOT_FOUND"
+    default_message = "La zona no existe en el evento"

@@ -7,6 +7,7 @@ import pytest
 from app.domain.errors import HoldAlreadyExtended, HoldExpired, InvalidTransition, LimitExceeded, StaleVersion
 from app.domain.hold import Hold, HoldStatus
 from app.domain.ids import HoldId, SeatId, UserId, ZoneId
+from app.domain.money import Money
 from tests.support_ticketing import only_ticketing
 
 pytestmark = only_ticketing
@@ -16,9 +17,15 @@ def _seats(n):
     return tuple(SeatId.new() for _ in range(n))
 
 
+def _prices(seat_ids, zones, seat_price=1500, zone_price=800):
+    return {**{str(s): seat_price for s in seat_ids}, **{str(z): zone_price for z, _ in zones}}
+
+
 def _hold(clock, seats=1, zones=()):
+    seat_ids = _seats(seats)
     return Hold.create(
-        HoldId.new(), UserId.new(), event_id=HoldId.new().value, seat_ids=_seats(seats), zones=zones, now=clock.now()
+        HoldId.new(), UserId.new(), event_id=HoldId.new().value, seat_ids=seat_ids, zones=zones, now=clock.now(),
+        unit_prices=_prices(seat_ids, zones), currency="ARS",
     )
 
 
@@ -40,9 +47,10 @@ def test_el_ttl_puede_venir_del_evento(clock):
     WHEN se crea el hold con ese ttl
     THEN held_until = t0 + 5 min
     """
+    seat_ids = _seats(1)
     hold = Hold.create(
-        HoldId.new(), UserId.new(), event_id=HoldId.new().value, seat_ids=_seats(1), zones=(),
-        now=clock.now(), ttl=timedelta(seconds=300),
+        HoldId.new(), UserId.new(), event_id=HoldId.new().value, seat_ids=seat_ids, zones=(),
+        now=clock.now(), ttl=timedelta(seconds=300), unit_prices=_prices(seat_ids, ()), currency="ARS",
     )
     assert hold.held_until == clock.now() + timedelta(minutes=5)
 
@@ -173,3 +181,56 @@ def test_un_pago_a_tiempo_puede_vender_un_hold_vencido_que_nadie_tomo(clock):
     clock.advance(minutes=30)
     hold.mark_sold()
     assert hold.status == HoldStatus.SOLD
+
+
+# ---------------------------------------------------------------- copia del precio (D4)
+def test_el_total_se_calcula_desde_la_copia_del_precio_del_hold(clock):
+    """
+    GIVEN un hold de 2 asientos a 1500 y 3 entradas de zona a 800 (copia tomada al crearse)
+    WHEN se calcula price()
+    THEN el total es 2 x 1500 + 3 x 800 = 5400 ARS, y sigue igual tras extender o liberar
+    """
+    zone = ZoneId.new()
+    hold = _hold(clock, seats=2, zones=((zone, 3),))
+    assert hold.price() == Money(5400, "ARS")
+    hold.extend(clock.now())
+    assert hold.price() == Money(5400, "ARS")
+
+
+def test_la_copia_de_precios_no_comparte_estado_con_quien_la_paso(clock):
+    """
+    GIVEN un hold creado con un diccionario de precios
+    WHEN quien lo pasó modifica después su diccionario
+    THEN el precio del hold no cambia (es una copia)
+    """
+    seat_ids = _seats(1)
+    prices = _prices(seat_ids, ())
+    hold = Hold.create(
+        HoldId.new(), UserId.new(), event_id=HoldId.new().value, seat_ids=seat_ids, zones=(), now=clock.now(),
+        unit_prices=prices, currency="ARS",
+    )
+    prices[str(seat_ids[0])] = 99999
+    assert hold.price() == Money(1500, "ARS")
+
+
+@pytest.mark.parametrize("bad", ["falta", "negativo", "moneda"])
+def test_el_hold_exige_un_precio_valido_para_cada_linea(clock, bad):
+    """
+    GIVEN un precio faltante, negativo o una moneda inválida
+    WHEN se crea el hold
+    THEN falla con ValueError (no existen holds sin precio)
+    """
+    seat_ids = _seats(1)
+    prices = _prices(seat_ids, ())
+    currency = "ARS"
+    if bad == "falta":
+        prices = {}
+    elif bad == "negativo":
+        prices[str(seat_ids[0])] = -1
+    else:
+        currency = "peso"
+    with pytest.raises(ValueError):
+        Hold.create(
+            HoldId.new(), UserId.new(), event_id=HoldId.new().value, seat_ids=seat_ids, zones=(), now=clock.now(),
+            unit_prices=prices, currency=currency,
+        )

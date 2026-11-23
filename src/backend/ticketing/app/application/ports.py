@@ -1,6 +1,6 @@
 import uuid
 from abc import ABC, abstractmethod
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -9,9 +9,8 @@ from starlette.requests import Request
 
 from app.domain.hold import Hold, HoldStatus
 from app.domain.identity import Identity
-from app.domain.ids import HoldId, OrderId
+from app.domain.ids import HoldId, OrderId, SeatId, ZoneId
 from app.domain.models import ComponentStatus
-from app.domain.money import Money
 from app.domain.order import Order
 from app.domain.refund import Refund
 
@@ -45,6 +44,14 @@ class IdentityPort(ABC):
 
 
 # --------------------------------------------------------------------------- inventario (ADR 011)
+@dataclass(frozen=True)
+class PriceQuote:
+    """Precios unitarios (por id de asiento o de zona, como texto) y moneda, tomados del catálogo."""
+
+    currency: str
+    unit_prices: Mapping[str, int]
+
+
 class InventoryStrategy(ABC):
     """Reserva, confirma o libera inventario de un hold. Cada estrategia atiende solo su parte del hold
     (asientos o zonas) y no hace nada si el hold no la incluye: el caso de uso no distingue la modalidad."""
@@ -62,8 +69,12 @@ class InventoryStrategy(ABC):
         """HELD -> RELEASED o EXPIRED, restituyendo el cupo de zona."""
 
     @abstractmethod
-    async def price(self, hold: Hold) -> Money:
-        """Importe de la parte del hold que atiende esta estrategia (cero si no la incluye)."""
+    async def quote(
+        self, event_id: uuid.UUID, seat_ids: Sequence[SeatId], zones: Sequence[tuple[ZoneId, int]]
+    ) -> "PriceQuote":
+        """Precio unitario vigente en la proyección de Catalog para la parte que atiende esta estrategia
+        (vacío si el pedido no la incluye). Solo se usa al crear el hold: el total posterior sale de la copia.
+        Lanza SeatNotFound o ZoneNotFound."""
 
 
 class SeatInventory(InventoryStrategy, ABC):

@@ -114,9 +114,9 @@ En este change, `catalog_seed_fake.py` carga un mensaje de ese formato en las ta
 | `inventory_section` | `section_id`, `event_id`, `type` (`NUMBERED`/`GENERAL`), `price_minor`, `currency` |
 | `seat` | `seat_id`, `section_id`, fila, número |
 | `zone_inventory` | `zone_id`, `capacity`, `available`; `CHECK (available >= 0 AND available <= capacity)` |
-| `hold` | `hold_id`, `user_id`, `event_id`, `status`, `held_until`, `extension_count`, `version` |
-| `seat_allocation` | `hold_id`, `event_id`, `seat_id`, `status`, `held_until`; índice único parcial `uq_seat_active (event_id, seat_id) WHERE status IN ('HELD','SOLD')` |
-| `zone_hold` | `hold_id`, `zone_id`, `qty`, `status`, `held_until` |
+| `hold` | `hold_id`, `user_id`, `event_id`, `status`, `held_until`, `extension_count`, `version`, `currency` (copia del precio, ver abajo) |
+| `seat_allocation` | `hold_id`, `event_id`, `seat_id`, `status`, `held_until`, `unit_price_minor` (copia); índice único parcial `uq_seat_active (event_id, seat_id) WHERE status IN ('HELD','SOLD')` |
+| `zone_hold` | `hold_id`, `zone_id`, `qty`, `status`, `held_until`, `unit_price_minor` (copia) |
 | `orders` | `order_id`, `hold_id`, `user_id`, `status`, `total_minor`, `payment_id` (nulo hasta registrar el pago), `payment_attempts`, `next_payment_attempt_at`, `version` |
 | `ticket` | `ticket_id`, `order_id`, `seat_id` nullable, `zone_id` nullable, `status` |
 | `refund` | `refund_id` (PK), `order_id`, `payment_id`, `status` (`REQUESTED`/`COMPLETED`/`FAILED`), `reason` |
@@ -124,6 +124,8 @@ En este change, `catalog_seed_fake.py` carga un mensaje de ese formato en las ta
 | `outbox`, `inbox` | D9 |
 
 `hold` es el agregado que ve la API y el que lleva `version`. `seat_allocation` y `zone_hold` llevan además `status` y `held_until` porque el índice parcial y la expiración por asiento los necesitan sin JOIN; se actualizan en la misma transacción que el `hold` por un único camino de guardado del agregado. El test de invariante lo verifica.
+
+**Copia del precio en el hold.** Al crear el hold se toma una copia del precio unitario desde la proyección local de Catalog (`inventory_section.price_minor` y `currency`) y se guarda con el hold: `hold.currency` y, por cada línea, `seat_allocation.unit_price_minor` (un asiento) o `zone_hold.unit_price_minor` (una zona). La copia vive en las líneas y no en una sola columna del hold porque un mismo hold puede mezclar secciones con precios distintos. A partir de ahí, `Hold.price()` calcula el total solo desde esa copia (`Σ unit_price_minor` de los asientos `+ Σ unit_price_minor × qty` de las zonas) y `orders.total_minor` se fija con ese valor: un cambio posterior de precio en el catálogo no altera lo que el cliente ya retuvo ni lo que se cobra, y no se consulta el catálogo al crear la orden. Las estrategias de inventario cotizan el precio vigente (`quote`) únicamente al crear el hold. Las columnas son `NULL`-ables a nivel de base (los `INSERT` a mano de los tests no las informan); el repositorio siempre las escribe y falla si debe calcular un total con una línea sin precio.
 
 **Columnas fijadas por los tests (contrato de la migración 5.1 y 6.1).** Los tests de la sección 2 siembran y consultan estas tablas con SQL directo, de modo que la migración **debe respetar** estos nombres y tipos; cualquier otra columna debe ser nullable o tener `DEFAULT`, porque los `INSERT` de los tests no la informan:
 
@@ -275,6 +277,7 @@ sequenceDiagram
 - **Inbox** (`inbox`): `PRIMARY KEY (message_id, consumer)`, insertada en la misma transacción que el efecto. Un `message_id` repetido no produce efecto.
 - **Envelope** de todo evento: `message_id`, `type`, `version`, `occurred_at`, `trace_id` (= `X-Request-ID`), más `aggregate_id`.
 - **Topología:** un exchange `topic` (`ticketera.events`), routing key igual al nombre del evento, colas *quorum* por consumidor (`ticketing.payments-events`, `payments.refund-requests`), con reintento por cola de espera (backoff exponencial con jitter, máximo 5 intentos) y DLQ con alerta (ADR 001 y 009).
+- Los importes que viajan en los eventos (por ejemplo `amount_minor` y `currency` hacia Payments, o el total en `ticketing.order.paid.v1`) salen de la orden, cuyo `total_minor` proviene de la copia del precio del hold (D4), nunca del catálogo vigente.
 - Eventos de este change: `payments.payment.succeeded.v1`, `payments.payment.failed.v1`, `payments.refund.requested.v1` (publicado por Ticketing, ADR 008), `payments.refund.completed.v1`, `payments.refund.failed.v1`, `ticketing.order.paid.v1`, `ticketing.order.failed.v1`.
 
 ### D10. Resultado del pago, pago tardío, `UNKNOWN` y reembolso

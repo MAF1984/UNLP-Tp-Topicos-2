@@ -1,7 +1,6 @@
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import reduce
 
 from app.application.ports import Clock, IdempotencyRequest, PaymentsClient, UnitOfWork
 from app.domain.errors import HoldExpired, HoldNotFound, PaymentsCallFailed
@@ -50,9 +49,8 @@ class OrderService:
             hold.extend(now)  # HoldExpired / HoldAlreadyExtended
             await uow.holds.save(hold, expected_version)
 
-            prices = [await strategy.price(hold) for strategy in uow.inventory]
-            total = reduce(lambda a, b: a + b, prices)
-            order = Order.create(OrderId.new(), hold.hold_id, UserId.parse(identity.user_id), total)
+            # El total sale de la copia del precio del hold, no del catálogo vigente (D4).
+            order = Order.create(OrderId.new(), hold.hold_id, UserId.parse(identity.user_id), hold.price())
             order.payment_attempts = 1  # el intento inicial a Payments queda contado
             await uow.orders.add(order)
 

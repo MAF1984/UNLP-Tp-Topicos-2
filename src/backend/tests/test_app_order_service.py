@@ -230,6 +230,24 @@ async def test_segunda_orden_sobre_el_mismo_hold_responde_already_extended(order
     assert len(db.orders) == 1
 
 
+@pytest.mark.asyncio
+async def test_el_total_sale_de_la_copia_del_precio_no_del_catalogo_actual(orders, holds, db, payments):
+    """
+    GIVEN un hold creado con asientos a 1500 y zona a 800, y luego el catálogo sube todos los precios
+    WHEN se crea la orden
+    THEN el total y el monto enviado a Payments son los de la copia del hold (4600), no los vigentes
+    """
+    hold = await _hold(holds, db=db)
+    for key in list(db.seat_known):
+        db.seat_known[key] = 9999
+    db.zone_price[db.zone] = 9999
+
+    result = await orders.create_order(ALICE, hold.hold_id)
+
+    assert result.body["total_minor"] == 4600
+    assert payments.last_call["amount_minor"] == 4600
+
+
 # ------------------------------------------------------------------ 4.5
 @pytest.mark.asyncio
 async def test_si_payments_falla_tras_persistir_la_orden_sigue_pendiente_y_se_responde_202(orders, holds, db, payments):

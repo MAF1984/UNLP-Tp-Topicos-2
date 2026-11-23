@@ -6,7 +6,7 @@ from datetime import timedelta
 
 import pytest
 
-from app.domain.errors import HoldNotFound, LimitExceeded, SeatUnavailable, StaleVersion, ZoneSoldOut
+from app.domain.errors import HoldNotFound, LimitExceeded, SeatNotFound, SeatUnavailable, StaleVersion, ZoneSoldOut
 from app.domain.hold import HoldStatus
 from app.domain.identity import Identity
 from app.domain.ids import HoldId, SeatId, ZoneId
@@ -172,3 +172,46 @@ async def test_expirar_procesa_solo_los_vencidos_y_restituye_una_vez(service, db
     assert db.holds[fresh.hold_id].status == HoldStatus.HELD
     assert db.zone_available[db.zone] == 10
     assert len(db.seat_active) == 1
+
+
+@pytest.mark.asyncio
+async def test_el_hold_guarda_una_copia_del_precio_vigente_al_crearse(service, db):
+    """
+    GIVEN asientos a 1500 y una zona a 800 en la proyección de Catalog
+    WHEN se crea un hold con 2 asientos y 3 entradas de zona
+    THEN el hold persiste la moneda y el precio unitario de cada línea, y price() suma 2 x 1500 + 3 x 800
+    """
+    hold = await service.create_hold(ALICE, event_id=EVENT, seat_ids=db.seats[:2], zones=[(db.zone, 3)])
+    stored = db.holds[hold.hold_id]
+    assert stored.currency == "ARS"
+    assert stored.unit_prices == {str(db.seats[0]): 1500, str(db.seats[1]): 1500, str(db.zone): 800}
+    assert stored.price().amount_minor == 5400
+
+
+@pytest.mark.asyncio
+async def test_cambiar_el_precio_del_catalogo_no_altera_holds_ya_creados(service, db):
+    """
+    GIVEN un hold ya creado
+    WHEN el catálogo sube el precio del asiento y de la zona
+    THEN el hold conserva su copia (price() no cambia) y un hold nuevo toma el precio nuevo
+    """
+    old = await service.create_hold(ALICE, event_id=EVENT, seat_ids=db.seats[:1], zones=[(db.zone, 1)])
+    db.seat_known[(EVENT, db.seats[1])] = 2000
+    db.seat_known[(EVENT, db.seats[0])] = 2000
+    db.zone_price[db.zone] = 1000
+
+    assert db.holds[old.hold_id].price().amount_minor == 1500 + 800
+    new = await service.create_hold(BOB, event_id=EVENT, seat_ids=db.seats[1:2], zones=[(db.zone, 1)])
+    assert db.holds[new.hold_id].price().amount_minor == 2000 + 1000
+
+
+@pytest.mark.asyncio
+async def test_un_asiento_inexistente_se_detecta_al_cotizar_y_no_deja_rastros(service, db):
+    """
+    GIVEN un asiento que no existe en la proyección de Catalog
+    WHEN se crea el hold
+    THEN falla con SeatNotFound y no se persiste nada
+    """
+    with pytest.raises(SeatNotFound):
+        await service.create_hold(ALICE, event_id=EVENT, seat_ids=[SeatId.new()], zones=())
+    assert db.holds == {} and db.seat_active == {}

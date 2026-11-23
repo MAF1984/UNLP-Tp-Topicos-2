@@ -19,15 +19,22 @@ from app.application.ports import (
     OrderRepository,
     Outbox,
     PaymentsClient,
+    PriceQuote,
     RefundRepository,
     SeatInventory,
     UnitOfWork,
     ZoneInventory,
 )
-from app.domain.errors import PaymentsUnavailable, SeatNotFound, SeatUnavailable, StaleVersion, ZoneSoldOut
+from app.domain.errors import (
+    PaymentsUnavailable,
+    SeatNotFound,
+    SeatUnavailable,
+    StaleVersion,
+    ZoneNotFound,
+    ZoneSoldOut,
+)
 from app.domain.hold import Hold, HoldStatus
 from app.domain.ids import HoldId, OrderId, SeatId, ZoneId
-from app.domain.money import Money
 from app.domain.order import Order
 from app.domain.refund import Refund
 
@@ -221,8 +228,13 @@ class FakeSeatInventory(SeatInventory):
             if allocation is not None and allocation.hold_id == hold.hold_id:
                 del self._db.seat_active[key]
 
-    async def price(self, hold: Hold) -> Money:
-        return Money(sum(self._db.seat_known[(hold.event_id, s)] for s in hold.seat_ids), self._db.currency)
+    async def quote(self, event_id, seat_ids, zones) -> PriceQuote:
+        prices = {}
+        for seat in seat_ids:
+            if (event_id, seat) not in self._db.seat_known:
+                raise SeatNotFound()
+            prices[str(seat)] = self._db.seat_known[(event_id, seat)]
+        return PriceQuote(self._db.currency, prices)
 
 
 class FakeZoneInventory(ZoneInventory):
@@ -243,8 +255,13 @@ class FakeZoneInventory(ZoneInventory):
         for zone, qty in hold.zones:
             self._db.zone_available[zone] += qty
 
-    async def price(self, hold: Hold) -> Money:
-        return Money(sum(self._db.zone_price[z] * q for z, q in hold.zones), self._db.currency)
+    async def quote(self, event_id, seat_ids, zones) -> PriceQuote:
+        prices = {}
+        for zone, _ in zones:
+            if zone not in self._db.zone_price:
+                raise ZoneNotFound()
+            prices[str(zone)] = self._db.zone_price[zone]
+        return PriceQuote(self._db.currency, prices)
 
 
 # ------------------------------------------------------------------ unidad de trabajo

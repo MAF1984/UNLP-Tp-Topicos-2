@@ -27,11 +27,18 @@ class HoldService:
         zones: Sequence[tuple[ZoneId, int]],
     ) -> Hold:
         now = self._clock.now()
-        # Los límites se validan antes de abrir la transacción: LimitExceeded no toca el inventario.
-        hold = Hold.create(
-            HoldId.new(), UserId.parse(identity.user_id), event_id, tuple(seat_ids), tuple(zones), now=now
-        )
         async with self._uow_factory() as uow:
+            # Copia del precio vigente del catálogo: el total del hold sale de acá en adelante (D4).
+            quotes = [await strategy.quote(event_id, seat_ids, zones) for strategy in uow.inventory]
+            currencies = {q.currency for q in quotes if q.unit_prices}
+            if len(currencies) > 1:
+                raise ValueError("El pedido mezcla monedas distintas")
+            unit_prices = {line: price for q in quotes for line, price in q.unit_prices.items()}
+            # Los límites se validan antes de reservar: LimitExceeded no toca el inventario.
+            hold = Hold.create(
+                HoldId.new(), UserId.parse(identity.user_id), event_id, tuple(seat_ids), tuple(zones), now=now,
+                unit_prices=unit_prices, currency=currencies.pop() if currencies else "ARS",
+            )
             for strategy in uow.inventory:
                 await strategy.reserve(hold, now)
             await uow.holds.add(hold)
