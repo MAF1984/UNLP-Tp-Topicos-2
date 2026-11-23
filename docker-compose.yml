@@ -66,6 +66,44 @@ services:
       - ticketera-network
 
   # =========================================================================
+  # Identity Service (FastAPI en Python 3.12 - Solo red interna, sin puerto host)
+  # =========================================================================
+  identity:
+    build:
+      context: .
+      dockerfile: src/backend/identity/Dockerfile
+    container_name: ticketera-identity
+    restart: unless-stopped
+    expose:
+      - "8001"
+    environment:
+      PORT: 8001
+      DATABASE_MIGRATION_URL: ${DATABASE_MIGRATION_URL:-postgresql+asyncpg://admin:secret_password@postgres:5432/ticketera_db}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://identity_svc:identity_svc_pass@postgres:5432/ticketera_db}
+      IDENTITY_DB_PASSWORD: ${IDENTITY_DB_PASSWORD:-identity_svc_pass}
+      JWT_PRIVATE_KEY_PEM: ${JWT_PRIVATE_KEY_PEM:-}
+      JWT_KEY_ID: ${JWT_KEY_ID:-key-2026-01}
+      JWT_PREVIOUS_PUBLIC_KEYS_PEM: ${JWT_PREVIOUS_PUBLIC_KEYS_PEM:-}
+      JWT_DEV_EPHEMERAL_KEY: ${JWT_DEV_EPHEMERAL_KEY:-true}
+      JWT_ISSUER: ${JWT_ISSUER:-ticketera-identity}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-ticketera-api}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-admin@ticketera.local}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-AdminSecret123!}
+      LOGIN_LOCK_MAX_ATTEMPTS: ${LOGIN_LOCK_MAX_ATTEMPTS:-5}
+      LOGIN_LOCK_BASE_SECONDS: ${LOGIN_LOCK_BASE_SECONDS:-60}
+      LOGIN_LOCK_MAX_SECONDS: ${LOGIN_LOCK_MAX_SECONDS:-900}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    networks:
+      - ticketera-network
+
+  # =========================================================================
   # API Gateway / BFF (FastAPI en Python 3.12 - Arquitectura Hexagonal)
   # =========================================================================
   gateway:
@@ -87,8 +125,11 @@ services:
       RABBITMQ_PORT: 5672
       RABBITMQ_USER: ${RABBITMQ_USER:-guest}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
+      IDENTITY_SERVICE_URL: ${IDENTITY_SERVICE_URL:-http://identity:8001}
+      JWT_ISSUER: ${JWT_ISSUER:-ticketera-identity}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-ticketera-api}
     ports:
-      - "8000:8000"
+      - "${GATEWAY_PORT:-8000}:8000"
     depends_on:
       postgres:
         condition: service_healthy
