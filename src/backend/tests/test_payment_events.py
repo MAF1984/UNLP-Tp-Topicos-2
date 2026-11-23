@@ -277,7 +277,7 @@ async def test_pago_exitoso_sobre_una_orden_failed_no_cambia_la_orden_y_pide_ree
 async def test_una_combinacion_no_prevista_falla_en_lugar_de_decidirse_en_silencio(db, uow, clock, holds, handler):
     """GIVEN una orden PENDING_PAYMENT cuyo hold quedó RELEASED por otra vía WHEN llega el pago THEN UnhandledPaymentState (va a reintento/DLQ)"""
     order, hold = await pending_order(db, uow, clock, holds)
-    await holds.release_hold(ALICE, hold.hold_id, expected_version=db.holds[hold.hold_id].version)
+    db.holds[hold.hold_id].status = HoldStatus.RELEASED  # la API ya lo impide (HOLD_HAS_ORDER): se fuerza el estado
     with pytest.raises(UnhandledPaymentState):
         await deliver(uow, handler, event("succeeded", order))
 

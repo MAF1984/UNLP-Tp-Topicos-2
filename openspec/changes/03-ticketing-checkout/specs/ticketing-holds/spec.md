@@ -117,6 +117,20 @@ El sistema SHALL rechazar con 409 `STALE_VERSION` toda modificación de un hold 
 - **WHEN** dos operaciones concurrentes intentan modificarlo con `version` 1
 - **THEN** una se aplica y la otra recibe 409 con el código `STALE_VERSION`
 
+### Requirement: Un hold con orden no se libera por el cliente
+El sistema SHALL rechazar con 409 y el código `HOLD_HAS_ORDER` el `DELETE /holds/{id}` de un hold que ya tiene una orden asociada, sin modificar el hold, la orden ni el inventario, porque liberar el inventario mientras un pago está en curso permitiría cobrar sin entregar.
+
+#### Scenario: Liberar un hold con una orden creada
+- **GIVEN** un hold con una orden `PENDING_PAYMENT` cuyo pago todavía no se resolvió
+- **WHEN** el dueño envía `DELETE /holds/{hold_id}` con el `If-Match` de la versión vigente
+- **THEN** el sistema responde 409 con el código `HOLD_HAS_ORDER`
+- **AND** el hold sigue `HELD` con la misma versión, la orden sigue `PENDING_PAYMENT` y el inventario no cambia
+
+#### Scenario: Liberar un hold sin orden
+- **GIVEN** un hold sin orden asociada
+- **WHEN** el dueño envía `DELETE /holds/{hold_id}` con la versión vigente
+- **THEN** el hold queda `RELEASED` y el inventario se libera
+
 ### Requirement: Transiciones válidas de asignación
 El sistema SHALL permitir únicamente las transiciones de asignación `HELD`→`SOLD`, `HELD`→`EXPIRED`, `HELD`→`RELEASED` y `SOLD`→`RELEASED`, y MUST rechazar cualquier otra.
 

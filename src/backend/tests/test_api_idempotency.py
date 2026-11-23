@@ -129,3 +129,31 @@ async def test_clave_invalida_en_delete_responde_422_y_no_libera(client, engine)
 
     assert_error(resp, 422, "IDEMPOTENCY_KEY_REQUIRED")
     assert await scalar(engine, "SELECT status FROM hold WHERE hold_id = :h", h=hold["hold_id"]) == "HELD"
+
+
+@pytest.mark.asyncio
+async def test_delete_de_un_hold_con_orden_responde_409_hold_has_order_y_no_cambia_nada(make_app, engine):
+    """
+    GIVEN un hold con una orden creada por POST /orders
+    WHEN se envía DELETE /holds/{id} con If-Match de la versión vigente (la de después de la extensión)
+    THEN responde 409 HOLD_HAS_ORDER; el hold sigue HELD en la misma versión y la orden PENDING_PAYMENT sin tocar
+    """
+    from tests.fakes_ticketing import FakePaymentsClient
+    from tests.support_ticketing import open_client, post_order
+
+    payments = FakePaymentsClient()
+    payments.script.append({"payment_id": "pay-1", "status": "UNKNOWN"})  # el pago queda sin resolver
+    event = await seed_event(engine, make_event(seats=("A1",)))
+    async with open_client(make_app(payments_client=payments)) as client:
+        hold = (await post_hold(client, hold_payload(event, seats=("A1",)))).json()
+        order = await post_order(client, hold["hold_id"])
+        assert order.status_code == 202, order.text
+        version = await scalar(engine, "SELECT version FROM hold WHERE hold_id = :h", h=hold["hold_id"])
+        assert version == 2  # tras la extensión de 3 min
+
+        resp = await client.delete(f"/holds/{hold['hold_id']}", headers={"If-Match": str(version)})
+
+    assert_error(resp, 409, "HOLD_HAS_ORDER")
+    assert await scalar(engine, "SELECT status || '/' || version FROM hold WHERE hold_id = :h", h=hold["hold_id"]) == f"HELD/{version}"
+    assert await scalar(engine, "SELECT status FROM orders") == "PENDING_PAYMENT"
+    assert await scalar(engine, "SELECT count(*) FROM seat_allocation WHERE status = 'HELD'") == 1

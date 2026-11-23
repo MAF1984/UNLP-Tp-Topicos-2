@@ -3,7 +3,7 @@ from collections.abc import Callable, Sequence
 
 from app.application.ports import Clock, IdempotencyRequest, UnitOfWork
 from app.application.views import hold_view
-from app.domain.errors import HoldNotFound
+from app.domain.errors import HoldHasOrder, HoldNotFound
 from app.domain.hold import Hold, HoldStatus
 from app.domain.identity import Identity
 from app.domain.ids import HoldId, SeatId, UserId, ZoneId
@@ -59,6 +59,9 @@ class HoldService:
             hold = await uow.holds.get(hold_id)
             if hold is None or str(hold.user_id) != identity.user_id:
                 raise HoldNotFound()
+            if await uow.orders.get_by_hold(hold_id) is not None:
+                # Liberarlo dejaría un pago en curso sin inventario: se cobraría sin entregar (HOLD_HAS_ORDER).
+                raise HoldHasOrder()
             hold.release(expected_version)  # StaleVersion si la versión informada no es la vigente
             await uow.holds.save(hold, expected_version)
             for strategy in uow.inventory:

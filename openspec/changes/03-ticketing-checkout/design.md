@@ -399,14 +399,14 @@ Una tarea de fondo del servicio (cada 30 s, ADR 002) con `pg_try_advisory_xact_l
 | Servicio | Endpoint | Éxito | Errores |
 |---|---|---|---|
 | Ticketing | `POST /holds` | 201 | 401 `UNAUTHENTICATED`, 403 `FORBIDDEN`, 404 `SEAT_NOT_FOUND`/`ZONE_NOT_FOUND`, 409 `SEAT_UNAVAILABLE`/`ZONE_SOLD_OUT`/`IDEMPOTENCY_IN_PROGRESS`, 422 `LIMIT_EXCEEDED`/`VALIDATION_ERROR`/`IDEMPOTENCY_KEY_REQUIRED`/`IDEMPOTENCY_KEY_REUSED` |
-| Ticketing | `DELETE /holds/{id}` (`If-Match: <version>`) | 200 (`RELEASED`) | 401 `UNAUTHENTICATED`, 403 `FORBIDDEN`, 404 `HOLD_NOT_FOUND`, 409 `STALE_VERSION`/`IDEMPOTENCY_IN_PROGRESS`, 422 `IF_MATCH_REQUIRED`/`IDEMPOTENCY_KEY_REQUIRED`/`IDEMPOTENCY_KEY_REUSED` (los de idempotencia solo si llega la clave) |
+| Ticketing | `DELETE /holds/{id}` (`If-Match: <version>`) | 200 (`RELEASED`) | 401 `UNAUTHENTICATED`, 403 `FORBIDDEN`, 404 `HOLD_NOT_FOUND`, 409 `STALE_VERSION`/`HOLD_HAS_ORDER`/`IDEMPOTENCY_IN_PROGRESS`, 422 `IF_MATCH_REQUIRED`/`IDEMPOTENCY_KEY_REQUIRED`/`IDEMPOTENCY_KEY_REUSED` (los de idempotencia solo si llega la clave) |
 | Ticketing | `POST /orders` | 202 | 401 `UNAUTHENTICATED`, 403 `FORBIDDEN`, 404 `HOLD_NOT_FOUND`, 409 `HOLD_EXPIRED`/`HOLD_ALREADY_EXTENDED`, 422 `VALIDATION_ERROR`, 503 `PAYMENTS_UNAVAILABLE`, más los de idempotencia |
 | Ticketing | `GET /orders/{id}` | 200 | 401 `UNAUTHENTICATED`, 403 `FORBIDDEN`, 404 `ORDER_NOT_FOUND` |
 | Payments | `POST /payments` | 201 / 202 (`UNKNOWN`) o 200 (repetición) | 422 `IDEMPOTENCY_KEY_REUSED` |
 | Payments | `GET /payments/{id}` | 200 | 404 `PAYMENT_NOT_FOUND` |
 | Payments | `POST /webhooks/gateway` | 200 | 401 |
 
-Códigos transversales de Ticketing (verificados contra `openapi.yaml` por un test de contrato): `UNAUTHENTICATED` (401, faltan o son inválidos `X-User-Id` / `X-User-Role`), `FORBIDDEN` (403, el rol no es `CUSTOMER`), `VALIDATION_ERROR` (422, cuerpo o parámetros inválidos, p. ej. un hold sin asientos ni zonas), `IF_MATCH_REQUIRED` (422, falta el header `If-Match` al liberar un hold) y `ZONE_NOT_FOUND` (404, la zona no existe en el evento).
+Códigos transversales de Ticketing (verificados contra `openapi.yaml` por un test de contrato): `UNAUTHENTICATED` (401, faltan o son inválidos `X-User-Id` / `X-User-Role`), `FORBIDDEN` (403, el rol no es `CUSTOMER`), `VALIDATION_ERROR` (422, cuerpo o parámetros inválidos, p. ej. un hold sin asientos ni zonas), `IF_MATCH_REQUIRED` (422, falta el header `If-Match` al liberar un hold) `ZONE_NOT_FOUND` (404, la zona no existe en el evento) y `HOLD_HAS_ORDER` (409, `DELETE /holds/{id}` sobre un hold que ya tiene una orden: ni el hold ni la orden cambian; el hold de una orden se libera por la saga —pago fallido, rechazo definitivo o expiración— y nunca por el cliente, porque liberarlo mientras un pago está en curso dejaría un cobro sin inventario).
 
 Cuerpo de error uniforme: `{"code": "...", "message": "...", "request_id": "..."}`. Ambos servicios replican el middleware de `X-Request-ID` y bitácora del gateway (ADR 005) y exponen `/health`. Los contratos OpenAPI se escriben *contract-first* antes de las rutas.
 

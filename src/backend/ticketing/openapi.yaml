@@ -74,7 +74,9 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "409":
-          description: STALE_VERSION o, si llegó la clave, IDEMPOTENCY_IN_PROGRESS (con Retry-After)
+          description: >-
+            STALE_VERSION, HOLD_HAS_ORDER (el hold ya tiene una orden asociada: no se libera ni se modifica nada) o,
+            si llegó la clave, IDEMPOTENCY_IN_PROGRESS (con Retry-After)
           headers:
             Retry-After: {$ref: "#/components/headers/RetryAfter"}
           content:
@@ -243,6 +245,7 @@ components:
             - STALE_VERSION
             - HOLD_EXPIRED
             - HOLD_ALREADY_EXTENDED
+            - HOLD_HAS_ORDER
             - INVALID_TRANSITION
             - IDEMPOTENCY_IN_PROGRESS
             - LIMIT_EXCEEDED

@@ -137,3 +137,10 @@ class PaymentsRejected(DomainError):
         super().__init__(message)
         self.status = status
         self.upstream_code = upstream_code
+
+
+class HoldHasOrder(DomainError):
+    """El hold ya tiene una orden: liberarlo dejaría un pago en curso sin inventario (se cobraría sin entregar)."""
+
+    code = "HOLD_HAS_ORDER"
+    default_message = "El hold ya tiene una orden asociada y no se puede liberar"

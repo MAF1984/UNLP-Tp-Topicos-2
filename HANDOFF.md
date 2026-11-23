@@ -30,7 +30,7 @@ de otra sección, mirá `git log` y `tasks.md`: la verdad está ahí; este archi
 
 ## Tests (todo vía Docker)
 
-- Ticketing: `docker compose run --rm ticketing pytest tests/<archivo>`. Hoy: **381 passed, 0 rojos** (la sección 2 completa quedó en verde).
+- Ticketing: `docker compose run --rm ticketing pytest tests/<archivo>`. Hoy: **389 passed, 0 rojos** (la sección 2 completa quedó en verde).
 - Payments: `docker compose run --rm payments pytest tests` → 126 passed.
 - Lint: `docker compose run --rm ticketing ruff check .` (config única en el `pyproject.toml` de la raíz).
 - Cada servicio solo colecta sus tests (`collect_ignore_glob` en `src/backend/tests/conftest.py` según `SERVICE_NAME`);
@@ -73,6 +73,9 @@ Cada vez que se verifica en vivo, hay que limpiar los datos de prueba y purgar l
   líneas → orden** (el mismo de la expiración) para no provocar deadlocks, y **lectura consistente** orden/hold/orden. Pago tardío = readquirir
   dentro de un `savepoint` (inserta asignaciones `SOLD` nuevas) o `FAILED_LATE_PAYMENT` + reembolso. `ExpirationService` (advisory lock, lotes con
   SKIP LOCKED, limpieza de claves) y la reserva perezosa comparten `expire_holds`, que también expira la orden y publica el evento.
+- `DELETE /holds/{id}` sobre un hold que ya tiene orden responde `409 HOLD_HAS_ORDER` sin cambiar nada (el hold de una orden solo lo libera la saga: pago fallido,
+  rechazo definitivo o expiración). Los deadlocks (SQLSTATE 40P01) y fallas de serialización (40001) se reintentan en el momento en
+  `process_event_retrying` y en `ExpirationService`; hay tests con un deadlock real y con confirmación y expiración en paralelo.
 - Reintento del pago: la orden nace con un lease de 15 s; `PaymentRetryService` hace claim con `FOR UPDATE SKIP LOCKED`, llama fuera de transacción,
   backoff 2/4/8 s ±25 % y como máximo 4 intentos en total. `OrderRepository.save` nunca pisa `payment_attempts` ni `next_payment_attempt_at`.
 

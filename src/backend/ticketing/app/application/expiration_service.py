@@ -4,6 +4,7 @@ from collections.abc import Callable
 
 from app.application.idempotency_cleanup import IdempotencyCleanupService
 from app.application.ports import Clock, UnitOfWork
+from app.application.transient_errors import retry_on_conflict
 
 logger = logging.getLogger("ticketing.expiration")
 
@@ -29,10 +30,14 @@ class ExpirationService:
         self._cleanup = IdempotencyCleanupService(uow_factory, clock)
 
     async def run_once(self) -> int:
-        async with self._uow_factory() as uow:
-            if not await uow.try_advisory_lock(EXPIRATION_LOCK_KEY):
-                return 0
-            expired = await uow.holds.expire_due(self._clock.now(), self._batch_size)
+
+        async def expire() -> list:
+            async with self._uow_factory() as uow:
+                if not await uow.try_advisory_lock(EXPIRATION_LOCK_KEY):
+                    return []
+                return await uow.holds.expire_due(self._clock.now(), self._batch_size)
+
+        expired = await retry_on_conflict(expire)  # un deadlock con una confirmación de pago se reintenta en el momento
         purged = await self._cleanup.run_once()
         if expired or purged:
             logger.info("Expiración: %s holds vencidos, %s claves de idempotencia purgadas", len(expired), purged)

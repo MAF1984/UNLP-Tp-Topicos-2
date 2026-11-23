@@ -3,6 +3,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from app.application.ports import UnitOfWork
+from app.application.transient_errors import is_transient_conflict
 from app.domain.errors import StaleVersion
 
 MAX_ATTEMPTS = 5
@@ -47,12 +48,14 @@ async def process_event(
 async def process_event_retrying(
     uow_factory: Callable[[], UnitOfWork], envelope: dict, consumer: str, handler: Handler, attempts: int = 3
 ) -> bool:
-    """`process_event` que, ante un `StaleVersion` (otra transacción cambió el agregado entre la lectura y el guardado,
-    p. ej. la expiración), vuelve a leer y reintenta en una transacción nueva: gana una y la otra relee (D5, D10)."""
+    """`process_event` que reintenta en el momento, en una transacción nueva, si la anterior se abortó por un conflicto:
+    un `StaleVersion` (otra transacción cambió el agregado entre la lectura y el guardado, p. ej. la expiración: gana
+    una y la otra relee) o un deadlock / falla de serialización de PostgreSQL (SQLSTATE 40P01 / 40001). Cualquier otro
+    error se propaga y lo resuelve el reintento con backoff del consumidor."""
     for attempt in range(1, attempts + 1):
         try:
             return await process_event(uow_factory, envelope, consumer, handler)
-        except StaleVersion:
-            if attempt == attempts:
+        except Exception as error:
+            if attempt == attempts or not (isinstance(error, StaleVersion) or is_transient_conflict(error)):
                 raise
     raise AssertionError("inalcanzable")

@@ -263,3 +263,38 @@ async def test_liberar_hold_completa_la_clave_con_200(service, db, clock):
     assert (replay.outcome, replay.response_status, replay.response_body["status"]) == (
         IdempotencyOutcome.REPLAY, 200, "RELEASED",
     )
+
+
+# ------------------------------------------------------------------ DELETE de un hold con orden asociada (HOLD_HAS_ORDER)
+@pytest.mark.asyncio
+async def test_no_se_puede_liberar_un_hold_que_ya_tiene_una_orden(service, db, clock):
+    """
+    GIVEN un hold con una orden asociada (aunque el pago todavía no se haya resuelto)
+    WHEN su dueño intenta liberarlo con la versión vigente
+    THEN lanza HoldHasOrder (409) y ni el hold ni la orden ni el inventario cambian
+    """
+    from app.application.order_service import OrderService
+    from app.domain.errors import HoldHasOrder
+    from tests.fakes_ticketing import FakePaymentsClient
+
+    hold = await service.create_hold(ALICE, event_id=EVENT, seat_ids=db.seats[:1], zones=[(db.zone, 2)])
+    created = await OrderService(lambda: FakeUnitOfWork(db, clock), FakePaymentsClient(db), clock).create_order(ALICE, hold.hold_id)
+    stored_hold, order_id = db.holds[hold.hold_id], created.body["order_id"]
+    version = stored_hold.version
+    order_before = {k: v for k, v in vars(next(iter(db.orders.values()))).items()}
+
+    with pytest.raises(HoldHasOrder):
+        await service.release_hold(ALICE, hold.hold_id, expected_version=version)
+
+    assert (db.holds[hold.hold_id].status, db.holds[hold.hold_id].version) == (HoldStatus.HELD, version)
+    assert {k: v for k, v in vars(next(iter(db.orders.values()))).items()} == order_before and order_id
+    assert len(db.seat_active) == 1 and db.zone_available[db.zone] == 8
+    assert db.events("ticketing.order.failed.v1") == []
+
+
+@pytest.mark.asyncio
+async def test_un_hold_sin_orden_se_sigue_pudiendo_liberar(service, db):
+    """GIVEN un hold sin orden WHEN su dueño lo libera THEN queda RELEASED (el comportamiento de siempre)"""
+    hold = await service.create_hold(ALICE, event_id=EVENT, seat_ids=db.seats[:1], zones=())
+    released = await service.release_hold(ALICE, hold.hold_id, expected_version=1)
+    assert released.status == HoldStatus.RELEASED
