@@ -6,7 +6,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from app.application.hold_service import HoldService
 from app.application.ports import Clock, IdentityPort, PaymentsClient
+from app.infrastructure.adapters.circuit_breaker import CircuitBreaker, CircuitBreakerPaymentsClient
 from app.infrastructure.adapters.identity_header import HeaderIdentityAdapter
+from app.infrastructure.adapters.payments_http_client import PaymentsHttpClient
 from app.infrastructure.adapters.postgres.idempotency import PostgresIdempotencyStore
 from app.infrastructure.adapters.postgres.uow import PostgresUnitOfWork
 from app.infrastructure.adapters.system_clock import SystemClock
@@ -14,6 +16,7 @@ from app.infrastructure.api.errors import register_error_handlers
 from app.infrastructure.api.middlewares.request_logging import RequestLoggingMiddleware
 from app.infrastructure.api.routes import health, holds
 from app.infrastructure.background import BackgroundTasks, relay_enabled
+from app.infrastructure.payments_settings import PaymentsClientSettings
 
 SERVICE_SCHEMA = "ticketing"
 
@@ -38,6 +41,11 @@ def create_app(
     clock = clock or SystemClock()
     if engine is None and os.getenv("DATABASE_URL"):
         engine = _default_engine()
+    owned_http_client = None
+    if payments_client is None:  # runtime: cliente HTTP de Payments decorado con el Circuit Breaker (D8)
+        settings = PaymentsClientSettings.from_env()
+        owned_http_client = PaymentsHttpClient(settings.base_url, settings.call_timeout_s, settings.max_connections)
+        payments_client = CircuitBreakerPaymentsClient(owned_http_client, CircuitBreaker(settings.breaker, clock))
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -48,6 +56,8 @@ def create_app(
         yield
         if background is not None:
             await background.stop()
+        if owned_http_client is not None:
+            await owned_http_client.aclose()
 
     app = FastAPI(
         title="Ticketera Virtual - Servicio Ticketing",

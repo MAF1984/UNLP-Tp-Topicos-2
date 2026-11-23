@@ -93,10 +93,10 @@ Convenciones:
 
 ## 9. Circuit Breaker y cliente de Payments
 
-- [ ] 9.1 Escribir tests en rojo con `FakeClock`: abre con tasa de fallos ≥ 50 % en ventana de 20 y mínimo 10 llamadas; 4xx y 2xx (incluido `202 UNKNOWN`) no cuentan; permanece abierto 30 s; semiabierto con 3 permisos de prueba; cierra si las 3 tienen éxito y reabre 30 s si una falla; verificar en rojo.
-- [ ] 9.2 Implementar `CircuitBreaker` y su decorador de `PaymentsClient` (consulta previa con reserva de permiso, `retry_after` = segundos restantes); verificar en verde 9.1. La interfaz del decorador es la de `PaymentsClient` de 4.1 (`create_payment(*, order_id, amount_minor, currency)`, consulta previa del estado del breaker) y debe coincidir con lo que asumen los tests de 2.7 y 2.8.
-- [ ] 9.3 Test y luego `PaymentsHttpClient` con `httpx.AsyncClient` dedicado (límite de 50 conexiones, timeout de 6 s, `X-Request-ID`, `Idempotency-Key = order_id`) y clasificación de fallos (timeout, conexión, 5xx); verificar con `httpx.MockTransport`. Debe cumplir la misma interfaz de `PaymentsClient` de 4.1 que asumen los tests de 2.7 y 2.8.
-- [ ] 9.4 Exponer los parámetros del breaker por variables de entorno con los valores de D8; verificar con un test de configuración y documentarlos en `src/backend/ticketing/README.md`.
+- [x] 9.1 Escribir tests en rojo con `FakeClock`: abre con tasa de fallos ≥ 50 % en ventana de 20 y mínimo 10 llamadas; 4xx y 2xx (incluido `202 UNKNOWN`) no cuentan; permanece abierto 30 s; semiabierto con 3 permisos de prueba; cierra si las 3 tienen éxito y reabre 30 s si una falla; verificar en rojo.
+- [x] 9.2 Implementar `CircuitBreaker` y su decorador de `PaymentsClient` (consulta previa con reserva de permiso, `retry_after` = segundos restantes); verificar en verde 9.1. La interfaz del decorador es la de `PaymentsClient` de 4.1 (`create_payment(*, order_id, amount_minor, currency)`, consulta previa del estado del breaker) y debe coincidir con lo que asumen los tests de 2.7 y 2.8.
+- [x] 9.3 Test y luego `PaymentsHttpClient` con `httpx.AsyncClient` dedicado (límite de 50 conexiones, timeout de 6 s, `X-Request-ID`, `Idempotency-Key = order_id`) y clasificación de fallos (timeout, conexión, 5xx); verificar con `httpx.MockTransport`. Debe cumplir la misma interfaz de `PaymentsClient` de 4.1 que asumen los tests de 2.7 y 2.8.
+- [x] 9.4 Exponer los parámetros del breaker por variables de entorno con los valores de D8; verificar con un test de configuración y documentarlos en `src/backend/ticketing/README.md`.
 
 ## 10. Órdenes y saga en Ticketing
 

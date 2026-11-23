@@ -1,6 +1,6 @@
 # HANDOFF — change `03-ticketing-checkout`
 
-Estado para retomar el trabajo sin contexto previo. **Actualizado hasta: sección 8 (Payments).** Si leés esto después
+Estado para retomar el trabajo sin contexto previo. **Actualizado hasta: sección 9 (Circuit Breaker y cliente de Payments).** Si leés esto después
 de otra sección, mirá `git log` y `tasks.md`: la verdad está ahí; este archivo es el resumen.
 
 ## Dónde estamos
@@ -23,14 +23,14 @@ de otra sección, mirá `git log` y `tasks.md`: la verdad está ahí; este archi
 | 6 Idempotencia en PostgreSQL | hecha | `201235c` (+ `cbba03f` spec) |
 | 7 Outbox, inbox y RabbitMQ | hecha | `e725489` |
 | 8 Payments | hecha (el reembolso en tres pasos está en el commit que agrega este archivo) | `d24a4ce` |
-| 9 Circuit Breaker y cliente de Payments | **pendiente** | |
+| 9 Circuit Breaker y cliente de Payments | hecha | ver `git log` (`feat(ticketing): circuit breaker…`) |
 | 10 Órdenes y saga en Ticketing | pendiente | |
 | 11 Gateway y contratos | pendiente | |
 | 12 Integración y cierre | pendiente | |
 
 ## Tests (todo vía Docker)
 
-- Ticketing: `docker compose run --rm ticketing pytest tests/<archivo>`. Hoy: 252 passed + **10 rojos a propósito**
+- Ticketing: `docker compose run --rm ticketing pytest tests/<archivo>`. Hoy: 299 passed + **10 rojos a propósito**
   (órdenes `test_orders_state.py`, `test_idempotency_orders.py` y el test de expiración de `test_stale_version.py`):
   se ponen en verde en la sección 10 (rutas de órdenes) y 10.10 (`ExpirationService`).
 - Payments: `docker compose run --rm payments pytest tests` → 117 passed.
@@ -60,6 +60,9 @@ Cada vez que se verifica en vivo, hay que limpiar los datos de prueba y purgar l
 - Eventos: `<contexto>.<entidad>.<hecho>.v<N>`; Outbox con `seq`; colas quorum + esperas clásicas por intento con backoff y DLQ; el publicador no usa `mandatory`.
 - Payments: firma del webhook = HMAC-SHA256 de `<X-Timestamp>.<cuerpo>`; el refund nace `PENDING` y se resuelve en tres pasos
   (inbox+refund / pasarela idempotente por `refund_id` fuera de transacción / resultado+Outbox); un `PENDING` se retoma con el mismo `refund_id`.
+- Circuit Breaker propio (D8) decorando `PaymentsHttpClient`: `ensure_available()` reserva un permiso de prueba en semiabierto y la llamada lo consume;
+  un 2xx (incluido 202 `UNKNOWN`) y un 4xx cuentan como éxito; un 4xx de Payments tras persistir la orden deja la orden `PENDING_PAYMENT` (202).
+  Parámetros por variables `BREAKER_*` (ver `src/backend/ticketing/README.md`). `app.state.payments_client` ya está cableado (se usa en 10.2).
 - Outbox/inbox/relay/consumidor están replicados en cada servicio (database-per-service, sin librería compartida).
 
 ## Pendientes y avisos para quien siga
@@ -67,8 +70,9 @@ Cada vez que se verifica en vivo, hay que limpiar los datos de prueba y purgar l
 - **Sección 10.10 (expiración):** la ruta perezosa (`expire_holds` al reservar) y el job comparten la expiración de la orden
   (orden `PENDING_PAYMENT` → `EXPIRED` + `ticketing.order.failed.v1` por Outbox). Hoy `expire_holds` no toca órdenes porque la tabla
   `orders` llega en 10.1. `ExpirationService.run_once()` también debe invocar `IdempotencyCleanupService.run_once()`.
-- **Interfaces que asumen los tests de la sección 2** (4.1, 9.2, 9.3): `PaymentsClient.create_payment(*, order_id, amount_minor, currency) -> dict`
-  y `ensure_available()` antes de persistir; `create_app(payments_client=...)`; `app.state.expiration_service.run_once()`.
+- **Interfaces que asumen los tests de la sección 2:** `PaymentsClient.create_payment(*, order_id, amount_minor, currency) -> dict` y
+  `ensure_available()` antes de persistir (implementadas en 4.1, 9.2 y 9.3); `create_app(payments_client=...)` (hecho);
+  `app.state.expiration_service.run_once()` (pendiente: 10.10).
 - **CI del equipo:** el pipeline actual solo instala las dependencias del gateway y corre `pytest` en la raíz. Los tests de
   Ticketing/Payments necesitan Postgres/RabbitMQ y sus dependencias: se corren con Docker Compose. Cambiar el pipeline es decisión del
   equipo (no se tocó). Antes del PR hay que acordar cómo se ejecutan.

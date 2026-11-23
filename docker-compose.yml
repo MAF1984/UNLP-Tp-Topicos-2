@@ -123,6 +123,8 @@ services:
       TEST_ADMIN_URL: postgresql+asyncpg://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-secret_password}@postgres:5432/postgres
       # Relay del Outbox hacia RabbitMQ (D9); las pruebas no lo activan
       OUTBOX_RELAY_ENABLED: "true"
+      # Cliente de Payments y Circuit Breaker (D8); los demás parámetros BREAKER_* tienen los valores de D8 por defecto
+      PAYMENTS_BASE_URL: ${PAYMENTS_BASE_URL:-http://payments:8000}
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PORT: 5672
       RABBITMQ_USER: ${RABBITMQ_USER:-guest}

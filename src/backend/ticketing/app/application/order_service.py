@@ -3,7 +3,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from app.application.ports import Clock, IdempotencyRequest, PaymentsClient, UnitOfWork
-from app.domain.errors import HoldExpired, HoldNotFound, PaymentsCallFailed
+from app.domain.errors import HoldExpired, HoldNotFound, PaymentsCallFailed, PaymentsRejected
 from app.domain.hold import HoldStatus
 from app.domain.identity import Identity
 from app.domain.ids import HoldId, OrderId, UserId
@@ -74,7 +74,7 @@ class OrderService:
             result = await self._payments.create_payment(
                 order_id=str(order.order_id), amount_minor=order.total.amount_minor, currency=order.total.currency
             )
-        except PaymentsCallFailed:
+        except (PaymentsCallFailed, PaymentsRejected):
             # La orden ya existe y sigue PENDING_PAYMENT: la resuelve la saga (reintento acotado o expiración).
             logger.warning("Falló la llamada a Payments", extra={"order_id": str(order.order_id)})
             return

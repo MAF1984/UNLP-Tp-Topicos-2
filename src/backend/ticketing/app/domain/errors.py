@@ -125,3 +125,15 @@ class IdempotencyInProgress(DomainError):
     def __init__(self, retry_after: int = 1, message: str | None = None):
         super().__init__(message)
         self.retry_after = max(1, int(retry_after))
+
+
+class PaymentsRejected(DomainError):
+    """Payments respondió 4xx: el servicio está sano, la solicitud fue rechazada (no cuenta como fallo del breaker)."""
+
+    code = "PAYMENTS_REJECTED"
+    default_message = "Payments rechazó la solicitud"
+
+    def __init__(self, status: int = 422, upstream_code: str | None = None, message: str | None = None):
+        super().__init__(message)
+        self.status = status
+        self.upstream_code = upstream_code

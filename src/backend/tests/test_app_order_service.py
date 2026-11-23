@@ -268,3 +268,22 @@ async def test_si_payments_falla_tras_persistir_la_orden_sigue_pendiente_y_se_re
     assert db.holds[hold.hold_id].status == HoldStatus.HELD
     assert db.holds[hold.hold_id].extension_count == 1
     assert db.outbox == []  # no hay compensación inmediata: la resuelve la saga
+
+
+@pytest.mark.asyncio
+async def test_si_payments_rechaza_con_4xx_la_orden_ya_persistida_sigue_pendiente(orders, holds, db, payments):
+    """
+    GIVEN un Payments que rechaza la solicitud con 4xx después de persistir la orden
+    WHEN se crea la orden
+    THEN responde 202 igual (no hay 500), la orden sigue PENDING_PAYMENT y el hold no se libera
+    """
+    from app.domain.errors import PaymentsRejected
+
+    hold = await _hold(holds, db=db)
+    payments.script.append(PaymentsRejected(status=422, upstream_code="IDEMPOTENCY_KEY_REUSED"))
+
+    result = await orders.create_order(ALICE, hold.hold_id)
+
+    assert result.status_code == 202 and result.body["status"] == "PENDING_PAYMENT"
+    assert db.orders[OrderId.parse(result.body["order_id"])].payment_id is None
+    assert db.holds[hold.hold_id].status == HoldStatus.HELD

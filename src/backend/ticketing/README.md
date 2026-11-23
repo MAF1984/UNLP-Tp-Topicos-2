@@ -56,4 +56,25 @@ docker compose run --rm ticketing pytest tests/<archivo>         # tests (base t
 docker compose run --rm ticketing ruff check .
 ```
 
+## Cliente de Payments y Circuit Breaker (D8)
+
+`app.state.payments_client` es un `PaymentsHttpClient` (httpx dedicado) decorado con un Circuit Breaker propio. Con el circuito
+abierto, `POST /orders` responde `503 PAYMENTS_UNAVAILABLE` con `Retry-After`, sin crear la orden ni consumir la clave. Un 2xx
+(incluido `202 UNKNOWN`) y un 4xx no cuentan como fallo; sí cuentan timeouts, errores de conexión y 5xx.
+
+| Variable | Por defecto | Efecto |
+|---|---|---|
+| `PAYMENTS_BASE_URL` | `http://payments:8000` | Dirección de Payments en la red de servicios |
+| `PAYMENTS_CALL_TIMEOUT_S` | `6` | Timeout de la llamada (5 s de pasarela + 1 s de margen) |
+| `PAYMENTS_MAX_CONNECTIONS` | `50` | Límite de conexiones y de llamadas concurrentes (bulkhead) |
+| `BREAKER_FAILURE_RATE` | `0.5` | Tasa de fallos que abre el circuito |
+| `BREAKER_WINDOW_SIZE` | `20` | Tamaño de la ventana deslizante de llamadas |
+| `BREAKER_MIN_CALLS` | `10` | Mínimo de llamadas en la ventana antes de evaluar la tasa |
+| `BREAKER_OPEN_SECONDS` | `30` | Duración del estado abierto |
+| `BREAKER_HALF_OPEN_PERMITS` | `3` | Llamadas de prueba en el estado semiabierto |
+| `BREAKER_PERMIT_TTL_S` | `15` | Tiempo tras el cual una reserva de permiso sin usar se devuelve |
+
+Un valor inválido (tasa fuera de (0, 1], ventana menor que el mínimo, etc.) hace fallar el arranque. Para observarlo en vivo:
+detener `payments` (`docker compose stop payments`), enviar compras hasta que el circuito abra y volver a iniciarlo.
+
 Variables: `DATABASE_URL` (rol `ticketing_svc`, limitado al esquema `ticketing`) y `DB_POOL_SIZE` (por defecto 20).
