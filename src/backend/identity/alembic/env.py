@@ -36,7 +36,6 @@ def run_migrations_offline() -> None:
 
 
 def do_run_migrations(connection) -> None:
-    connection.execute(sa.text("CREATE SCHEMA IF NOT EXISTS identity"))
     context.configure(
         connection=connection,
         target_metadata=target_metadata,
@@ -56,6 +55,8 @@ async def run_async_migrations() -> None:
         poolclass=pool.NullPool,
     )
     async with connectable.connect() as connection:
+        await connection.execute(sa.text("CREATE SCHEMA IF NOT EXISTS identity"))
+        await connection.commit()
         await connection.run_sync(do_run_migrations)
     await connectable.dispose()
 
