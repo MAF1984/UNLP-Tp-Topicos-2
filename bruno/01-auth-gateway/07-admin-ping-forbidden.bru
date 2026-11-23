@@ -1,0 +1,22 @@
+meta {
+  name: 07 Admin Ping Forbidden for Client (403)
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/admin/ping
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{clientAccessToken}}
+}
+
+tests {
+  test("status 403 FORBIDDEN_ROLE", function() {
+    expect(res.getStatus()).to.equal(403);
+    expect(res.getBody().error.code).to.equal("FORBIDDEN_ROLE");
+  });
+}

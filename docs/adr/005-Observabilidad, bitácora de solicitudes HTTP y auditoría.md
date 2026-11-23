@@ -1,6 +1,6 @@
 ## ADR 005: Observabilidad, bitácora de solicitudes HTTP y auditoría
 
-**Estado:** Aceptado (rev. 2) · **Fecha:** 15/11/2026 · **Etapa:** I
+**Estado:** Aceptado (rev. 3 — alineado con `01-auth-gateway`) · **Fecha:** 23/11/2026 · **Etapa:** I
 
 **Drivers:** el enunciado pide instrumentar cada solicitud HTTP (timer al recibirla, autenticación, registro de resultado y tiempo, respuesta); en un entorno distribuido, resolver incidentes y auditar acciones exige observabilidad estructurada.
 
@@ -35,4 +35,8 @@
 - Positivas: trazabilidad end-to-end, dashboards de rendimiento precisos y requisitos de retención diferenciados.
 - Negativas / riesgos: mayor volumen de almacenamiento; overhead mínimo de CPU por request; riesgo de registrar PII si falla la sanitización; la auditoría agrega una escritura a la transacción de negocio.
 
-**Criterio de verificación:** (1) toda respuesta, incluidas 401 y 500, genera exactamente una línea de log con `duration_ms` y `trace_id`; (2) una compra completa comparte el mismo `trace_id` en Gateway, Ticketing y Payments; (3) el test de sanitización no encuentra tokens, contraseñas ni PAN; (4) aprobar una devolución crea un registro de auditoría en la misma transacción y el rol de la aplicación no puede hacer UPDATE ni DELETE sobre `audit_log`; (5) el overhead del middleware es < 2 ms en p95 (supuesto).
+**Criterio de verificación:** (1) toda respuesta, incluidas 401 y 500, genera exactamente una línea de log con `duration_ms` y `trace_id`; (2) una compra completa comparte el mismo `trace_id` en Gateway, Ticketing y Payments; (3) el test de sanitización no encuentra tokens, contraseñas ni PAN; (4) aprobar una devolución o cambiar un rol crea un registro de auditoría en la misma transacción y el rol de la aplicación no puede hacer UPDATE ni DELETE sobre `audit_log`; (5) el overhead del middleware es < 2 ms en p95 (supuesto).
+
+**Actualizaciones rev. 3 (`01-auth-gateway`):**
+- **Campos finales de bitácora JSON del Gateway (middleware ASGI puro):** `timestamp` (ISO 8601 UTC), `service`, `request_id` (validado `^[A-Za-z0-9._-]{1,64}$`), `trace_id` (W3C `traceparent`), `user_id`, `role`, `method`, `path` (sin query string, conservado por el enunciado), `route` (plantilla), `status_code`, `duration_ms`, `auth_ms` y `outcome` (`OK`, `AUTH_FAILED`, `CLIENT_ERROR`, `SERVER_ERROR`, `ABORTED`).
+- **Auditoría en Etapa I (`01-auth-gateway`):** aplicada sobre `identity.audit_log` con rol de BD `identity_svc` con permiso exclusivo `SELECT, INSERT`. Los restantes microservicios adoptan el mismo patrón al implementarse.
