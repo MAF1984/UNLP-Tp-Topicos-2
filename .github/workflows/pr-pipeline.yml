@@ -68,10 +68,12 @@ jobs:
           pip install ruff import-linter openapi-spec-validator pyyaml pytest pytest-cov pytest-asyncio httpx
           pip install -r src/backend/gateway/requirements.txt
           pip install -r src/backend/identity/requirements.txt
+          pip install -r src/backend/ticketing/requirements.txt
+          pip install -r src/backend/payments/requirements.txt
 
       - name: Run Linters (Ruff & Import Linter)
         env:
-          PYTHONPATH: src/backend/gateway:src/backend/identity
+          PYTHONPATH: src/backend/gateway:src/backend/identity:src/backend/ticketing:src/backend/payments
         run: |
           ruff check .
           lint-imports
@@ -79,10 +81,12 @@ jobs:
       - name: Validate OpenAPI Contract
         run: |
           openapi-spec-validator docs/api/identity.openapi.yaml
+          openapi-spec-validator src/backend/ticketing/openapi.yaml
+          openapi-spec-validator src/backend/payments/openapi.yaml
 
       - name: Run Pytest with Coverage
         env:
-          PYTHONPATH: src/backend/gateway:src/backend/identity:src/backend/tests
+          PYTHONPATH: src/backend/gateway:src/backend/identity:src/backend/ticketing:src/backend/payments:src/backend/tests
           REQUIRE_INTEGRATION: "1"
           POSTGRES_HOST: localhost
           POSTGRES_PORT: 5432
@@ -96,7 +100,7 @@ jobs:
           RABBITMQ_HOST: localhost
           RABBITMQ_PORT: 5672
         run: |
-          pytest --cov=src/backend/gateway/gateway_app --cov=src/backend/identity/identity_app --cov-report=xml
+          pytest --cov=src/backend/gateway/gateway_app --cov=src/backend/identity/identity_app --cov=src/backend/ticketing/ticketing_app --cov=src/backend/payments/payments_app --cov-report=xml
 
       - name: Upload coverage report
         uses: actions/upload-artifact@v4
