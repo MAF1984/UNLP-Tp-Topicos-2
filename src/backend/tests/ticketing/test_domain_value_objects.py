@@ -108,7 +108,7 @@ def test_identity_es_inmutable_y_solo_el_cliente_compra():
     THEN solo CUSTOMER puede comprar (ADR 010) y la identidad no se puede mutar
     """
     user = str(uuid.uuid4())
-    assert Identity(user, Role.CUSTOMER).can_purchase
+    assert Identity(user, Role.CLIENT).can_purchase
     assert not Identity(user, Role.ADMIN).can_purchase
     assert not Identity(user, Role.EVENT_OWNER).can_purchase
     with pytest.raises(FrozenInstanceError):

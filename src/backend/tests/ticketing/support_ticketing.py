@@ -15,7 +15,8 @@ from datetime import datetime
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 
-# Los tests de Ticketing se omiten en Payments y en el CI del gateway.
+from tests.shared.jwt_factory import TestJWTFactory
+
 USER_A = "00000000-0000-0000-0000-00000000000a"
 USER_B = "00000000-0000-0000-0000-00000000000b"
 
@@ -74,10 +75,31 @@ async def seed_event(engine, event: SeededEvent) -> SeededEvent:
     return event
 
 
+# --------------------------------------------------------------------------- identidad (JWT ES256 de Identity)
+JWT_FACTORY = TestJWTFactory()  # un par de claves por proceso de tests; su JWKS lo sirve el verificador de los tests
+
+
+def bearer(user: str = USER_A, role: str = "client", **claims) -> dict[str, str]:
+    """Header Authorization con un JWT ES256 firmado por la fábrica de pruebas (kid, iss y aud válidos por defecto)."""
+    return {"Authorization": f"Bearer {JWT_FACTORY.mint(sub=user, role=role, **claims)}"}
+
+
+def make_test_token_verifier():
+    """Verificador real (JWKSVerifier) cuyo JWKS sale de la fábrica de pruebas, sin red."""
+    from ticketing_app.infrastructure.adapters.jwks_verifier import JWKSVerifier
+
+    async def fetch_jwks() -> dict:
+        return JWT_FACTORY.jwks()
+
+    return JWKSVerifier(jwks_fetcher=fetch_jwks, issuer=JWT_FACTORY.issuer, audience=JWT_FACTORY.audience)
+
+
 # --------------------------------------------------------------------------- HTTP
 @asynccontextmanager
-async def open_client(app):
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+async def open_client(app, user: str | None = USER_A):
+    """Cliente HTTP de la app; por defecto autenticado como el usuario A (user=None: sin Authorization)."""
+    headers = bearer(user) if user else {}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test", headers=headers) as c:
         c.app = app
         yield c
 

@@ -9,9 +9,9 @@ from ticketing_app.application.hold_service import HoldService
 from ticketing_app.application.order_service import OrderService
 from ticketing_app.application.payment_events_handler import PaymentEventsHandler
 from ticketing_app.application.payment_retry_service import PaymentRetryService
-from ticketing_app.application.ports import Clock, IdentityPort, PaymentsClient
+from ticketing_app.application.ports import Clock, PaymentsClient, TokenVerifierPort
 from ticketing_app.infrastructure.adapters.circuit_breaker import CircuitBreaker, CircuitBreakerPaymentsClient
-from ticketing_app.infrastructure.adapters.identity_header import HeaderIdentityAdapter
+from ticketing_app.infrastructure.adapters.jwks_verifier import JWKSVerifier
 from ticketing_app.infrastructure.adapters.payments_http_client import PaymentsHttpClient
 from ticketing_app.infrastructure.adapters.postgres.idempotency import PostgresIdempotencyStore
 from ticketing_app.infrastructure.adapters.postgres.uow import PostgresUnitOfWork
@@ -37,7 +37,7 @@ def _default_engine() -> AsyncEngine:
 
 def create_app(
     clock: Clock | None = None,
-    identity: IdentityPort | None = None,
+    token_verifier: TokenVerifierPort | None = None,
     engine: AsyncEngine | None = None,
     payments_client: PaymentsClient | None = None,
 ) -> FastAPI:
@@ -73,7 +73,9 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.clock = clock
-    app.state.identity = identity or HeaderIdentityAdapter()
+    app.state.token_verifier = token_verifier or JWKSVerifier(
+        issuer=os.getenv("JWT_ISSUER", "ticketera-identity"), audience=os.getenv("JWT_AUDIENCE", "ticketera-api")
+    )
     app.state.engine = engine
     app.state.payments_client = payments_client  # lo usa OrderService (tarea 10.2)
     if engine is not None:

@@ -10,6 +10,7 @@ from tests.ticketing.support_ticketing import (
     USER_B,
     active_allocations,
     assert_error,
+    bearer,
     hold_payload,
     insert_in_progress_key,
     make_event,
@@ -115,7 +116,7 @@ async def test_la_clave_de_otro_usuario_es_independiente(client, engine):
         "el replay del propio usuario debe devolver la respuesta almacenada"
     )
 
-    client.app.state.identity.set(USER_B)
+    client.headers.update(bearer(USER_B))
     second = await post_hold(client, hold_payload(event, seats=("A2",)), key)
 
     assert second.status_code == 201, second.text

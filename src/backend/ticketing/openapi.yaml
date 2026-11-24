@@ -4,17 +4,21 @@ info:
   version: 1.0.0
   description: |
     Contrato contract-first del servicio Ticketing (change 03-ticketing-checkout, design D13).
-    Solo alcanzable desde la red de servicios, por el Gateway. La identidad llega en los headers
-    internos X-User-Id / X-User-Role que el Gateway reescribe desde el JWT (D2).
+    Solo alcanzable desde la red de servicios, por el Gateway. Ticketing valida localmente el JWT ES256 de
+    Identity (Authorization: Bearer) contra su JWKS y solo admite el rol `client` en las rutas de compra
+    (ADR 010 rev. 3, D2); los headers X-User-* se ignoran.
     Los códigos de error siguen el cuerpo uniforme {code, message, request_id}.
 servers:
   - url: http://ticketing:8000
+security:
+  - bearerAuth: []
 paths:
   /health:
     get:
       summary: Sonda de salud
       operationId: health
       tags: [Health]
+      security: []
       responses:
         "200": {description: Servicio operativo}
         "503": {description: Algún componente no responde}
@@ -25,8 +29,6 @@ paths:
       tags: [Holds]
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
-        - $ref: "#/components/parameters/UserId"
-        - $ref: "#/components/parameters/UserRole"
         - $ref: "#/components/parameters/RequestId"
       requestBody:
         required: true
@@ -41,6 +43,7 @@ paths:
               schema: {$ref: "#/components/schemas/Hold"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
+        "503": {$ref: "#/components/responses/IdentityUnavailable"}
         "404": {$ref: "#/components/responses/NotFoundInventory"}
         "409": {$ref: "#/components/responses/HoldConflict"}
         "422": {$ref: "#/components/responses/HoldUnprocessable"}
@@ -57,8 +60,6 @@ paths:
           description: Versión del hold que el cliente conoce (lock optimista)
           schema: {type: integer, minimum: 1}
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
-        - $ref: "#/components/parameters/UserId"
-        - $ref: "#/components/parameters/UserRole"
         - $ref: "#/components/parameters/RequestId"
       responses:
         "200":
@@ -68,6 +69,7 @@ paths:
               schema: {$ref: "#/components/schemas/Hold"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
+        "503": {$ref: "#/components/responses/IdentityUnavailable"}
         "404":
           description: HOLD_NOT_FOUND (inexistente o de otro usuario)
           content:
@@ -94,8 +96,6 @@ paths:
       tags: [Orders]
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
-        - $ref: "#/components/parameters/UserId"
-        - $ref: "#/components/parameters/UserRole"
         - $ref: "#/components/parameters/RequestId"
       requestBody:
         required: true
@@ -128,7 +128,7 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "503":
-          description: PAYMENTS_UNAVAILABLE (circuit breaker abierto, fail closed)
+          description: PAYMENTS_UNAVAILABLE (circuit breaker abierto, fail closed) o IDENTITY_UNAVAILABLE (sin claves para validar el token)
           headers:
             Retry-After: {$ref: "#/components/headers/RetryAfter"}
           content:
@@ -141,8 +141,6 @@ paths:
       tags: [Orders]
       parameters:
         - {name: order_id, in: path, required: true, schema: {type: string, format: uuid}}
-        - $ref: "#/components/parameters/UserId"
-        - $ref: "#/components/parameters/UserRole"
         - $ref: "#/components/parameters/RequestId"
       responses:
         "200":
@@ -152,12 +150,19 @@ paths:
               schema: {$ref: "#/components/schemas/Order"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
+        "503": {$ref: "#/components/responses/IdentityUnavailable"}
         "404":
           description: ORDER_NOT_FOUND (inexistente o de otro usuario)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT ES256 emitido por Identity (iss ticketera-identity, aud ticketera-api, claim role)
   parameters:
     IdempotencyKey:
       name: Idempotency-Key
@@ -173,18 +178,6 @@ components:
         UUID v4. Opcional en DELETE /holds/{hold_id} (la operación ya está protegida por If-Match); si llega se aplica la
         misma semántica de idempotencia que en los POST. Una clave presente pero inválida responde 422.
       schema: {type: string, format: uuid}
-    UserId:
-      name: X-User-Id
-      in: header
-      required: true
-      description: UUID del usuario (sub del JWT), reescrito por el Gateway
-      schema: {type: string, format: uuid}
-    UserRole:
-      name: X-User-Role
-      in: header
-      required: true
-      description: Rol del usuario; las rutas de compra solo admiten CUSTOMER
-      schema: {type: string, enum: [CUSTOMER, EVENT_OWNER, ADMIN]}
     RequestId:
       name: X-Request-ID
       in: header
@@ -197,12 +190,17 @@ components:
       schema: {type: integer, minimum: 1}
   responses:
     Unauthorized:
-      description: UNAUTHENTICATED (faltan o son inválidos los headers X-User-Id / X-User-Role)
+      description: UNAUTHENTICATED (falta el token Bearer o es inválido por firma, emisor, audiencia, vencimiento, claims o rol desconocido)
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    IdentityUnavailable:
+      description: IDENTITY_UNAVAILABLE (no hay claves en caché y no se pudo obtener el JWKS de Identity)
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
     Forbidden:
-      description: FORBIDDEN (el rol no puede comprar; solo CUSTOMER)
+      description: FORBIDDEN (el rol del token no puede comprar; solo `client`)
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
@@ -233,6 +231,7 @@ components:
           example: SEAT_UNAVAILABLE
           enum:
             - UNAUTHENTICATED
+            - IDENTITY_UNAVAILABLE
             - FORBIDDEN
             - VALIDATION_ERROR
             - IF_MATCH_REQUIRED

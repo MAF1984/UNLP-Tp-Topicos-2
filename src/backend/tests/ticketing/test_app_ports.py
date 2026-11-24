@@ -16,7 +16,7 @@ PORT_NAMES = [
     "RefundRepository",
     "IdempotencyStore",
     "PaymentsClient",
-    "IdentityPort",
+    "TokenVerifierPort",
     "Outbox",
     "InboxGuard",
     "Clock",

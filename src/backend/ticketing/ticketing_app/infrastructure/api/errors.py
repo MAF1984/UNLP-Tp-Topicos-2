@@ -9,6 +9,7 @@ from ticketing_app.domain.errors import DomainError
 STATUS_BY_CODE = {
     "UNAUTHENTICATED": 401,
     "FORBIDDEN": 403,
+    "IDENTITY_UNAVAILABLE": 503,
     "HOLD_NOT_FOUND": 404,
     "ORDER_NOT_FOUND": 404,
     "SEAT_NOT_FOUND": 404,

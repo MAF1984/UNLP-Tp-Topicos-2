@@ -7,6 +7,7 @@ import pytest
 from tests.ticketing.support_ticketing import (
     USER_B,
     assert_error,
+    bearer,
     hold_payload,
     make_event,
     make_fake_payments_client,
@@ -33,7 +34,7 @@ async def test_orden_sobre_hold_ajeno_responde_404(make_app, engine):
     """
     async with open_client(make_app(payments_client=make_fake_payments_client())) as client:
         hold_id = await _make_hold(client, engine)
-        client.app.state.identity.set(USER_B)
+        client.headers.update(bearer(USER_B))
 
         resp = await post_order(client, hold_id)
 
@@ -126,7 +127,7 @@ async def test_consultar_orden_ajena_responde_404(make_app, engine):
         hold_id = await _make_hold(client, engine)
         created = await post_order(client, hold_id)
         assert created.status_code == 202, created.text
-        client.app.state.identity.set(USER_B)
+        client.headers.update(bearer(USER_B))
 
         resp = await client.get(f"/orders/{created.json()['order_id']}")
 

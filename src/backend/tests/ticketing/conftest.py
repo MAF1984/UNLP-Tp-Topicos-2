@@ -2,7 +2,6 @@
 
 import pytest
 import pytest_asyncio
-from httpx import ASGITransport, AsyncClient
 
 from tests.shared import pg_harness
 
@@ -38,18 +37,17 @@ def make_app(clock, engine):
     """Fábrica de app con FakeClock y el motor de pruebas; acepta overrides."""
 
     def _make(**overrides):
-        from tests.ticketing.support_ticketing import USER_A
-        from ticketing_app.infrastructure.adapters.identity_fake import FakeIdentityAdapter
+        from tests.ticketing.support_ticketing import make_test_token_verifier
         from ticketing_app.main import create_app
 
-        return create_app(**{"clock": clock, "engine": engine, "identity": FakeIdentityAdapter(user_id=USER_A), **overrides})
+        return create_app(**{"clock": clock, "engine": engine, "token_verifier": make_test_token_verifier(), **overrides})
 
     return _make
 
 
 @pytest_asyncio.fixture
 async def client(make_app):
-    app = make_app()
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
-        c.app = app
+    from tests.ticketing.support_ticketing import open_client
+
+    async with open_client(make_app()) as c:  # autenticado como el usuario A
         yield c

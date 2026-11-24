@@ -37,13 +37,13 @@ async def test_select_1_en_base_de_pruebas(engine):
 @pytest.mark.asyncio
 async def test_app_factory_inyecta_fakes(client, clock):
     """
-    GIVEN la fábrica de app con FakeClock (y FakeIdentityAdapter en Ticketing)
+    GIVEN la fábrica de app con FakeClock (y el JWKSVerifier de pruebas en Ticketing)
     WHEN se invoca GET /health
     THEN la app usa los fakes inyectados y el middleware agrega X-Request-ID
     """
     assert client.app.state.clock is clock
-    from ticketing_app.infrastructure.adapters.identity_fake import FakeIdentityAdapter
+    from ticketing_app.infrastructure.adapters.jwks_verifier import JWKSVerifier
 
-    assert isinstance(client.app.state.identity, FakeIdentityAdapter)
+    assert isinstance(client.app.state.token_verifier, JWKSVerifier)
     response = await client.get("/health")
     assert "x-request-id" in response.headers

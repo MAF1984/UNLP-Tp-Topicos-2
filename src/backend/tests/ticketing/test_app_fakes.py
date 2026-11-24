@@ -19,7 +19,6 @@ from tests.ticketing.fakes_ticketing import (
 from ticketing_app.application.ports import (
     Clock,
     IdempotencyRequest,
-    IdentityPort,
     InboxGuard,
     Outbox,
     PaymentsClient,
@@ -41,7 +40,6 @@ from ticketing_app.domain.ids import HoldId, OrderId, SeatId, UserId, ZoneId
 from ticketing_app.domain.money import Money
 from ticketing_app.domain.order import Order
 from ticketing_app.domain.refund import Refund
-from ticketing_app.infrastructure.adapters.identity_fake import FakeIdentityAdapter
 
 EVENT = uuid.uuid4()
 
@@ -70,15 +68,6 @@ def test_fake_clock_cumple_el_puerto_y_controla_el_tiempo():
     before = clock.now()
     assert clock.now() == before and before.utcoffset() == timedelta(0)
     assert clock.advance(minutes=1) == before + timedelta(minutes=1)
-
-
-def test_fake_identity_cumple_el_puerto_y_es_configurable():
-    """GIVEN FakeIdentityAdapter WHEN se cambia la identidad THEN current() devuelve la configurada"""
-    fake = FakeIdentityAdapter()
-    assert isinstance(fake, IdentityPort)
-    other = str(uuid.uuid4())
-    fake.set(other)
-    assert fake.current(request=None).user_id == other  # type: ignore[arg-type]
 
 
 # ------------------------------------------------------------------ repositorios

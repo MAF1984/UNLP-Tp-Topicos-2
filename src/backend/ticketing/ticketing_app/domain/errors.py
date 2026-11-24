@@ -88,7 +88,7 @@ class ZoneNotFound(DomainError):
 
 class Unauthenticated(DomainError):
     code = "UNAUTHENTICATED"
-    default_message = "Falta o es inválida la identidad del request"
+    default_message = "Falta o es inválido el token de acceso"
 
 
 class Forbidden(DomainError):
@@ -144,3 +144,10 @@ class HoldHasOrder(DomainError):
 
     code = "HOLD_HAS_ORDER"
     default_message = "El hold ya tiene una orden asociada y no se puede liberar"
+
+
+class AuthUnavailable(DomainError):
+    """No se pudo obtener el JWKS de Identity y no hay claves en caché: no se puede validar (503, no 401)."""
+
+    code = "IDENTITY_UNAVAILABLE"
+    default_message = "No se pudo validar el token porque Identity no está disponible"

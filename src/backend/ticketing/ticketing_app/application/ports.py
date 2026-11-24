@@ -6,8 +6,6 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 
-from starlette.requests import Request
-
 from ticketing_app.domain.hold import Hold, HoldStatus
 from ticketing_app.domain.identity import Identity
 from ticketing_app.domain.ids import HoldId, OrderId, SeatId, ZoneId
@@ -37,12 +35,12 @@ class Clock(ABC):
         """Instante actual, con zona horaria UTC."""
 
 
-class IdentityPort(ABC):
-    """Puerto de identidad (D2). El runtime lo implementará leyendo los headers del Gateway."""
+class TokenVerifierPort(ABC):
+    """Puerto de autenticación (D2, ADR 010 rev. 3): valida localmente el JWT de Identity y devuelve la identidad."""
 
     @abstractmethod
-    def current(self, request: Request) -> Identity:
-        """Identidad del request; lanza error de autenticación si no hay."""
+    async def verify(self, token: str) -> Identity:
+        """Identidad del token. Lanza Unauthenticated si es inválido y AuthUnavailable si no se puede validar."""
 
 
 # --------------------------------------------------------------------------- inventario (ADR 011)

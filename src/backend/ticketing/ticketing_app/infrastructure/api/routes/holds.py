@@ -5,9 +5,9 @@ from pydantic import BaseModel, Field
 
 from ticketing_app.application.hold_service import HoldService
 from ticketing_app.application.views import hold_view
-from ticketing_app.domain.errors import Forbidden, IfMatchRequired, InvalidRequest
-from ticketing_app.domain.identity import Identity
+from ticketing_app.domain.errors import IfMatchRequired, InvalidRequest
 from ticketing_app.domain.ids import HoldId, SeatId, ZoneId
+from ticketing_app.infrastructure.api.auth import purchaser
 from ticketing_app.infrastructure.api.idempotency import run_idempotent
 
 router = APIRouter(tags=["Holds"])
@@ -24,16 +24,9 @@ class CreateHoldRequest(BaseModel):
     zones: list[ZoneItem] = Field(default_factory=list, max_length=10)
 
 
-def _purchaser(request: Request) -> Identity:
-    identity = request.app.state.identity.current(request)
-    if not identity.can_purchase:
-        raise Forbidden()
-    return identity
-
-
 @router.post("/holds", status_code=201, summary="Crear un hold de asientos y/o cupos de zona")
 async def create_hold(request: Request, body: CreateHoldRequest):
-    identity = _purchaser(request)
+    identity = await purchaser(request)
     service: HoldService = request.app.state.hold_service
 
     async def action(idempotency):
@@ -54,7 +47,7 @@ async def create_hold(request: Request, body: CreateHoldRequest):
 
 @router.delete("/holds/{hold_id}", summary="Liberar un hold (If-Match con la versión vigente)")
 async def release_hold(request: Request, hold_id: uuid.UUID, if_match: str | None = Header(default=None)):
-    identity = _purchaser(request)
+    identity = await purchaser(request)
     try:
         expected_version = int((if_match or "").strip('"'))
     except ValueError as error:

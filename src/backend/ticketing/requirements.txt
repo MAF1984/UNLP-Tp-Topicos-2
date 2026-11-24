@@ -6,6 +6,7 @@ sqlalchemy[asyncio]>=2.0.35
 asyncpg>=0.29.0
 alembic>=1.13.0
 aio-pika>=9.4.0
+pyjwt[crypto]>=2.9.0
 # Calidad y pruebas (el desarrollo es solo en Docker)
 pytest>=8.3.0
 pytest-asyncio>=0.24.0
