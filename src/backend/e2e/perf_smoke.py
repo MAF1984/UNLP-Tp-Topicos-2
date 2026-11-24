@@ -1,6 +1,6 @@
 """Prueba de humo de rendimiento (tarea 12.4): p95 de POST /holds y POST /orders contra el stack real, por el Gateway.
 
-Cada solicitud usa un usuario distinto (los límites por usuario no interfieren) y compra 1 entrada de la zona general.
+Cada solicitud usa un cliente distinto (registrado y con login real en Identity) (los límites por usuario no interfieren) y compra 1 entrada de la zona general.
 POST /orders incluye la llamada a Payments con el mock en `success` (sin latencia de pasarela real). Metas del ADR 012:
 POST /holds p95 < 400 ms y POST /orders p95 < 800 ms. Sale con 1 si alguna no se cumple.
 Uso: python perf_smoke.py [solicitudes] [hilos]
@@ -22,12 +22,11 @@ GENERAL_ZONE = "44444444-4444-4444-8444-444444444444"
 TARGETS_MS = {"POST /holds": 400, "POST /orders": 800}
 
 
-def call(method: str, path: str, user: str, body: dict) -> tuple[int, dict, float]:
-    request = urllib.request.Request(
-        GATEWAY + path, method=method, data=json.dumps(body).encode(),
-        headers={"Content-Type": "application/json", "Authorization": f"Bearer dev:{user}:CUSTOMER",
-                 "Idempotency-Key": str(uuid.uuid4())},
-    )
+def call(method: str, path: str, token: str | None, body: dict) -> tuple[int, dict, float]:
+    headers = {"Content-Type": "application/json", "Idempotency-Key": str(uuid.uuid4())}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    request = urllib.request.Request(GATEWAY + path, method=method, data=json.dumps(body).encode(), headers=headers)
     started = time.perf_counter()
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
@@ -41,13 +40,23 @@ def p95(samples: list[float]) -> float:
     return statistics.quantiles(samples, n=100, method="inclusive")[94]
 
 
-def hold(user: str):
-    return call("POST", "/holds", user, {"event_id": EVENT_ID, "zones": [{"section_id": GENERAL_ZONE, "quantity": 1}]})
+def sign_up_and_log_in(_: int) -> str:
+    """Un cliente real de Identity por solicitud (registro + login por el Gateway); no se mide."""
+    email, password = f"perf-{uuid.uuid4().hex}@example.com", "Perf-Password-123!"
+    call("POST", "/auth/register", None, {"email": email, "password": password, "role": "client"})
+    status, tokens, _ = call("POST", "/auth/login", None, {"email": email, "password": password})
+    if status != 200:
+        raise SystemExit(f"FALLO: login devolvió {status}: {tokens}")
+    return tokens["access_token"]
+
+
+def hold(token: str):
+    return call("POST", "/holds", token, {"event_id": EVENT_ID, "zones": [{"section_id": GENERAL_ZONE, "quantity": 1}]})
 
 
 def main(requests: int, workers: int) -> int:
-    users = [str(uuid.uuid4()) for _ in range(requests)]
     with ThreadPoolExecutor(workers) as pool:
+        users = list(pool.map(sign_up_and_log_in, range(requests)))
         holds = list(pool.map(hold, users))
         bad = [r for r in holds if r[0] != 201]
         if bad:

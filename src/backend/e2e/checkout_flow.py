@@ -15,17 +15,17 @@ import uuid
 
 GATEWAY = os.getenv("GATEWAY_URL", "http://gateway:8000")
 EVENT_ID = "11111111-1111-4111-8111-111111111111"
-USER = "22222222-2222-2222-2222-222222222222"
-AUTH = {"Authorization": f"Bearer dev:{USER}:CUSTOMER"}
+PASSWORD = "E2e-Password-123!"
 # escenario -> (estado final esperado de la orden, hay tickets)
 EXPECTED = {"success": ("PAID", True), "reject": ("FAILED", False), "timeout": ("PAID", True),
             "late_confirmation": ("PAID", True), "timeout_failed": ("FAILED", False)}
 
 
-def call(method: str, path: str, body: dict | None = None, headers: dict | None = None):
+def call(method: str, path: str, body: dict | None = None, headers: dict | None = None, token: str | None = None):
+    auth = {"Authorization": f"Bearer {token}"} if token else {}
     request = urllib.request.Request(
         GATEWAY + path, method=method, data=json.dumps(body).encode() if body is not None else None,
-        headers={"Content-Type": "application/json", **AUTH, **(headers or {})},
+        headers={"Content-Type": "application/json", **auth, **(headers or {})},
     )
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
@@ -34,9 +34,21 @@ def call(method: str, path: str, body: dict | None = None, headers: dict | None 
         return error.code, json.loads(error.read() or b"{}")
 
 
-def hold_seat(seat: str):
+def sign_up_and_log_in(scenario: str) -> str:
+    """Registra un cliente nuevo en Identity (por el Gateway) y devuelve su access_token (JWT ES256 real)."""
+    email = f"e2e-{scenario}-{uuid.uuid4().hex[:8]}@example.com"
+    status, body = call("POST", "/auth/register", {"email": email, "password": PASSWORD, "role": "client"})
+    if status != 201:
+        fail(scenario, f"POST /auth/register devolvió {status}: {body}")
+    status, tokens = call("POST", "/auth/login", {"email": email, "password": PASSWORD})
+    if status != 200 or not tokens.get("access_token"):
+        fail(scenario, f"POST /auth/login devolvió {status}: {tokens}")
+    return tokens["access_token"]
+
+
+def hold_seat(seat: str, token: str):
     body = {"event_id": EVENT_ID, "seat_ids": [seat]}
-    return call("POST", "/holds", body, {"Idempotency-Key": str(uuid.uuid4())})
+    return call("POST", "/holds", body, {"Idempotency-Key": str(uuid.uuid4())}, token)
 
 
 def fail(scenario: str, reason: str):
@@ -47,16 +59,20 @@ def fail(scenario: str, reason: str):
 def main(scenario: str, seat_number: int) -> None:
     expected_status, expects_tickets = EXPECTED[scenario]
     seat = f"a0000000-0000-4000-8000-{seat_number:012d}"
-    status, hold = hold_seat(seat)
+    token = sign_up_and_log_in(scenario)
+    status, me = call("GET", "/auth/me", token=token)
+    if status != 200 or me.get("role") != "client":
+        fail(scenario, f"GET /auth/me devolvió {status}: {me}")
+    status, hold = hold_seat(seat, token)
     if status != 201:
         fail(scenario, f"POST /holds devolvió {status}: {hold}")
-    status, order = call("POST", "/orders", {"hold_id": hold["hold_id"]}, {"Idempotency-Key": str(uuid.uuid4())})
+    status, order = call("POST", "/orders", {"hold_id": hold["hold_id"]}, {"Idempotency-Key": str(uuid.uuid4())}, token)
     if status != 202 or order.get("status") != "PENDING_PAYMENT":
         fail(scenario, f"POST /orders debía dar 202 PENDING_PAYMENT y dio {status}: {order}")
 
     deadline, final = time.monotonic() + 45, {}
     while time.monotonic() < deadline:
-        _, final = call("GET", f"/orders/{order['order_id']}")
+        _, final = call("GET", f"/orders/{order['order_id']}", token=token)
         if final.get("status") != "PENDING_PAYMENT":
             break
         time.sleep(1)
@@ -67,13 +83,37 @@ def main(scenario: str, seat_number: int) -> None:
         fail(scenario, f"tickets: {len(tickets)} (se esperaba {'al menos uno' if expects_tickets else 'ninguno'})")
     detail = f"tickets={len(tickets)}"
     if expected_status == "FAILED":  # el hold se liberó: el mismo asiento se puede volver a retener
-        status, again = hold_seat(seat)
+        status, again = hold_seat(seat, token)
         if status != 201:
             fail(scenario, f"el asiento no quedó libre tras el fallo: {status} {again}")
-        call("DELETE", f"/holds/{again['hold_id']}", headers={"If-Match": str(again["version"])})
+        call("DELETE", f"/holds/{again['hold_id']}", headers={"If-Match": str(again["version"])}, token=token)
         detail += " asiento_liberado=si"
     print(f"OK {scenario}: orden {final['status']} {detail}")
 
 
+def security_checks() -> None:
+    """Con Identity real: sin token 401; un admin no compra (403 del Gateway); un X-User-Id falso se ignora."""
+    status, body = call("POST", "/holds", {"event_id": EVENT_ID, "seat_ids": []})
+    if status != 401:
+        fail("seguridad", f"sin token se esperaba 401 y dio {status}: {body}")
+    status, tokens = call("POST", "/auth/login", {
+        "email": os.getenv("BOOTSTRAP_ADMIN_EMAIL", "admin@ticketera.local"),
+        "password": os.getenv("BOOTSTRAP_ADMIN_PASSWORD", "AdminSecret123!"),
+    })
+    if status != 200:
+        fail("seguridad", f"el login del admin bootstrap devolvió {status}: {tokens}")
+    status, body = call("POST", "/holds", {"event_id": EVENT_ID, "seat_ids": []}, token=tokens["access_token"])
+    if status != 403:
+        fail("seguridad", f"un admin no compra: se esperaba 403 y dio {status}: {body}")
+    token = sign_up_and_log_in("seguridad")
+    status, body = call("GET", f"/orders/{uuid.uuid4()}", token=token, headers={"X-User-Id": str(uuid.uuid4())})
+    if status != 404:
+        fail("seguridad", f"una orden inexistente debía dar 404 y dio {status}: {body}")
+    print("OK seguridad: sin token 401, un admin no compra (403) y el X-User-Id del cliente se ignora")
+
+
 if __name__ == "__main__":
-    main(sys.argv[1], int(sys.argv[2]))
+    if sys.argv[1] == "seguridad":
+        security_checks()
+    else:
+        main(sys.argv[1], int(sys.argv[2]))
