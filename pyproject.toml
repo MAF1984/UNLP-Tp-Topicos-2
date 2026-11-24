@@ -7,10 +7,20 @@ dependencies = []
 
 [tool.pytest.ini_options]
 minversion = "7.0"
-pythonpath = ["src/backend/gateway"]
+pythonpath = [
+    "src/backend/gateway",
+    "src/backend/identity",
+    "src/backend/ticketing",
+    "src/backend/payments",
+    "src/backend/tests",
+]
 testpaths = ["src/backend/tests"]
 asyncio_mode = "strict"
 asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "integration: pruebas contra PostgreSQL real (se omiten en local si no hay BD salvo REQUIRE_INTEGRATION=1)",
+    "adr_criteria: criterios de verificación de los ADR 002 y 009 (tarea 12.2), pytest -m adr_criteria",
+]
 
 [tool.ruff]
 target-version = "py312"
@@ -22,15 +32,72 @@ select = ["E", "F", "I", "UP", "B", "ASYNC"]
 ignore = ["B008"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["app", "main", "tests"]
+known-first-party = ["gateway_app", "identity_app", "ticketing_app", "payments_app", "tests"]
 # El directorio alembic/ de cada servicio no debe confundirse con la librería
 known-third-party = ["alembic"]
 
 [tool.ruff.lint.per-file-ignores]
-# El gateway (E0) precede a estas reglas; no se modifica en este change.
-"src/backend/gateway/**" = ["I", "B905", "ASYNC109"]
+# Gateway e Identity (change 01) preceden a estas reglas: no se modifican en este change.
+"src/backend/gateway/**" = ["I", "UP", "B", "ASYNC", "E501"]
+"src/backend/identity/**" = ["I", "UP", "B", "ASYNC", "E501"]
+"src/backend/tests/gateway/**" = ["I", "UP", "B", "ASYNC", "E501"]
+"src/backend/tests/identity/**" = ["I", "UP", "B", "ASYNC", "E501"]
+"src/backend/tests/shared/**" = ["I", "UP", "B", "ASYNC", "E501"]
+"src/backend/tests/e2e/**" = ["I", "UP", "B", "ASYNC", "E501"]
 # Tests: líneas largas por SQL embebido y docstrings GIVEN/WHEN/THEN
 "**/tests/**" = ["E501"]
 # Adaptadores con SQL embebido: las sentencias largas se leen mejor en una sola línea
 "**/adapters/postgres/**" = ["E501"]
 "**/adapters/catalog_seed_fake.py" = ["E501"]
+
+[tool.importlinter]
+root_packages = ["gateway_app", "identity_app", "ticketing_app", "payments_app"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Gateway domain sin dependencias de frameworks"
+type = "forbidden"
+source_modules = ["gateway_app.domain"]
+forbidden_modules = ["fastapi", "starlette", "sqlalchemy", "sqlmodel", "httpx", "jwt", "argon2"]
+
+[[tool.importlinter.contracts]]
+name = "Gateway application sin dependencias de infrastructure"
+type = "forbidden"
+source_modules = ["gateway_app.application"]
+forbidden_modules = ["gateway_app.infrastructure", "fastapi", "starlette", "sqlalchemy", "sqlmodel"]
+
+[[tool.importlinter.contracts]]
+name = "Identity domain sin dependencias de frameworks"
+type = "forbidden"
+source_modules = ["identity_app.domain"]
+forbidden_modules = ["fastapi", "starlette", "sqlalchemy", "sqlmodel", "httpx", "jwt", "argon2"]
+
+[[tool.importlinter.contracts]]
+name = "Identity application sin dependencias de infrastructure"
+type = "forbidden"
+source_modules = ["identity_app.application"]
+forbidden_modules = ["identity_app.infrastructure", "fastapi", "starlette", "sqlalchemy", "sqlmodel"]
+
+[[tool.importlinter.contracts]]
+name = "Ticketing domain sin dependencias de frameworks"
+type = "forbidden"
+source_modules = ["ticketing_app.domain"]
+forbidden_modules = ["fastapi", "starlette", "sqlalchemy", "sqlmodel", "httpx", "jwt", "asyncpg", "aio_pika"]
+
+[[tool.importlinter.contracts]]
+name = "Ticketing application sin dependencias de infrastructure"
+type = "forbidden"
+source_modules = ["ticketing_app.application"]
+forbidden_modules = ["ticketing_app.infrastructure", "fastapi", "starlette", "sqlalchemy", "httpx", "asyncpg", "aio_pika"]
+
+[[tool.importlinter.contracts]]
+name = "Payments domain sin dependencias de frameworks"
+type = "forbidden"
+source_modules = ["payments_app.domain"]
+forbidden_modules = ["fastapi", "starlette", "sqlalchemy", "sqlmodel", "httpx", "jwt", "asyncpg", "aio_pika"]
+
+[[tool.importlinter.contracts]]
+name = "Payments application sin dependencias de infrastructure"
+type = "forbidden"
+source_modules = ["payments_app.application"]
+forbidden_modules = ["payments_app.infrastructure", "fastapi", "starlette", "sqlalchemy", "httpx", "asyncpg", "aio_pika"]

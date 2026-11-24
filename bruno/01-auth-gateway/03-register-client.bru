@@ -1,0 +1,31 @@
+meta {
+  name: 03 Register Client
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/auth/register
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "{{clientEmail}}",
+    "password": "{{clientPassword}}",
+    "role": "client"
+  }
+}
+
+script:post-response {
+  if (res.getStatus() === 201) {
+    bru.setVar("clientUserId", res.getBody().id);
+  }
+}
+
+tests {
+  test("status 201 or 409 if re-run", function() {
+    expect([201, 409]).to.include(res.getStatus());
+  });
+}

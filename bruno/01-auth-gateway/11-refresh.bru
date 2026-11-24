@@ -1,0 +1,30 @@
+meta {
+  name: 11 Refresh Token Rotation
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{baseUrl}}/auth/refresh
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "refresh_token": "{{clientRefreshToken}}"
+  }
+}
+
+script:post-response {
+  if (res.getStatus() === 200) {
+    bru.setVar("clientAccessToken", res.getBody().access_token);
+    bru.setVar("clientRefreshToken", res.getBody().refresh_token);
+  }
+}
+
+tests {
+  test("status 200 rotated", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

@@ -23,7 +23,7 @@ context: |
   - Ramas principales: main y Development (ambas protegidas, prohibido push directo).
   - Ramas de cambio: E{N}-feature/<nombre-del-cambio> (partiendo de Development).
   - Commits: Conventional Commits obligatorios.
-  - Pull Requests: Requiere CI en verde (tests + linters) y 2 aprobaciones (revisor IA + humano).
+  - Pull Requests: Requiere CI en verde (tests + linters), 2 aprobaciones (revisor IA + humano) y analisis de codigo estatico con SonarCloud.
 
 rules:
   proposal:

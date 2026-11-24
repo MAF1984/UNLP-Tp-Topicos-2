@@ -1,0 +1,9 @@
+{
+  "version": "1",
+  "name": "01-auth-gateway",
+  "type": "collection",
+  "ignore": [
+    "node_modules",
+    ".git"
+  ]
+}

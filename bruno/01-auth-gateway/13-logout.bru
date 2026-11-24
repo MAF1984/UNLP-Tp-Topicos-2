@@ -1,0 +1,27 @@
+meta {
+  name: 13 Logout Client (204)
+  type: http
+  seq: 13
+}
+
+post {
+  url: {{baseUrl}}/auth/logout
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{clientAccessToken}}
+}
+
+body:json {
+  {
+    "refresh_token": "{{clientRefreshToken}}"
+  }
+}
+
+tests {
+  test("status 204", function() {
+    expect(res.getStatus()).to.equal(204);
+  });
+}

@@ -1,1 +1,2 @@
 -r gateway/requirements.txt
+-r identity/requirements.txt
