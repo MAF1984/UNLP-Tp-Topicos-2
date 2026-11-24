@@ -1,6 +1,6 @@
 ## ADR 009: Pagos, Saga y Outbox
 
-**Estado:** Propuesto · **Fecha:** 15/11/2026 · **Etapa:** I (pagos, Outbox, inbox) y III (reembolsos, conciliación)
+**Estado:** Aceptado (alineado con `03-ticketing-checkout`) · **Fecha:** 23/11/2026 · **Etapa:** I (pagos, Outbox, inbox) y III (reembolsos, conciliación)
 
 **Drivers:** el enunciado pide manejo de fallos parciales y consistencia eventual; hay que integrar una pasarela externa de forma segura, sin que los datos de tarjeta toquen los servicios propios, y entregar eventos de forma confiable.
 
