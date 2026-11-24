@@ -105,7 +105,7 @@ jobs:
           RABBITMQ_HOST: localhost
           RABBITMQ_PORT: 5672
         run: |
-          pytest --cov=src/backend/gateway/gateway_app --cov=src/backend/identity/identity_app --cov=src/backend/catalog/catalog_app --cov=src/backend/ticketing/ticketing_app --cov=src/backend/payments/payments_app --cov-report=xml
+          pytest --cov=src/backend --cov-report=xml
 
       - name: Upload coverage report
         uses: actions/upload-artifact@v4

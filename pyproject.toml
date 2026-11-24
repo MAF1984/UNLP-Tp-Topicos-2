@@ -23,6 +23,15 @@ markers = [
     "adr_criteria: criterios de verificación de los ADR 002 y 009 (tarea 12.2), pytest -m adr_criteria",
 ]
 
+[tool.coverage.run]
+source = ["src/backend"]
+omit = [
+    "*/tests/*",
+    "*/alembic/*",
+    "*/scripts/*",
+    "src/backend/e2e/*",
+]
+
 [tool.ruff]
 target-version = "py312"
 line-length = 120
