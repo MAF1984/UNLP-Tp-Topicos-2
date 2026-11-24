@@ -29,7 +29,7 @@ de otra sección, mirá `git log` y `tasks.md`: la verdad está ahí; este archi
 | 12 Integración y cierre | hecha (12.6: ADR 009 a *Aceptado*; el 011 y el 010 ya lo estaban) | `9d675d2` y `411c586` |
 | 13 Ajuste por ADR 010 rev. 3 y estructura de Development | hecha | merge `037bad1`, `c1d7f7d`, `4df26bd`, `053f6b2`, `d1006a4` |
 | Merge de `02-catalog-events` (PR 6) | hecho | `17033ad` |
-| Archivado | `openspec archive` hecho: `openspec/changes/archive/2026-11-23-03-ticketing-checkout/` | ver `git log` |
+| Archivado | `openspec archive` hecho: `openspec/changes/archive/2026-11-23-03-ticketing-checkout/` | `4a835f7` |
 
 ## Tests (todo vía Docker)
 
