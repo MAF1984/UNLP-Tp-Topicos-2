@@ -131,11 +131,19 @@ jobs:
     name: Gemini PR Review
     needs: sonarcloud
     runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: sshnaidm/gemini-code-review-action@v2
-        with:
-          gemini-key: ${{ secrets.GEMINI_API_KEY }}
-          model: "gemini-flash-lite-latest"
+      - name: Run Filtered Gemini PR Review
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GEMINI_MODEL: "gemini-2.5-flash"
+          MAX_DIFF_CHARS: "30000"
+        run: python3 scripts/ci/gemini_pr_review.py
