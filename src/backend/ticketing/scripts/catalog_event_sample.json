@@ -1,0 +1,33 @@
+{
+  "message_id": "0f3c1a54-7a3e-4d0e-9a41-6f1b7a2d9c01",
+  "type": "catalog.event.published.v1",
+  "version": 1,
+  "occurred_at": "2026-11-22T12:00:00Z",
+  "trace_id": "5b2c8f0e-3c0a-4e7e-8d57-1f6a9b6e0c11",
+  "payload": {
+    "event_id": "11111111-1111-4111-8111-111111111111",
+    "owner_id": "22222222-2222-4222-8222-222222222222",
+    "currency": "ARS",
+    "limits": {"max_seats_per_order": 6, "max_zone_qty_per_order": 8},
+    "hold_ttl_seconds": 600,
+    "sections": [
+      {
+        "section_id": "33333333-3333-4333-8333-333333333333",
+        "type": "NUMBERED",
+        "price_minor": 150000,
+        "seats": [
+          {"seat_id": "a0000000-0000-4000-8000-000000000001", "row": "A", "number": 1},
+          {"seat_id": "a0000000-0000-4000-8000-000000000002", "row": "A", "number": 2},
+          {"seat_id": "a0000000-0000-4000-8000-000000000003", "row": "A", "number": 3},
+          {"seat_id": "a0000000-0000-4000-8000-000000000004", "row": "A", "number": 4}
+        ]
+      },
+      {
+        "section_id": "44444444-4444-4444-8444-444444444444",
+        "type": "GENERAL",
+        "price_minor": 80000,
+        "capacity": 500
+      }
+    ]
+  }
+}

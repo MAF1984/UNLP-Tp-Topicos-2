@@ -159,12 +159,113 @@ services:
       CATALOG_SERVICE_URL: ${CATALOG_SERVICE_URL:-http://catalog:8002}
       JWT_ISSUER: ${JWT_ISSUER:-ticketera-identity}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-ticketera-api}
+      TICKETING_SERVICE_URL: ${TICKETING_SERVICE_URL:-http://ticketing:8000}
     ports:
       - "${GATEWAY_PORT:-8000}:8000"
     depends_on:
       postgres:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    networks:
+      - ticketera-network
+
+  # =========================================================================
+  # Ticketing: inventario, holds y órdenes (FastAPI - Arquitectura Hexagonal)
+  # =========================================================================
+  ticketing:
+    build:
+      context: .
+      dockerfile: src/backend/ticketing/Dockerfile
+    container_name: ticketera-ticketing
+    restart: unless-stopped
+    environment:
+      PORT: 8000
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      # Rol limitado a su esquema (docker/init-db/02-service-roles.sql, ADR 001)
+      DATABASE_URL: postgresql+asyncpg://ticketing_svc:${TICKETING_DB_PASSWORD:-ticketing_dev_pw}@postgres:5432/${POSTGRES_DB:-ticketera_db}
+      # Solo para el arnés de pruebas (crea y migra la base ticketera_test). Nunca para runtime.
+      TEST_ADMIN_URL: postgresql+asyncpg://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-secret_password}@postgres:5432/postgres
+      # Tareas de fondo: relay del Outbox, reintento de pagos, expiración y consumidor de Payments (las pruebas no las activan)
+      TICKETING_BACKGROUND_ENABLED: "true"
+      # Cliente de Payments y Circuit Breaker (D8); los demás parámetros BREAKER_* tienen los valores de D8 por defecto
+      PAYMENTS_BASE_URL: ${PAYMENTS_BASE_URL:-http://payments:8000}
+      # JWT de Identity (ADR 010 rev. 3): Ticketing lo valida localmente contra el JWKS de Identity
+      IDENTITY_SERVICE_URL: ${IDENTITY_SERVICE_URL:-http://identity:8001}
+      JWT_ISSUER: ${JWT_ISSUER:-ticketera-identity}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-ticketera-api}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
+    # Sin puertos publicados: solo alcanzable desde la red de servicios, por el Gateway (D2)
+    expose:
+      - "8000"
+    volumes:
+      # Tests compartidos de src/backend/tests montados en /app/tests (tarea 1.5)
+      - ./src/backend/tests:/app/tests
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      identity:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    networks:
+      - ticketera-network
+
+  # =========================================================================
+  # Payments: pasarela de pagos mock, saga y Outbox (FastAPI - Arquitectura Hexagonal)
+  # =========================================================================
+  payments:
+    build:
+      context: .
+      dockerfile: src/backend/payments/Dockerfile
+    container_name: ticketera-payments
+    restart: unless-stopped
+    environment:
+      PORT: 8000
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      # Rol limitado a su esquema (docker/init-db/02-service-roles.sql, ADR 001)
+      DATABASE_URL: postgresql+asyncpg://payments_svc:${PAYMENTS_DB_PASSWORD:-payments_dev_pw}@postgres:5432/${POSTGRES_DB:-ticketera_db}
+      # Solo para el arnés de pruebas (crea y migra la base ticketera_test). Nunca para runtime.
+      TEST_ADMIN_URL: postgresql+asyncpg://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-secret_password}@postgres:5432/postgres
+      # Pasarela mock (D11) y tareas de fondo: relay del Outbox, resolución de UNKNOWN y consumidor de reembolsos
+      PAYMENTS_BACKGROUND_ENABLED: "true"
+      MOCK_GATEWAY_BEHAVIOR: ${MOCK_GATEWAY_BEHAVIOR:-success}
+      MOCK_TIMEOUT_RESOLVES_TO: ${MOCK_TIMEOUT_RESOLVES_TO:-succeeded}
+      GATEWAY_TIMEOUT_S: ${GATEWAY_TIMEOUT_S:-5}
+      MOCK_LATE_DELAY_S: ${MOCK_LATE_DELAY_S:-2}
+      UNKNOWN_RESOLVER_INTERVAL_S: ${UNKNOWN_RESOLVER_INTERVAL_S:-10}
+      GATEWAY_WEBHOOK_SECRET: ${GATEWAY_WEBHOOK_SECRET:-dev-webhook-secret}
+      REFUND_RESUME_AFTER_S: ${REFUND_RESUME_AFTER_S:-30}
+      REFUND_RETRY_CAP_S: ${REFUND_RETRY_CAP_S:-300}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
+    # Sin puertos publicados: solo alcanzable desde la red de servicios, por el Gateway (D2)
+    expose:
+      - "8000"
+    volumes:
+      # Tests compartidos de src/backend/tests montados en /app/tests (tarea 1.5)
+      - ./src/backend/tests:/app/tests
+    depends_on:
+      postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy

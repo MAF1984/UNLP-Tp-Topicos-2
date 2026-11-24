@@ -45,14 +45,22 @@ class HttpxUpstreamProxy(UpstreamProxyPort):
         upstreams: dict[str, str] | None = None,
         *,
         timeout_seconds: float = 5.0,
+        timeouts: dict[str, float] | None = None,
         transports: dict[str, httpx.AsyncBaseTransport] | None = None,
     ) -> None:
         self._upstreams = upstreams or {
             "identity": os.getenv("IDENTITY_SERVICE_URL", "http://identity:8001").rstrip("/"),
+            "ticketing": os.getenv("TICKETING_SERVICE_URL", "http://ticketing:8000").rstrip("/"),
             "catalog": os.getenv("CATALOG_SERVICE_URL", "http://catalog:8002").rstrip("/"),
         }
         self._timeout = timeout_seconds
+        # POST /orders espera la llamada de Ticketing a Payments (hasta 6 s): con 5 s el Gateway devolvería 504
+        # con la orden ya creada. Cada upstream puede tener su propio plazo.
+        self._timeouts = {"ticketing": 10.0, **(timeouts or {})}
         self._transports = transports or {}
+
+    def timeout_for(self, upstream: str) -> float:
+        return self._timeouts.get(upstream, self._timeout)
 
     async def forward(
         self,
@@ -69,7 +77,7 @@ class HttpxUpstreamProxy(UpstreamProxyPort):
             url = f"{url}?{query}"
 
         transport = self._transports.get(upstream)
-        client_kwargs: dict = {"timeout": self._timeout}
+        client_kwargs: dict = {"timeout": self.timeout_for(upstream)}
         if transport is not None:
             client_kwargs["transport"] = transport
 

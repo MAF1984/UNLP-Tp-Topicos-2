@@ -1,0 +1,163 @@
+openapi: 3.0.3
+info:
+  title: Ticketera Virtual - Payments
+  version: 1.0.0
+  description: |
+    Contrato contract-first del servicio Payments (change 03-ticketing-checkout, design D13).
+    Única llamada síncrona del camino de compra: Ticketing -> POST /payments. Solo alcanzable desde la red
+    de servicios. Los resultados se publican además por eventos (payments.payment.succeeded.v1 / failed.v1).
+servers:
+  - url: http://payments:8000
+paths:
+  /health:
+    get:
+      summary: Sonda de salud
+      operationId: health
+      tags: [Health]
+      responses:
+        "200": {description: Servicio operativo}
+        "503": {description: Algún componente no responde}
+  /payments:
+    post:
+      summary: Crear (o repetir) un pago
+      operationId: createPayment
+      tags: [Payments]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Clave de idempotencia del pago (la misma ante reintentos de Ticketing)
+          schema: {type: string, format: uuid}
+        - $ref: "#/components/parameters/RequestId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CreatePaymentRequest"}
+      responses:
+        "200":
+          description: Repetición con la misma clave y payload; devuelve el pago ya registrado
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Payment"}
+        "201":
+          description: Pago creado con resultado definitivo (SUCCEEDED o FAILED)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Payment"}
+        "202":
+          description: Resultado desconocido (UNKNOWN, timeout de pasarela); se resuelve por consulta con la misma clave
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Payment"}
+        "422":
+          description: IDEMPOTENCY_KEY_REUSED (misma clave con otro payload), IDEMPOTENCY_KEY_REQUIRED (falta la clave o no es UUID) o VALIDATION_ERROR (cuerpo inválido; no se admiten campos de tarjeta)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+  /payments/{payment_id}:
+    get:
+      summary: Consultar un pago
+      operationId: getPayment
+      tags: [Payments]
+      parameters:
+        - {name: payment_id, in: path, required: true, schema: {type: string, format: uuid}}
+        - $ref: "#/components/parameters/RequestId"
+      responses:
+        "200":
+          description: Estado actual del pago
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Payment"}
+        "404":
+          description: PAYMENT_NOT_FOUND
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+  /webhooks/gateway:
+    post:
+      summary: Confirmación asíncrona de la pasarela (firmada con HMAC-SHA256)
+      operationId: gatewayWebhook
+      tags: [Webhooks]
+      parameters:
+        - name: X-Signature
+          in: header
+          required: true
+          description: HMAC-SHA256 hexadecimal de `<X-Timestamp>.<cuerpo exacto>` con el secreto compartido (GATEWAY_WEBHOOK_SECRET)
+          schema: {type: string}
+        - name: X-Timestamp
+          in: header
+          required: true
+          description: Marca de tiempo del proveedor (ISO 8601); debe estar dentro de ±5 min
+          schema: {type: string, format: date-time}
+        - $ref: "#/components/parameters/RequestId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/GatewayEvent"}
+      responses:
+        "200":
+          description: Evento aceptado (también si ya fue procesado; se deduplica por event_id)
+        "401":
+          description: INVALID_SIGNATURE (firma inválida o marca de tiempo fuera de la ventana de ±5 min); sin efecto
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+components:
+  parameters:
+    RequestId:
+      name: X-Request-ID
+      in: header
+      required: false
+      description: Correlation-ID (ADR 005); se genera si falta y se devuelve en la respuesta
+      schema: {type: string}
+  schemas:
+    Error:
+      type: object
+      required: [code, message, request_id]
+      properties:
+        code:
+          type: string
+          example: IDEMPOTENCY_KEY_REUSED
+          enum:
+            - INVALID_SIGNATURE
+            - PAYMENT_NOT_FOUND
+            - INVALID_TRANSITION
+            - STALE_VERSION
+            - VALIDATION_ERROR
+            - IDEMPOTENCY_KEY_REQUIRED
+            - IDEMPOTENCY_KEY_REUSED
+        message: {type: string}
+        request_id: {type: string}
+    CreatePaymentRequest:
+      type: object
+      required: [order_id, amount_minor, currency]
+      properties:
+        order_id: {type: string, format: uuid}
+        amount_minor:
+          type: integer
+          minimum: 1
+          description: Monto en unidades menores (centavos)
+        currency: {type: string, example: ARS}
+    Payment:
+      type: object
+      required: [payment_id, order_id, status, version]
+      properties:
+        payment_id: {type: string, format: uuid}
+        order_id: {type: string, format: uuid}
+        amount_minor: {type: integer, minimum: 1}
+        currency: {type: string}
+        status:
+          type: string
+          enum: [PENDING, SUCCEEDED, FAILED, UNKNOWN, REFUNDED]
+        gateway_ref: {type: string, nullable: true}
+        version: {type: integer, minimum: 1}
+    GatewayEvent:
+      type: object
+      required: [event_id, type, payment_ref]
+      description: Evento del proveedor. El mock firma con el mismo secreto compartido.
+      properties:
+        event_id: {type: string, description: Identificador del evento del proveedor (deduplicación)}
+        type: {type: string, enum: [payment.succeeded, payment.failed]}
+        payment_ref: {type: string, description: Clave de idempotencia o referencia de pasarela del pago}
