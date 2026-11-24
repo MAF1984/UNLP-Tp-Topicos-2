@@ -104,6 +104,36 @@ services:
       - ticketera-network
 
   # =========================================================================
+  # Catalog Service (FastAPI en Python 3.12 - Solo red interna, sin puerto host)
+  # =========================================================================
+  catalog:
+    build:
+      context: .
+      dockerfile: src/backend/catalog/Dockerfile
+    container_name: ticketera-catalog
+    restart: unless-stopped
+    expose:
+      - "8002"
+    environment:
+      PORT: 8002
+      CATALOG_DATABASE_MIGRATION_URL: ${CATALOG_DATABASE_MIGRATION_URL:-postgresql+asyncpg://admin:secret_password@postgres:5432/ticketera_db}
+      CATALOG_DATABASE_URL: ${CATALOG_DATABASE_URL:-postgresql+asyncpg://catalog_svc:catalog_svc_pass@postgres:5432/ticketera_db}
+      CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:-catalog_svc_pass}
+      IDENTITY_SERVICE_URL: ${IDENTITY_SERVICE_URL:-http://identity:8001}
+      JWT_ISSUER: ${JWT_ISSUER:-ticketera-identity}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-ticketera-api}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    networks:
+      - ticketera-network
+
+  # =========================================================================
   # API Gateway / BFF (FastAPI en Python 3.12 - Arquitectura Hexagonal)
   # =========================================================================
   gateway:
@@ -126,6 +156,7 @@ services:
       RABBITMQ_USER: ${RABBITMQ_USER:-guest}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
       IDENTITY_SERVICE_URL: ${IDENTITY_SERVICE_URL:-http://identity:8001}
+      CATALOG_SERVICE_URL: ${CATALOG_SERVICE_URL:-http://catalog:8002}
       JWT_ISSUER: ${JWT_ISSUER:-ticketera-identity}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-ticketera-api}
       TICKETING_SERVICE_URL: ${TICKETING_SERVICE_URL:-http://ticketing:8000}

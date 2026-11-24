@@ -10,6 +10,7 @@ minversion = "7.0"
 pythonpath = [
     "src/backend/gateway",
     "src/backend/identity",
+    "src/backend/catalog",
     "src/backend/ticketing",
     "src/backend/payments",
     "src/backend/tests",
@@ -51,8 +52,13 @@ known-third-party = ["alembic"]
 "**/adapters/catalog_seed_fake.py" = ["E501"]
 
 [tool.importlinter]
-root_packages = ["gateway_app", "identity_app", "ticketing_app", "payments_app"]
+root_packages = ["gateway_app", "identity_app", "catalog_app", "ticketing_app", "payments_app"]
 include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Aislamiento entre microservicios (ADR 001)"
+type = "independence"
+modules = ["gateway_app", "identity_app", "catalog_app", "ticketing_app", "payments_app"]
 
 [[tool.importlinter.contracts]]
 name = "Gateway domain sin dependencias de frameworks"
@@ -77,6 +83,18 @@ name = "Identity application sin dependencias de infrastructure"
 type = "forbidden"
 source_modules = ["identity_app.application"]
 forbidden_modules = ["identity_app.infrastructure", "fastapi", "starlette", "sqlalchemy", "sqlmodel"]
+
+[[tool.importlinter.contracts]]
+name = "Catalog domain sin dependencias de frameworks"
+type = "forbidden"
+source_modules = ["catalog_app.domain"]
+forbidden_modules = ["fastapi", "starlette", "sqlalchemy", "sqlmodel", "httpx", "jwt", "argon2"]
+
+[[tool.importlinter.contracts]]
+name = "Catalog application sin dependencias de infrastructure"
+type = "forbidden"
+source_modules = ["catalog_app.application"]
+forbidden_modules = ["catalog_app.infrastructure", "fastapi", "starlette", "sqlalchemy", "sqlmodel"]
 
 [[tool.importlinter.contracts]]
 name = "Ticketing domain sin dependencias de frameworks"

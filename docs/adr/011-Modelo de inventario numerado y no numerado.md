@@ -1,6 +1,6 @@
 ## ADR 011: Modelo de inventario numerado y no numerado
 
-**Estado:** Propuesto · **Fecha:** 15/11/2026 · **Etapa:** I
+**Estado:** Aceptado (rev. 2 — alineado con `02-catalog-events`) · **Fecha:** 23/11/2026 · **Etapa:** I
 
 **Drivers:** el enunciado exige dos modalidades de ticket (con asiento específico y por zona) con reglas de negocio distintas; el mecanismo de unicidad del ADR 002 depende de este modelo.
 
@@ -14,7 +14,10 @@
 
 **Decisión:**
 
-1. **Entidades en Ticketing:** `inventory_section` (tipo `NUMBERED` o `GENERAL`, nivel de precio), `seat` (solo `NUMBERED`: sección, fila, número y coordenadas para el mapa) y `zone_inventory` (solo `GENERAL`: capacidad y disponibilidad). Los asientos se generan al publicar a partir del layout del venue y no cambian una vez abiertas las ventas.
+1. **Límite entre Catalog y Ticketing (rev. 2):**
+   - **En Catalog (`schema="catalog"`):** fuente de verdad de la definición del evento y su inventario base: `inventory_sections` (tipo `NUMBERED` o `GENERAL`, precio en centavos, moneda ISO-4217, `capacity`, `max_per_order`) y `seats` (solo `NUMBERED`: sección, fila, número y coordenadas `coord_x`/`coord_y`, generados por definición de filas hasta 5000 asientos por sección). Al publicar el evento (`DRAFT -> PUBLISHED`), el layout numerado queda inmutable (`LAYOUT_IMMUTABLE`) y Catalog registra `catalog.event.published.v1` en `catalog.outbox`.
+   - **En Ticketing (`schema="ticketing"`, `03-ticketing`):** fuente de verdad del estado transaccional de ventas: `seat_allocation`, `zone_inventory` (disponibilidad vendible sincronizada desde Catalog), `zone_hold`, órdenes y tickets. Ningún servicio accede al esquema del otro (ADR 001).
+   - **Limitación temporal de Etapa I (`02-catalog-events`):** antes de integrar `03-ticketing`, Catalog valida `capacity >= max(1, min_required_capacity)` con `min_required_capacity = 0` y emite `catalog.section.capacity_changed.v1` en `catalog.outbox`; una vez integrado Ticketing, la validación contra `held + sold` se coordina con el estado transaccional.
 2. **Reglas por modalidad:**
 
 | Aspecto | Numerada | No numerada (zona) |

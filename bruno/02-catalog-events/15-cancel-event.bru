@@ -1,0 +1,22 @@
+meta {
+  name: 15 Cancel Event
+  type: http
+  seq: 15
+}
+
+post {
+  url: {{baseUrl}}/events/{{eventId}}/cancel
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{owner1Token}}
+}
+
+tests {
+  test("status 200 CANCELLED", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().status).to.equal("CANCELLED");
+  });
+}

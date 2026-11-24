@@ -1,0 +1,26 @@
+from fastapi import FastAPI
+
+from catalog_app.application.ports import TokenVerifierPort
+from catalog_app.infrastructure.api.dependencies import set_token_verifier
+from catalog_app.infrastructure.api.errors import register_exception_handlers
+from catalog_app.infrastructure.api.routes import events, health
+from catalog_app.infrastructure.security.jwks_verifier import CatalogJWKSVerifier
+
+
+def create_app(
+    *,
+    token_verifier: TokenVerifierPort | None = None,
+) -> FastAPI:
+    set_token_verifier(token_verifier or CatalogJWKSVerifier())
+    application = FastAPI(
+        title="Ticketera Virtual - Catalog Service",
+        version="1.0.0",
+        description="Microservicio de catálogo de eventos e inventario base (ADR 011 rev. 2).",
+    )
+    register_exception_handlers(application)
+    application.include_router(health.router)
+    application.include_router(events.router)
+    return application
+
+
+app = create_app()

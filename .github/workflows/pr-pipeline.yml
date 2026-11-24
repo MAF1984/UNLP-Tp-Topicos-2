@@ -68,12 +68,13 @@ jobs:
           pip install ruff import-linter openapi-spec-validator pyyaml pytest pytest-cov pytest-asyncio httpx
           pip install -r src/backend/gateway/requirements.txt
           pip install -r src/backend/identity/requirements.txt
+          pip install -r src/backend/catalog/requirements.txt
           pip install -r src/backend/ticketing/requirements.txt
           pip install -r src/backend/payments/requirements.txt
 
       - name: Run Linters (Ruff & Import Linter)
         env:
-          PYTHONPATH: src/backend/gateway:src/backend/identity:src/backend/ticketing:src/backend/payments
+          PYTHONPATH: src/backend/gateway:src/backend/identity:src/backend/catalog:src/backend/ticketing:src/backend/payments
         run: |
           ruff check .
           lint-imports
@@ -81,12 +82,13 @@ jobs:
       - name: Validate OpenAPI Contract
         run: |
           openapi-spec-validator docs/api/identity.openapi.yaml
+          openapi-spec-validator docs/api/catalog.openapi.yaml
           openapi-spec-validator src/backend/ticketing/openapi.yaml
           openapi-spec-validator src/backend/payments/openapi.yaml
 
       - name: Run Pytest with Coverage
         env:
-          PYTHONPATH: src/backend/gateway:src/backend/identity:src/backend/ticketing:src/backend/payments:src/backend/tests
+          PYTHONPATH: src/backend/gateway:src/backend/identity:src/backend/catalog:src/backend/ticketing:src/backend/payments:src/backend/tests
           REQUIRE_INTEGRATION: "1"
           POSTGRES_HOST: localhost
           POSTGRES_PORT: 5432
@@ -95,12 +97,15 @@ jobs:
           POSTGRES_DB: ticketera_db
           DATABASE_MIGRATION_URL: postgresql+asyncpg://admin:secret_password@localhost:5432/ticketera_db
           DATABASE_URL: postgresql+asyncpg://identity_svc:identity_svc_pass@localhost:5432/ticketera_db
+          CATALOG_DATABASE_MIGRATION_URL: postgresql+asyncpg://admin:secret_password@localhost:5432/ticketera_db
+          CATALOG_DATABASE_URL: postgresql+asyncpg://catalog_svc:catalog_svc_pass@localhost:5432/ticketera_db
+          CATALOG_DB_PASSWORD: catalog_svc_pass
           REDIS_HOST: localhost
           REDIS_PORT: 6379
           RABBITMQ_HOST: localhost
           RABBITMQ_PORT: 5672
         run: |
-          pytest --cov=src/backend/gateway/gateway_app --cov=src/backend/identity/identity_app --cov=src/backend/ticketing/ticketing_app --cov=src/backend/payments/payments_app --cov-report=xml
+          pytest --cov=src/backend/gateway/gateway_app --cov=src/backend/identity/identity_app --cov=src/backend/catalog/catalog_app --cov=src/backend/ticketing/ticketing_app --cov=src/backend/payments/payments_app --cov-report=xml
 
       - name: Upload coverage report
         uses: actions/upload-artifact@v4
