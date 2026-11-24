@@ -97,3 +97,50 @@ def make_engine(test_url: str, schema: str):
         max_overflow=0,
         connect_args={"server_settings": {"search_path": schema}},  # SQL sin calificar apunta al esquema del servicio
     )
+
+
+def migrate_into_fresh_database(service: str) -> tuple[str, bool]:
+    """Migra el servicio a una base nueva y vacía (sin ningún esquema creado de antemano) y la borra al terminar.
+
+    Devuelve la revisión de `<servicio>.alembic_version` y si el esquema existe: prueba que `alembic/env.py`
+    crea su propio esquema y deja la tabla de versiones dentro de él.
+    """
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import text
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    url = admin_url()
+    name = f"ticketera_envtest_{service}"
+    fresh_url = swap_database(url, name)
+
+    async def admin(sql: str) -> None:
+        engine = create_async_engine(url, isolation_level="AUTOCOMMIT")
+        async with engine.connect() as conn:
+            await conn.execute(text(sql))
+        await engine.dispose()
+
+    async def inspect() -> tuple[str, bool]:
+        engine = create_async_engine(fresh_url)
+        async with engine.connect() as conn:
+            version = await conn.scalar(text(f'SELECT version_num FROM "{service}".alembic_version'))
+            schema = await conn.scalar(text("SELECT 1 FROM pg_namespace WHERE nspname = :n"), {"n": service})
+        await engine.dispose()
+        return version, bool(schema)
+
+    asyncio.run(admin(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+    asyncio.run(admin(f'CREATE DATABASE "{name}"'))
+    root = service_root(service)
+    cfg = Config(str(root / "alembic.ini"))
+    cfg.set_main_option("script_location", str(root / "alembic"))
+    previous = os.environ.get("ALEMBIC_URL")
+    os.environ["ALEMBIC_URL"] = fresh_url
+    try:
+        command.upgrade(cfg, "head")
+        return asyncio.run(inspect())
+    finally:
+        if previous is None:
+            os.environ.pop("ALEMBIC_URL", None)
+        else:
+            os.environ["ALEMBIC_URL"] = previous
+        asyncio.run(admin(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))

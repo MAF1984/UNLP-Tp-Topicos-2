@@ -15,9 +15,9 @@ target_metadata = None  # Los modelos SQLModel se registran en tareas posteriore
 
 
 def _url() -> str:
-    url = os.getenv("ALEMBIC_URL") or os.getenv("DATABASE_URL")
+    url = os.getenv("ALEMBIC_URL") or os.getenv("DATABASE_MIGRATION_URL") or os.getenv("DATABASE_URL")
     if not url:
-        raise RuntimeError("Definir DATABASE_URL (o ALEMBIC_URL) para ejecutar migraciones")
+        raise RuntimeError("Definir DATABASE_MIGRATION_URL, DATABASE_URL o ALEMBIC_URL para ejecutar migraciones")
     return url
 
 
@@ -40,6 +40,13 @@ def _run_migrations(connection: Connection) -> None:
 async def _run_async() -> None:
     engine = create_async_engine(_url(), poolclass=pool.NullPool)
     async with engine.connect() as connection:
+        # El esquema se crea antes de migrar (y se confirma): la tabla de versiones vive dentro de él. Si ya existe
+        # (docker/init-db) no se intenta: el rol limitado del servicio no tiene CREATE sobre la base y PostgreSQL
+        # revisa ese permiso antes del IF NOT EXISTS.
+        exists = await connection.scalar(text("SELECT 1 FROM pg_namespace WHERE nspname = :n"), {"n": SCHEMA})
+        if not exists:
+            await connection.execute(text(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}"))
+            await connection.commit()
         await connection.execute(text(f"SET search_path TO {SCHEMA}"))
         await connection.commit()
         await connection.run_sync(_run_migrations)

@@ -167,6 +167,10 @@ services:
       TICKETING_BACKGROUND_ENABLED: "true"
       # Cliente de Payments y Circuit Breaker (D8); los demás parámetros BREAKER_* tienen los valores de D8 por defecto
       PAYMENTS_BASE_URL: ${PAYMENTS_BASE_URL:-http://payments:8000}
+      # JWT de Identity (ADR 010 rev. 3): Ticketing lo valida localmente contra el JWKS de Identity
+      IDENTITY_SERVICE_URL: ${IDENTITY_SERVICE_URL:-http://identity:8001}
+      JWT_ISSUER: ${JWT_ISSUER:-ticketera-identity}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-ticketera-api}
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PORT: 5672
       RABBITMQ_USER: ${RABBITMQ_USER:-guest}
@@ -181,6 +185,8 @@ services:
       postgres:
         condition: service_healthy
       rabbitmq:
+        condition: service_healthy
+      identity:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
