@@ -1,6 +1,6 @@
 # HANDOFF — change `03-ticketing-checkout`
 
-Estado para retomar el trabajo sin contexto previo. **Actualizado hasta: sección 13 (ajuste por ADR 010 rev. 3, merge de Development).** Si leés esto después
+Estado para retomar el trabajo sin contexto previo. **Actualizado hasta: change archivado (secciones 1 a 13 completas, 12.6 hecha).** Si leés esto después
 de otra sección, mirá `git log` y `tasks.md`: la verdad está ahí; este archivo es el resumen.
 
 ## Dónde estamos
@@ -26,15 +26,17 @@ de otra sección, mirá `git log` y `tasks.md`: la verdad está ahí; este archi
 | 9 Circuit Breaker y cliente de Payments | hecha | `a9c21fc` |
 | 10 Órdenes y saga en Ticketing | hecha | `81272e0` (+ `87775e6` HOLD_HAS_ORDER y reintento de deadlocks) |
 | 11 Gateway y contratos | hecha | `7c7e473` |
-| 12 Integración y cierre | 12.1 a 12.5 hechas; **12.6 (ADR 009/011) y archivado en espera** | `9d675d2` |
-| 13 Ajuste por ADR 010 rev. 3 y estructura de Development | hecha | merge `037bad1` y commits siguientes (`git log`) |
+| 12 Integración y cierre | hecha (12.6: ADR 009 a *Aceptado*; el 011 y el 010 ya lo estaban) | `9d675d2` y `411c586` |
+| 13 Ajuste por ADR 010 rev. 3 y estructura de Development | hecha | merge `037bad1`, `c1d7f7d`, `4df26bd`, `053f6b2`, `d1006a4` |
+| Merge de `02-catalog-events` (PR 6) | hecho | `17033ad` |
+| Archivado | `openspec archive` hecho: `openspec/changes/archive/2026-11-23-03-ticketing-checkout/` | ver `git log` |
 
 ## Tests (todo vía Docker)
 
 - Ticketing: `docker compose run --rm ticketing pytest` → **422 passed**. Payments: `docker compose run --rm payments pytest` → **129 passed**.
   Gateway e Identity (Development): `docker compose run --rm --no-deps -v "$PWD":/repo -w /repo gateway pytest src/backend/tests/gateway`.
-- **Job "Run Tests" del CI reproducido** en un contenedor limpio de Python 3.12 contra PostgreSQL real: 599 passed (todas las suites),
-  `ruff`, `lint-imports` (8 contratos) y los 3 OpenAPI válidos. Cada servicio colecta solo su carpeta: `tests/ticketing`, `tests/payments`,
+- **Job "Run Tests" del CI reproducido** (con Catalog) en un contenedor limpio de Python 3.12 contra PostgreSQL real: 614 passed (todas las suites),
+  `ruff`, `lint-imports` (11 contratos) y los 4 OpenAPI válidos. Las variables `CATALOG_*` del workflow son necesarias para la integración de Catalog. Cada servicio colecta solo su carpeta: `tests/ticketing`, `tests/payments`,
   `tests/gateway`, `tests/identity`, `tests/shared` (helpers: `FakeClock`, contratos de rutas y envelope, `jwt_factory`, `pg_harness`).
 - Lint: `docker compose run --rm ticketing ruff check .` (config única en el `pyproject.toml` de la raíz).
 - El código de los servicios está **dentro de la imagen** (solo `tests/` se monta): tras editar código, `docker compose build`.
@@ -43,12 +45,15 @@ de otra sección, mirá `git log` y `tasks.md`: la verdad está ahí; este archi
 
 ## Pendientes y avisos para quien siga
 
-- **En espera por decisión del equipo:** tarea 12.6 (ADR 009 y 011 a *Aceptado*), `openspec archive 03-ticketing-checkout` y verificar
-  `openspec/specs/`. No se tocó ningún ADR. El PR a `Development` se abre recién al final.
-- **PR 6 (`02-catalog-events`) todavía abierto, no en Development:** al entrar va a tocar `route_table.py`, `docker-compose.yml`,
-  `pyproject.toml`, `sonar-project.properties` y `pr-pipeline.yml` igual que este change; habrá que resolver esos conflictos.
-- Catalog sigue sin integrarse: Ticketing usa `catalog_seed_fake` (`scripts/seed_catalog.py`).
+- **El change está archivado** y `openspec/specs/` tiene las cuatro capabilities nuevas (`payments-gateway`, `ticketing-checkout-saga`,
+  `ticketing-holds`, `ticketing-orders-idempotency`). **Falta el push y abrir el PR a `Development`** (decisión del equipo; no se hizo).
+- `openspec validate --all --strict` marca `catalog-events` y `catalog-inventory` por el `Purpose` en `TBD` que dejó el archivado de
+  `02-catalog-events`: no es de este change y no se tocó.
+- Catalog ya está en Development y en la rama (PR 6), pero Ticketing todavía usa `catalog_seed_fake` (`scripts/seed_catalog.py`) en vez de
+  consumir `catalog.event.published.v1`: integrarlo es trabajo de un change posterior.
 - Identity: contrato confirmado (ES256, `kid`, `iss=ticketera-identity`, `aud=ticketera-api`, roles `client`/`event_owner`/`admin`).
+- El formato de error de Ticketing (`{code, message, request_id}`) no se unifica con el del Gateway (`{"error": {...}}`) en este change.
+- `IDENTITY_UNAVAILABLE` (503) es un código propio de Ticketing, aceptado.
 
 ## Mapa rápido
 
