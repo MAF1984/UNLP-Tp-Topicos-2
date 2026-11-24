@@ -1,0 +1,187 @@
+"""Repositorios in-memory para tests unitarios, API y E2E de Catalog."""
+
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
+
+from catalog_app.application.ports import (
+    AuditLogPort,
+    EventRepositoryPort,
+    OutboxPort,
+    SectionRepositoryPort,
+)
+from catalog_app.domain.entities import (
+    Event,
+    EventStatus,
+    InventorySection,
+    Seat,
+)
+
+
+class InMemoryEventRepository(EventRepositoryPort):
+    def __init__(self) -> None:
+        self.events: dict[UUID, Event] = {}
+
+    async def create(self, event: Event) -> Event:
+        self.events[event.id] = event
+        return event
+
+    async def get_by_id(self, event_id: UUID, *, for_update: bool = False) -> Event | None:
+        return self.events.get(event_id)
+
+    async def update(self, event: Event) -> Event:
+        self.events[event.id] = event
+        return event
+
+    async def list_public(
+        self,
+        *,
+        now: datetime,
+        category: str | None = None,
+        city: str | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[Event], int]:
+        items = [
+            e
+            for e in self.events.values()
+            if e.status == EventStatus.PUBLISHED and e.ends_at >= now
+        ]
+        if category:
+            cat_low = category.strip().lower()
+            items = [e for e in items if e.category.strip().lower() == cat_low]
+        if city:
+            city_low = city.strip().lower()
+            items = [e for e in items if e.venue.city.strip().lower() == city_low]
+        items.sort(key=lambda e: (e.starts_at, str(e.id)))
+        total = len(items)
+        offset = (page - 1) * page_size
+        return items[offset : offset + page_size], total
+
+    async def list_for_management(
+        self,
+        *,
+        owner_id: UUID | None = None,
+        status: EventStatus | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[Event], int]:
+        items = list(self.events.values())
+        if owner_id is not None:
+            items = [e for e in items if e.owner_id == owner_id]
+        if status is not None:
+            items = [e for e in items if e.status == status]
+        items.sort(key=lambda e: (e.created_at, str(e.id)), reverse=True)
+        total = len(items)
+        offset = (page - 1) * page_size
+        return items[offset : offset + page_size], total
+
+
+class InMemorySectionRepository(SectionRepositoryPort):
+    def __init__(self) -> None:
+        self.sections: dict[UUID, InventorySection] = {}
+        self.seats: dict[UUID, list[Seat]] = {}
+
+    async def create_with_seats(
+        self,
+        section: InventorySection,
+        seats: list[Seat],
+    ) -> InventorySection:
+        self.sections[section.id] = section
+        self.seats[section.id] = list(seats)
+        return section
+
+    async def get_by_id(self, event_id: UUID, section_id: UUID) -> InventorySection | None:
+        sec = self.sections.get(section_id)
+        if sec is None or sec.event_id != event_id:
+            return None
+        return sec
+
+    async def exists_name(
+        self,
+        event_id: UUID,
+        normalized_name: str,
+        *,
+        exclude_section_id: UUID | None = None,
+    ) -> bool:
+        for sec in self.sections.values():
+            if sec.event_id != event_id:
+                continue
+            if exclude_section_id is not None and sec.id == exclude_section_id:
+                continue
+            if sec.name.strip().lower() == normalized_name:
+                return True
+        return False
+
+    async def list_by_event(self, event_id: UUID) -> list[InventorySection]:
+        items = [s for s in self.sections.values() if s.event_id == event_id]
+        items.sort(key=lambda s: (s.created_at, str(s.id)))
+        return items
+
+    async def count_by_event(self, event_id: UUID) -> int:
+        return sum(1 for s in self.sections.values() if s.event_id == event_id)
+
+    async def update(self, section: InventorySection) -> InventorySection:
+        self.sections[section.id] = section
+        return section
+
+    async def delete(self, section_id: UUID) -> None:
+        self.sections.pop(section_id, None)
+        self.seats.pop(section_id, None)
+
+    async def list_seats(self, section_id: UUID) -> list[Seat]:
+        items = list(self.seats.get(section_id, []))
+        items.sort(key=lambda s: (s.coord_y, s.row_label, s.seat_number))
+        return items
+
+
+class InMemoryAuditLog(AuditLogPort):
+    def __init__(self) -> None:
+        self.records: list[dict] = []
+
+    async def record(
+        self,
+        *,
+        actor_id: UUID | None,
+        action: str,
+        resource_type: str,
+        resource_id: str,
+        previous_state: dict | None,
+        new_state: dict | None,
+        trace_id: str | None = None,
+    ) -> None:
+        self.records.append(
+            {
+                "id": uuid4(),
+                "actor_id": actor_id,
+                "action": action,
+                "resource_type": resource_type,
+                "resource_id": resource_id,
+                "previous_state": previous_state,
+                "new_state": new_state,
+                "trace_id": trace_id,
+                "created_at": datetime.now(UTC),
+            }
+        )
+
+
+class InMemoryOutbox(OutboxPort):
+    def __init__(self) -> None:
+        self.events: list[dict] = []
+
+    async def enqueue(
+        self,
+        *,
+        event_type: str,
+        aggregate_id: UUID,
+        payload: dict,
+    ) -> None:
+        self.events.append(
+            {
+                "id": uuid4(),
+                "event_type": event_type,
+                "aggregate_id": aggregate_id,
+                "payload": payload,
+                "published_at": None,
+                "created_at": datetime.now(UTC),
+            }
+        )

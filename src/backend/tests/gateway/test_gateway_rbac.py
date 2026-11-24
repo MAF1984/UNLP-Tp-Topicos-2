@@ -208,3 +208,84 @@ async def test_proxy_upstream_errors_return_503_and_504():
         r = await client.post("/auth/login", json={})
         assert r.status_code == 504
         assert r.json()["error"]["code"] == "UPSTREAM_TIMEOUT"
+
+
+@pytest.mark.asyncio
+async def test_gateway_catalog_routes_precedence_rbac_and_normalized_path():
+    factory = TestJWTFactory()
+    proxy = RecordingProxy()
+    app = create_gateway_app(token_verifier=_make_verifier(factory), proxy=proxy)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://gw") as client:
+        # Rutas públicas de catálogo (incluso con slash final normalizado)
+        r_list = await client.get("/events/")
+        assert r_list.status_code == 200
+        assert proxy.calls[-1]["upstream"] == "catalog"
+        assert proxy.calls[-1]["path"] == "/events"
+
+        ev_id = "00000000-0000-0000-0000-000000000010"
+        sec_id = "00000000-0000-0000-0000-000000000020"
+        for pub_path in [
+            f"/events/{ev_id}",
+            f"/events/{ev_id}/sections",
+            f"/events/{ev_id}/sections/{sec_id}/seats",
+        ]:
+            r = await client.get(pub_path)
+            assert r.status_code == 200
+            assert proxy.calls[-1]["upstream"] == "catalog"
+
+        # Precedencia: GET /events/mine requiere autenticación (NO hace match como /{event_id})
+        r_mine_anon = await client.get("/events/mine")
+        assert r_mine_anon.status_code == 401
+
+        # Client rechazado en POST /events y DELETE /events/{id}/sections/{sid}
+        client_tok = factory.mint(role="client")
+        r_cli_post = await client.post(
+            "/events",
+            json={},
+            headers={"Authorization": f"Bearer {client_tok}"},
+        )
+        assert r_cli_post.status_code == 403
+        assert r_cli_post.json()["error"]["code"] == "FORBIDDEN_ROLE"
+
+        r_cli_del = await client.delete(
+            f"/events/{ev_id}/sections/{sec_id}",
+            headers={"Authorization": f"Bearer {client_tok}"},
+        )
+        assert r_cli_del.status_code == 403
+
+        # Método no permitido: DELETE /events/{id} -> 405
+        r_del_ev = await client.delete(f"/events/{ev_id}")
+        assert r_del_ev.status_code == 405
+
+        # Event owner autorizado + sanitización de X-User-*
+        owner_tok = factory.mint(role="event_owner")
+        r_owner_mine = await client.get(
+            "/events/mine",
+            headers={"Authorization": f"Bearer {owner_tok}"},
+        )
+        assert r_owner_mine.status_code == 200
+        assert proxy.calls[-1]["upstream"] == "catalog"
+
+        r_owner_post = await client.post(
+            "/events/",
+            json={"title": "Test"},
+            headers={
+                "Authorization": f"Bearer {owner_tok}",
+                "X-User-Id": "spoofed",
+                "X-User-Role": "admin",
+            },
+        )
+        assert r_owner_post.status_code == 200
+        assert proxy.calls[-1]["path"] == "/events"
+        sent = {k.lower(): v for k, v in proxy.calls[-1]["headers"].items()}
+        assert "x-user-id" not in sent
+        assert "x-user-role" not in sent
+
+        r_owner_del_sec = await client.delete(
+            f"/events/{ev_id}/sections/{sec_id}",
+            headers={"Authorization": f"Bearer {owner_tok}"},
+        )
+        assert r_owner_del_sec.status_code == 200
+        assert proxy.calls[-1]["upstream"] == "catalog"
+

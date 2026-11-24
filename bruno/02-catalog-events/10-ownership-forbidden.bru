@@ -1,0 +1,28 @@
+meta {
+  name: 10 Owner 2 Edit Forbidden (403)
+  type: http
+  seq: 10
+}
+
+patch {
+  url: {{baseUrl}}/events/{{eventId}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{owner2Token}}
+}
+
+body:json {
+  {
+    "title": "Intento no autorizado"
+  }
+}
+
+tests {
+  test("status 403 FORBIDDEN_OWNERSHIP", function() {
+    expect(res.getStatus()).to.equal(403);
+    expect(res.getBody().error.code).to.equal("FORBIDDEN_OWNERSHIP");
+  });
+}

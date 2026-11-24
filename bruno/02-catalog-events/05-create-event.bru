@@ -1,0 +1,46 @@
+meta {
+  name: 05 Create Draft Event
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/events
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{owner1Token}}
+}
+
+body:json {
+  {
+    "title": "Festival Bruno La Plata",
+    "description": "Evento creado desde Bruno",
+    "category": "music",
+    "starts_at": "2027-06-15T21:00:00Z",
+    "ends_at": "2027-06-16T01:00:00Z",
+    "venue": {
+      "name": "Estadio Único",
+      "address": "Av. 25 y 532",
+      "city": "La Plata"
+    },
+    "participants": [
+      { "name": "Banda Principal", "role": "headliner" }
+    ]
+  }
+}
+
+script:post-response {
+  if (res.getStatus() === 201) {
+    bru.setVar("eventId", res.getBody().id);
+  }
+}
+
+tests {
+  test("status 201 DRAFT", function() {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getBody().status).to.equal("DRAFT");
+  });
+}

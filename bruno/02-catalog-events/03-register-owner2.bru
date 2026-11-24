@@ -1,0 +1,25 @@
+meta {
+  name: 03 Register Owner 2
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/auth/register
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "{{owner2Email}}",
+    "password": "{{owner2Password}}",
+    "role": "event_owner"
+  }
+}
+
+tests {
+  test("status 201 or 409 (idempotent)", function() {
+    expect([201, 409]).to.include(res.getStatus());
+  });
+}

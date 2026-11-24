@@ -3,6 +3,7 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 
 from gateway_app.application.ports import UpstreamProxyPort
+from gateway_app.domain.route_policy import normalize_path
 from gateway_app.infrastructure.adapters.identity_proxy import sanitize_outbound_headers
 
 
@@ -39,7 +40,7 @@ def build_proxy_router(proxy: UpstreamProxyPort) -> APIRouter:
             upstream_resp = await proxy.forward(
                 upstream=policy.upstream,
                 method=request.method,
-                path=request.url.path,
+                path=normalize_path(request.url.path),
                 query=request.url.query,
                 headers=outbound_headers,
                 body=body,

@@ -1,0 +1,31 @@
+meta {
+  name: 02 Login Owner 1
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "{{owner1Email}}",
+    "password": "{{owner1Password}}"
+  }
+}
+
+script:post-response {
+  if (res.getStatus() === 200) {
+    bru.setVar("owner1Token", res.getBody().access_token);
+  }
+}
+
+tests {
+  test("status 200 with token", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().access_token).to.be.a("string");
+  });
+}

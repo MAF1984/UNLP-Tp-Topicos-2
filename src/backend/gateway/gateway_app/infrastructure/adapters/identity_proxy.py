@@ -49,6 +49,7 @@ class HttpxUpstreamProxy(UpstreamProxyPort):
     ) -> None:
         self._upstreams = upstreams or {
             "identity": os.getenv("IDENTITY_SERVICE_URL", "http://identity:8001").rstrip("/"),
+            "catalog": os.getenv("CATALOG_SERVICE_URL", "http://catalog:8002").rstrip("/"),
         }
         self._timeout = timeout_seconds
         self._transports = transports or {}

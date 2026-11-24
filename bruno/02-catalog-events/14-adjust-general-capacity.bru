@@ -1,0 +1,28 @@
+meta {
+  name: 14 Adjust General Capacity and Cancel
+  type: http
+  seq: 14
+}
+
+patch {
+  url: {{baseUrl}}/events/{{eventId}}/sections/{{generalSectionId}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{owner1Token}}
+}
+
+body:json {
+  {
+    "capacity": 450
+  }
+}
+
+tests {
+  test("status 200 capacity updated to 450", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().capacity).to.equal(450);
+  });
+}

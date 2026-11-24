@@ -1,6 +1,7 @@
 from gateway_app.domain.route_policy import RoutePolicy
 
 ALL_AUTHENTICATED_ROLES = frozenset({"admin", "event_owner", "client"})
+EVENT_MANAGERS = frozenset({"admin", "event_owner"})
 ADMIN_ONLY = frozenset({"admin"})
 
 # Tabla declarativa de rutas del API Gateway (denegación por defecto).
@@ -45,5 +46,77 @@ ROUTE_TABLE: tuple[RoutePolicy, ...] = (
         public=False,
         allowed_roles=ADMIN_ONLY,
         upstream="local",
+    ),
+    # --- Catalog Service (02-catalog-events) ---
+    RoutePolicy(method="GET", template="/events", public=True, upstream="catalog"),
+    RoutePolicy(
+        method="POST",
+        template="/events",
+        public=False,
+        allowed_roles=EVENT_MANAGERS,
+        upstream="catalog",
+    ),
+    # Declarado ANTES de /events/{event_id} para evitar que "mine" haga match como {event_id}
+    RoutePolicy(
+        method="GET",
+        template="/events/mine",
+        public=False,
+        allowed_roles=EVENT_MANAGERS,
+        upstream="catalog",
+    ),
+    RoutePolicy(method="GET", template="/events/{event_id}", public=True, upstream="catalog"),
+    RoutePolicy(
+        method="PATCH",
+        template="/events/{event_id}",
+        public=False,
+        allowed_roles=EVENT_MANAGERS,
+        upstream="catalog",
+    ),
+    RoutePolicy(
+        method="POST",
+        template="/events/{event_id}/publish",
+        public=False,
+        allowed_roles=EVENT_MANAGERS,
+        upstream="catalog",
+    ),
+    RoutePolicy(
+        method="POST",
+        template="/events/{event_id}/cancel",
+        public=False,
+        allowed_roles=EVENT_MANAGERS,
+        upstream="catalog",
+    ),
+    RoutePolicy(
+        method="GET",
+        template="/events/{event_id}/sections",
+        public=True,
+        upstream="catalog",
+    ),
+    RoutePolicy(
+        method="POST",
+        template="/events/{event_id}/sections",
+        public=False,
+        allowed_roles=EVENT_MANAGERS,
+        upstream="catalog",
+    ),
+    RoutePolicy(
+        method="PATCH",
+        template="/events/{event_id}/sections/{section_id}",
+        public=False,
+        allowed_roles=EVENT_MANAGERS,
+        upstream="catalog",
+    ),
+    RoutePolicy(
+        method="DELETE",
+        template="/events/{event_id}/sections/{section_id}",
+        public=False,
+        allowed_roles=EVENT_MANAGERS,
+        upstream="catalog",
+    ),
+    RoutePolicy(
+        method="GET",
+        template="/events/{event_id}/sections/{section_id}/seats",
+        public=True,
+        upstream="catalog",
     ),
 )

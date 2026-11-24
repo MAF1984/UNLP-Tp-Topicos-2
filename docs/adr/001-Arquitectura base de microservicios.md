@@ -1,6 +1,6 @@
 ## ADR 001: Arquitectura base de microservicios
 
-**Estado:** Aceptado (rev. 2) · **Fecha:** 15/11/2026 · **Etapa:** I (se refina en II y III)
+**Estado:** Aceptado (rev. 3 — alineado con `02-catalog-events`) · **Fecha:** 23/11/2026 · **Etapa:** I (se refina en II y III)
 
 **Drivers:** el enunciado exige microservicios con límites de servicio, comunicación sync/async, manejo de fallos parciales, consistencia eventual y despliegue independiente; carga asimétrica (picos de compra frente a tráfico bajo de administración y gestión de eventos); necesidad de aislar el ciclo de vida de los componentes críticos.
 
@@ -19,8 +19,8 @@
 | Servicio | Responsabilidad | Etapa |
 |---|---|---|
 | Identity | Usuarios, roles, emisión de tokens (ADR 010) | I |
-| Catalog | Eventos, organizadores, participantes, venues, publicación | I |
-| Ticketing | Inventario numerado y por zona, holds, órdenes, tickets y devoluciones. Un único límite transaccional para el camino crítico (ADR 002, 011) | I |
+| Catalog | Eventos, venues/participantes embebidos, publicación, definición de secciones (`NUMBERED`/`GENERAL`), mapa de asientos y outbox de catálogo (`02-catalog-events`, ADR 011 rev. 2) | I |
+| Ticketing | Estado transaccional de ventas: `seat_allocation`, `zone_hold`, órdenes, tickets y devoluciones. Un único límite transaccional para el camino crítico (ADR 002, 011 rev. 2) | I |
 | Payments | Integración con la pasarela, webhooks, reembolsos (ADR 009) | I |
 | Waiting Room | Cola virtual y admisión (ADR 003) | III |
 | Search / Recommendation | Búsqueda e índices, recomendaciones (ADR 006, 007) | II–III |
