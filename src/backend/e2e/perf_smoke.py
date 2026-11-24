@@ -1,6 +1,7 @@
 """Prueba de humo de rendimiento (tarea 12.4): p95 de POST /holds y POST /orders contra el stack real, por el Gateway.
 
-Cada solicitud usa un cliente distinto (registrado y con login real en Identity) (los límites por usuario no interfieren) y compra 1 entrada de la zona general.
+Cada solicitud usa un cliente distinto, registrado y con login real en Identity (los límites por usuario no
+interfieren), y compra 1 entrada de la zona general.
 POST /orders incluye la llamada a Payments con el mock en `success` (sin latencia de pasarela real). Metas del ADR 012:
 POST /holds p95 < 400 ms y POST /orders p95 < 800 ms. Sale con 1 si alguna no se cumple.
 Uso: python perf_smoke.py [solicitudes] [hilos]

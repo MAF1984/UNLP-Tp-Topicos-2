@@ -71,21 +71,22 @@ SQLAlchemy 2 async vive solo en `infrastructure/adapters/postgres/`, usado como 
 
 **Alternativas descartadas:** (a) usar modelos SQLModel como entidades de dominio: ahorra mapeo, pero viola la regla de la capa y acopla las máquinas de estado al ORM; (b) ORM con mapeo declarativo entre modelos y entidades: el camino crítico depende de sentencias que el ORM oculta (índice único parcial, `UPDATE` condicional de cupo, `UPDATE ... RETURNING`, savepoints), así que se prefiere SQL explícito de Core, que además se lee igual que D5. `sqlmodel` no es dependencia del servicio.
 
-### D2. Identidad: la resuelve el Gateway; Ticketing la recibe por headers internos
+### D2. Identidad: Ticketing valida localmente el JWT de Identity (ADR 010 rev. 3)
 
-El Gateway valida el JWT y aplica RBAC (ADR 010). Hacia Ticketing propaga `X-User-Id`, `X-User-Role` (`CUSTOMER`, `EVENT_OWNER`, `ADMIN`) y `X-Request-ID`. El Gateway debe descartar esos headers si vienen del cliente externo y reescribirlos desde el token.
+Identity emite el JWT ES256 (`kid`, `iss=ticketera-identity`, `aud=ticketera-api`, `sub` UUID, `role`, `exp`, `iat`, `jti`). El Gateway lo valida y aplica RBAC por ruta (defensa en profundidad); **Ticketing lo vuelve a validar localmente** contra el JWKS de Identity y **ignora por completo los headers `X-User-*`**: la identidad sale únicamente del token. Los roles son `client`, `event_owner` y `admin` (minúscula); solo `client` compra (ADR 010).
 
-- El valor `Identity(user_id, role)` es un value object de dominio. `IdentityPort.current(request) -> Identity` se declara en `application/ports.py`.
-- `HeaderIdentityAdapter` (runtime) lee los headers; falta o formato inválido → 401. Un rol distinto de `CUSTOMER` en rutas de compra → 403 (ADR 010: solo clientes compran). La propiedad se aplica siempre en Ticketing: un hold u orden ajeno responde 404 (`HOLD_NOT_FOUND`, `ORDER_NOT_FOUND`).
-- `FakeIdentityAdapter` (tests y desarrollo) devuelve una identidad configurable sin headers ni JWT.
+- **Verificador.** `TokenVerifierPort.verify(token) -> Identity` en `application/ports.py`; el adaptador `JWKSVerifier` (`infrastructure/adapters/jwks_verifier.py`) es una **copia adaptada** del de `gateway_app` (cada servicio tiene la suya, como `catalog_app`): exige `alg=ES256` y `kid`, valida firma, `iss`, `aud`, `exp` (leeway 30 s) y la presencia de `sub`, `role`, `iss`, `aud`, `exp`, `iat` y `jti`; el `sub` debe ser un UUID y el rol uno de los tres conocidos. El JWKS se cachea 10 min; un `kid` desconocido lo refresca a lo sumo cada 30 s; si Identity no responde y hay caché se sigue con las claves viejas (stale-if-error), y con la caché fría responde `503 IDENTITY_UNAVAILABLE` (no 401: el token no está probado inválido).
+- **API.** La dependencia `purchaser(request)` (`infrastructure/api/auth.py`) lee `Authorization: Bearer`, verifica el token y exige el rol `client`: sin token o token inválido → `401 UNAUTHENTICATED`; otro rol → `403 FORBIDDEN`. La propiedad se aplica siempre en Ticketing: un hold u orden ajeno responde 404 (`HOLD_NOT_FOUND`, `ORDER_NOT_FOUND`).
+- **Inyección.** `create_app(token_verifier=...)`, como `catalog_app`. En tests se usa el `JWKSVerifier` real con el JWKS de `TestJWTFactory` (sin red); no hay adaptador fake de identidad.
+- **Gateway.** `route_table.py` declara las cuatro rutas de compra con `allowed_roles={"client"}` y `upstream="ticketing"`; `HttpxUpstreamProxy` resuelve `TICKETING_SERVICE_URL`, **conserva `Authorization`** (Ticketing lo valida) y descarta todo `X-User-*` del cliente. El plazo hacia Ticketing es de 10 s (el de identity sigue en 5 s) porque `POST /orders` espera la llamada a Payments (hasta 6 s). `/payments` y `/webhooks/gateway` no se exponen.
 - Ticketing y Payments **no publican puertos al host** en Compose: solo son alcanzables desde la red de servicios, por el Gateway.
-- **Implementación del Gateway (sección 11).** `ProxyService` autentica con un `AuthenticatorPort`, exige `CUSTOMER` (403) y arma los headers hacia Ticketing desde cero: reenvía solo `Content-Type`, `Idempotency-Key` e `If-Match` del cliente y fija `X-User-Id`, `X-User-Role` y `X-Request-ID` (el del cliente o uno generado); `Authorization`, cookies y cualquier `X-User-*` del cliente no se reenvían. Del lado de la respuesta devuelve estado y cuerpo sin alterar y solo `Content-Type`, `Retry-After` e `Idempotent-Replay`. Expone únicamente `POST /holds`, `DELETE /holds/{uuid}`, `POST /orders` y `GET /orders/{uuid}`; `/payments` y `/webhooks/gateway` dan 404. Ticketing caído o lento: 503 `UPSTREAM_UNAVAILABLE` / 504 `UPSTREAM_TIMEOUT` (10 s, sin reintentos: reintenta el cliente con la misma `Idempotency-Key`). Como Identity todavía no entrega el JWT, `GATEWAY_AUTH_MODE` elige el autenticador: `none` (por defecto del código) rechaza todo (falla cerrado) y `dev` acepta `Bearer dev:<uuid>:<ROL>` **sin validar firma**, solo para desarrollo (en `docker-compose.yml` el valor por defecto es `none`; `dev` se activa con `GATEWAY_AUTH_MODE=dev` en `.env`, que el `.env.example` trae, y el Gateway loguea un `WARNING` al arrancar); cualquier otro valor impide arrancar. Reemplazarlo por la validación real del JWT no toca el resto del Gateway.
+- **Configuración.** `IDENTITY_SERVICE_URL` (JWKS en `/.well-known/jwks.json`), `JWT_ISSUER` y `JWT_AUDIENCE`; Ticketing espera a que Identity esté sano en Compose.
 
-**Desvío respecto del ADR 010** (*Propuesto*): este change no valida JWT localmente en cada servicio (§2, §4 defensa en profundidad) ni usa tokens servicio a servicio (§5). Se acepta para la Etapa I porque Identity no existe aún. La evolución es cambiar el adaptador del puerto, sin tocar dominio ni casos de uso. Queda en Open Questions.
+**Historia.** La primera versión de este change aceptó un desvío del ADR 010 (Identity no existía): el Gateway reescribía `X-User-*` y Ticketing los leía, con un ruteo propio y un modo `GATEWAY_AUTH_MODE`. Al incorporarse `01-auth-gateway` y el ADR 010 rev. 3 se reemplazó por lo anterior: **ya no hay desvío del ADR 010**, y se eliminaron `GATEWAY_AUTH_MODE`, el ruteo propio del Gateway, `HeaderIdentityAdapter` y `FakeIdentityAdapter`.
 
 ### D3. Contratos mockeados de Identity y Catalog
 
-**Identity** (contrato esperado): el Gateway entrega los headers de D2. El `sub` del JWT es el `X-User-Id` (UUID). No hay llamada a Identity en el camino de compra.
+**Identity** (contrato confirmado, ADR 010 rev. 3): JWT ES256 con `kid`; `sub` es el UUID del usuario y `role` es `client`, `event_owner` o `admin`. Ticketing solo consulta el JWKS de Identity (cacheado) para validar firmas; no hay llamada a Identity por solicitud en el camino de compra.
 
 **Catalog**: Ticketing **no** llama a Catalog en el camino de compra (ADR 001 permite una sola llamada síncrona). Mantiene una proyección local (`event_sale`, `inventory_section`, `seat`, `zone_inventory`) poblada por el evento `catalog.event.published.v1`. Contrato esperado:
 
@@ -195,7 +196,7 @@ sequenceDiagram
     participant X as Pasarela mock
     participant MQ as RabbitMQ
     C->>G: POST /orders (JWT, Idempotency-Key K, hold_id)
-    G->>T: POST /orders (X-User-Id, X-User-Role, X-Request-ID)
+    G->>T: POST /orders (Authorization: Bearer JWT, X-Request-ID)
     T->>DB: begin idempotencia K (commit)
     T->>T: Circuit Breaker permite la llamada
     T->>DB: tx leer hold HELD, crear orden PENDING_PAYMENT, extender hold, complete K con 202
@@ -422,7 +423,7 @@ Cuerpo de error uniforme: `{"code": "...", "message": "...", "request_id": "..."
 
 ## Risks / Trade-offs
 
-- [El Gateway es el único control de autenticación; un servicio alcanzable fuera de la red de servicios confiaría en headers falsificables] → Ticketing y Payments no publican puertos en Compose; el Gateway reescribe `X-User-*` desde el JWT; el adaptador de identidad es reemplazable por validación JWT local sin cambiar dominio.
+- [Ticketing valida el JWT contra el JWKS de Identity: si Identity cae, con la caché fría no se puede validar] → caché de 10 min con stale-if-error (con claves en caché las compras siguen), respuesta `503 IDENTITY_UNAVAILABLE` y no 401 cuando no se puede validar, y Ticketing y Payments no publican puertos en Compose.
 - [Estado del Circuit Breaker por proceso: con varias instancias de Ticketing cada una tiene su propio estado] → Aceptable en la Etapa I (una instancia). Si se escala, se compartiría el estado o se aceptaría la divergencia.
 - [Contención sobre la fila de `zone_inventory` bajo carga] → Mitigada por la sala de espera (E3); plan B de ADR 002: partir el contador en N sub-contadores.
 - [Falla la llamada a Payments después de persistir la orden, sin que Payments registre el pago] → Reintento acotado con la misma clave (3 reintentos, backoff, respetando el breaker); si se agota, la orden queda `PENDING_PAYMENT` y expira por TTL (D12) sin cobrar nada. El cliente ve el estado por `GET /orders/{id}`.

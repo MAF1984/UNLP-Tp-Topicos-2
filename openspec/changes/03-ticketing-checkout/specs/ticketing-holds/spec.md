@@ -117,6 +117,31 @@ El sistema SHALL rechazar con 409 `STALE_VERSION` toda modificación de un hold 
 - **WHEN** dos operaciones concurrentes intentan modificarlo con `version` 1
 - **THEN** una se aplica y la otra recibe 409 con el código `STALE_VERSION`
 
+### Requirement: Autenticación con el JWT de Identity
+Ticketing SHALL validar localmente el JWT ES256 de Identity en cada solicitud de compra (`Authorization: Bearer`), contra el JWKS de Identity, e ignorar los headers `X-User-*`. SHALL exigir `kid` y los claims `sub` (UUID), `role`, `iss=ticketera-identity`, `aud=ticketera-api`, `exp`, `iat` y `jti`, y SHALL admitir solo el rol `client` en las rutas de compra.
+
+#### Scenario: Token inválido o ausente
+- **GIVEN** una solicitud sin `Authorization`, o con un token vencido, de otro emisor o audiencia, con `alg` distinto de ES256, con `kid` desconocido, sin un claim obligatorio, con `sub` que no es UUID o con un rol desconocido
+- **WHEN** llega a una ruta de compra
+- **THEN** el sistema responde 401 con el código `UNAUTHENTICATED`
+
+#### Scenario: Rol que no compra
+- **GIVEN** un JWT válido con rol `admin` o `event_owner`
+- **WHEN** llega a una ruta de compra
+- **THEN** el sistema responde 403 con el código `FORBIDDEN`
+
+#### Scenario: Los headers X-User se ignoran
+- **GIVEN** un JWT válido de Alice y headers `X-User-Id` y `X-User-Role` de otro usuario
+- **WHEN** Alice crea un hold
+- **THEN** el hold pertenece a Alice
+
+#### Scenario: Identity caído
+- **GIVEN** que el JWKS de Identity no se puede obtener
+- **WHEN** hay claves en caché
+- **THEN** el sistema valida con ellas (stale-if-error)
+- **WHEN** no hay claves en caché
+- **THEN** el sistema responde 503 con el código `IDENTITY_UNAVAILABLE`
+
 ### Requirement: Un hold con orden no se libera por el cliente
 El sistema SHALL rechazar con 409 y el código `HOLD_HAS_ORDER` el `DELETE /holds/{id}` de un hold que ya tiene una orden asociada, sin modificar el hold, la orden ni el inventario, porque liberar el inventario mientras un pago está en curso permitiría cobrar sin entregar.
 

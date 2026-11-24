@@ -3,20 +3,24 @@
 Inventario numerado y por zonas, holds, órdenes y tickets (change `03-ticketing-checkout`). Arquitectura hexagonal
 (`ticketing_app/domain`, `ticketing_app/application`, `ticketing_app/infrastructure`). Solo es alcanzable desde la red de servicios, por el Gateway.
 
-## Contrato de identidad (D2)
+## Identidad: JWT de Identity validado localmente (D2, ADR 010 rev. 3)
 
-El Gateway valida el JWT y propaga, reescritos desde el token, estos headers. Ticketing no valida JWT.
+Ticketing **ignora los headers `X-User-*`** y valida por su cuenta el JWT ES256 de Identity
+(`Authorization: Bearer <access_token>`), aunque el Gateway ya lo haya validado (defensa en profundidad).
 
-| Header | Valor | Si falta o es inválido |
-|---|---|---|
-| `X-User-Id` | UUID del usuario (el `sub` del JWT) | `401 UNAUTHENTICATED` |
-| `X-User-Role` | `CUSTOMER`, `EVENT_OWNER` o `ADMIN` | `401 UNAUTHENTICATED` |
-| `X-Request-ID` | Correlation-ID (se genera si falta y se devuelve) | — |
+| Qué se exige | Si no se cumple |
+|---|---|
+| Header `Authorization: Bearer`, `alg=ES256`, `kid` conocido y firma válida contra el JWKS de Identity | `401 UNAUTHENTICATED` |
+| Claims `sub` (UUID), `role`, `iss=ticketera-identity`, `aud=ticketera-api`, `exp`, `iat` y `jti`; no vencido | `401 UNAUTHENTICATED` |
+| `role` conocido y igual a `client` (`event_owner` y `admin` no compran) | `401` si es desconocido, `403 FORBIDDEN` si no es `client` |
+| JWKS de Identity alcanzable, o claves en caché | `503 IDENTITY_UNAVAILABLE` solo con la caché fría |
 
-Las rutas de compra solo admiten `CUSTOMER` (`403 FORBIDDEN` con otro rol). Un hold u orden ajeno responde `404`
-(`HOLD_NOT_FOUND`, `ORDER_NOT_FOUND`). En tests y desarrollo se usa `FakeIdentityAdapter` (sin headers ni JWT).
-El contrato con Identity está pendiente de confirmar con quien la desarrolla; cambiarlo implica reemplazar el adaptador
-`HeaderIdentityAdapter`, sin tocar dominio ni casos de uso.
+El JWKS (`IDENTITY_SERVICE_URL/.well-known/jwks.json`) se cachea 10 min; un `kid` desconocido lo refresca a lo sumo cada
+30 s; si Identity cae y hay claves en caché se sigue con ellas. Variables: `IDENTITY_SERVICE_URL`, `JWT_ISSUER`,
+`JWT_AUDIENCE`. Un hold u orden ajeno responde `404` (`HOLD_NOT_FOUND`, `ORDER_NOT_FOUND`). `X-Request-ID` se genera si
+falta y se devuelve. El verificador es `ticketing_app/infrastructure/adapters/jwks_verifier.py` (copia adaptada de la del
+Gateway: cada servicio tiene la suya) y se inyecta con `create_app(token_verifier=...)`; en los tests se usa con el JWKS
+de `TestJWTFactory`.
 
 ## Contrato de `catalog.event.published.v1` (D3)
 
@@ -93,22 +97,25 @@ Variables: `DATABASE_URL` (rol `ticketing_svc`, limitado al esquema `ticketing`)
 ## Verificación de extremo a extremo y rendimiento (sección 12)
 
 ```bash
-scripts/e2e_checkout.sh                       # 5 recorridos por el Gateway con el mock de Payments en cada modo
+scripts/e2e_checkout.sh                       # 5 recorridos + seguridad, con Identity real y el mock de Payments en cada modo
 docker compose run --rm ticketing pytest tests -m adr_criteria     # criterios de verificación de los ADR 002 y 009
 docker compose run --rm --no-deps -v "$PWD/src/backend/e2e:/e2e" ticketing python /e2e/perf_smoke.py 200 10
 ```
 
-`scripts/e2e_checkout.sh` (con `GATEWAY_AUTH_MODE=dev`, solo para la prueba) deja la orden en el estado esperado:
+`scripts/e2e_checkout.sh` registra un cliente real en Identity en cada recorrido (`/auth/register` y `/auth/login` por
+el Gateway), compra con su JWT y deja la orden en el estado esperado:
 `success` → `PAID` con tickets; `reject` → `FAILED` y el asiento queda libre; `timeout` (el cobro tuvo éxito) → `PAID`
 tras la consulta de Payments; `late_confirmation` → `PAID` por el webhook; `timeout` (el cobro falló) → `FAILED`.
 No cubre un pago que llega después de vencer el hold: eso lo cubren `test_payment_events*.py`.
 
-**p95 medido** (stack de Compose en una notebook de desarrollo, por el Gateway, 200 solicitudes, 10 hilos, usuarios
-distintos, mock de Payments en `success`; dos corridas el 2026-11-23):
+**p95 medido** (stack de Compose en una notebook de desarrollo, por el Gateway, 200 solicitudes, 10 hilos, un cliente
+real de Identity por solicitud con su JWT validado en el Gateway y en Ticketing, mock de Payments en `success`;
+2026-11-23):
 
-| Operación | Meta (ADR 012) | Corrida 1 | Corrida 2 |
-|---|---|---|---|
-| `POST /holds` (1 entrada de zona) | p95 < 400 ms | 57 ms | 39 ms |
-| `POST /orders` (incluye la llamada a Payments) | p95 < 800 ms | 45 ms | 76 ms |
+| Operación | Meta (ADR 012) | p95 medido |
+|---|---|---|
+| `POST /holds` (1 entrada de zona) | p95 < 400 ms | 93 ms |
+| `POST /orders` (incluye la llamada a Payments) | p95 < 800 ms | 150 ms |
 
-Es una prueba de humo: la validación con carga real es de la Etapa III.
+(Antes de validar el JWT en Ticketing, con headers reescritos por el Gateway, las mismas mediciones dieron 39–57 ms y
+45–76 ms.) Es una prueba de humo: la validación con carga real es de la Etapa III.
