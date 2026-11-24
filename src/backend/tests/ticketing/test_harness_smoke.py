@@ -1,6 +1,5 @@
 """Prueba de humo del arnés (tarea 1.5): PostgreSQL real, migraciones, fakes inyectados."""
 
-import os
 
 import pytest
 from sqlalchemy import text
@@ -30,7 +29,7 @@ async def test_select_1_en_base_de_pruebas(engine):
         assert await conn.scalar(text("SELECT 1")) == 1
         assert await conn.scalar(text("SELECT current_database()")) == "ticketera_test"
         # La tabla de versiones de Alembic vive en el esquema propio del servicio
-        version = await conn.scalar(text(f'SELECT version_num FROM "{os.environ["SERVICE_NAME"]}".alembic_version'))
+        version = await conn.scalar(text('SELECT version_num FROM "ticketing".alembic_version'))
         assert version == _alembic_head()
     assert engine.pool.size() == 50
 
@@ -43,9 +42,8 @@ async def test_app_factory_inyecta_fakes(client, clock):
     THEN la app usa los fakes inyectados y el middleware agrega X-Request-ID
     """
     assert client.app.state.clock is clock
-    if os.environ["SERVICE_NAME"] == "ticketing":
-        from ticketing_app.infrastructure.adapters.identity_fake import FakeIdentityAdapter
+    from ticketing_app.infrastructure.adapters.identity_fake import FakeIdentityAdapter
 
-        assert isinstance(client.app.state.identity, FakeIdentityAdapter)
+    assert isinstance(client.app.state.identity, FakeIdentityAdapter)
     response = await client.get("/health")
     assert "x-request-id" in response.headers
