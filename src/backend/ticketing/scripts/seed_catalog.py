@@ -13,7 +13,7 @@ from pathlib import Path
 
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from app.infrastructure.adapters.catalog_seed_fake import seed_catalog_event
+from ticketing_app.infrastructure.adapters.catalog_seed_fake import seed_catalog_event
 
 DEFAULT_SAMPLE = Path(__file__).with_name("catalog_event_sample.json")
 

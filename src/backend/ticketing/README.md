@@ -1,7 +1,7 @@
 # Servicio Ticketing
 
 Inventario numerado y por zonas, holds, órdenes y tickets (change `03-ticketing-checkout`). Arquitectura hexagonal
-(`app/domain`, `app/application`, `app/infrastructure`). Solo es alcanzable desde la red de servicios, por el Gateway.
+(`ticketing_app/domain`, `ticketing_app/application`, `ticketing_app/infrastructure`). Solo es alcanzable desde la red de servicios, por el Gateway.
 
 ## Contrato de identidad (D2)
 

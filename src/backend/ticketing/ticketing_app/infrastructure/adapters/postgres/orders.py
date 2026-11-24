@@ -1,0 +1,160 @@
+import uuid
+from datetime import datetime, timedelta
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from ticketing_app.application.ports import Clock, OrderRepository, RefundRepository, TicketRepository
+from ticketing_app.domain.errors import StaleVersion
+from ticketing_app.domain.ids import HoldId, OrderId, SeatId, UserId, ZoneId
+from ticketing_app.domain.money import Money
+from ticketing_app.domain.order import Order, OrderStatus
+from ticketing_app.domain.payment_retry import MAX_ATTEMPTS
+from ticketing_app.domain.refund import Refund, RefundStatus
+from ticketing_app.domain.ticket import Ticket
+
+
+def _order(row) -> Order:
+    return Order(
+        order_id=OrderId(row.order_id), hold_id=HoldId(row.hold_id), user_id=UserId(row.user_id),
+        total=Money(int(row.total_minor), row.currency.strip()), status=OrderStatus(row.status),
+        payment_id=row.payment_id, payment_attempts=row.payment_attempts, version=row.version,
+        failure_reason=row.failure_reason, failure_detail=row.failure_detail,
+        next_payment_attempt_at=row.next_payment_attempt_at,
+    )
+
+
+class PostgresOrderRepository(OrderRepository):
+    """Órdenes con lock optimista por `version` y mapeo manual fila <-> dominio (SQLAlchemy Core, sin ORM)."""
+
+    def __init__(self, conn: AsyncConnection, clock: Clock):
+        self._conn = conn
+        self._clock = clock
+
+    async def add(self, order: Order) -> None:
+        await self._conn.execute(
+            text(
+                "INSERT INTO orders (order_id, hold_id, user_id, status, total_minor, currency, payment_id, payment_attempts, "
+                "next_payment_attempt_at, failure_reason, failure_detail, version, created_at) "
+                "VALUES (:id, :h, :u, :s, :t, :c, :p, :a, :n, :fr, :fd, :v, :now)"
+            ),
+            {"id": order.order_id.value, "h": order.hold_id.value, "u": order.user_id.value, "s": order.status.value,
+             "t": order.total.amount_minor, "c": order.total.currency, "p": order.payment_id, "a": order.payment_attempts,
+             "n": order.next_payment_attempt_at, "fr": order.failure_reason, "fd": order.failure_detail,
+             "v": order.version, "now": self._clock.now()},
+        )
+
+    async def get(self, order_id: OrderId) -> Order | None:
+        row = (await self._conn.execute(text("SELECT * FROM orders WHERE order_id = :id"), {"id": order_id.value})).first()
+        return _order(row) if row else None
+
+    async def get_by_hold(self, hold_id: HoldId) -> Order | None:
+        row = (await self._conn.execute(text("SELECT * FROM orders WHERE hold_id = :h"), {"h": hold_id.value})).first()
+        return _order(row) if row else None
+
+    async def save(self, order: Order, expected_version: int) -> None:
+        result = await self._conn.execute(
+            text(
+                "UPDATE orders SET status = :s, payment_id = :p, failure_reason = :fr, failure_detail = :fd, version = :v, "
+                "next_payment_attempt_at = CASE WHEN CAST(:s AS text) <> 'PENDING_PAYMENT' OR CAST(:p AS text) IS NOT NULL "
+                "THEN NULL ELSE next_payment_attempt_at END WHERE order_id = :id AND version = :expected"
+            ),
+            {"s": order.status.value, "p": order.payment_id, "fr": order.failure_reason, "fd": order.failure_detail,
+             "v": order.version, "id": order.order_id.value, "expected": expected_version},
+        )
+        if result.rowcount != 1:
+            raise StaleVersion()
+
+    async def claim_payment_retries(self, now: datetime, lease: timedelta, limit: int) -> list[Order]:
+        rows = await self._conn.execute(
+            text(
+                "WITH due AS (SELECT o.order_id FROM orders o JOIN hold h ON h.hold_id = o.hold_id "
+                "WHERE o.status = 'PENDING_PAYMENT' AND o.payment_id IS NULL AND o.payment_attempts < :max "
+                "AND o.next_payment_attempt_at <= :now AND h.status = 'HELD' AND h.held_until > :now "
+                "ORDER BY o.next_payment_attempt_at LIMIT :n FOR UPDATE OF o SKIP LOCKED) "
+                "UPDATE orders SET payment_attempts = payment_attempts + 1, next_payment_attempt_at = :until "
+                "WHERE order_id IN (SELECT order_id FROM due) RETURNING *"
+            ),
+            {"max": MAX_ATTEMPTS, "now": now, "n": limit, "until": now + lease},
+        )
+        return sorted((_order(r) for r in rows.all()), key=lambda o: str(o.order_id))
+
+    async def defer_payment_retries(self, now: datetime, until: datetime) -> int:
+        result = await self._conn.execute(
+            text(
+                "UPDATE orders SET next_payment_attempt_at = :until WHERE status = 'PENDING_PAYMENT' AND payment_id IS NULL "
+                "AND payment_attempts < :max AND next_payment_attempt_at <= :now"
+            ),
+            {"until": until, "max": MAX_ATTEMPTS, "now": now},
+        )
+        return result.rowcount
+
+    async def schedule_payment_retry(self, order_id: OrderId, at: datetime | None) -> None:
+        await self._conn.execute(
+            text(
+                "UPDATE orders SET next_payment_attempt_at = :at "
+                "WHERE order_id = :id AND status = 'PENDING_PAYMENT' AND payment_id IS NULL"
+            ),
+            {"at": at, "id": order_id.value},
+        )
+
+    async def release_payment_attempt(self, order_id: OrderId, until: datetime) -> None:
+        await self._conn.execute(
+            text(
+                "UPDATE orders SET payment_attempts = GREATEST(payment_attempts - 1, 0), next_payment_attempt_at = :until "
+                "WHERE order_id = :id AND status = 'PENDING_PAYMENT' AND payment_id IS NULL"
+            ),
+            {"until": until, "id": order_id.value},
+        )
+
+
+class PostgresTicketRepository(TicketRepository):
+    def __init__(self, conn: AsyncConnection):
+        self._conn = conn
+
+    async def add_many(self, tickets: list[Ticket]) -> None:
+        for ticket in tickets:
+            await self._conn.execute(
+                text("INSERT INTO ticket (ticket_id, order_id, seat_id, zone_id, status) VALUES (:t, :o, :s, :z, :st)"),
+                {"t": ticket.ticket_id, "o": ticket.order_id.value, "s": ticket.seat_id.value if ticket.seat_id else None,
+                 "z": ticket.zone_id.value if ticket.zone_id else None, "st": ticket.status},
+            )
+
+    async def list_by_order(self, order_id: OrderId) -> list[Ticket]:
+        rows = await self._conn.execute(
+            text("SELECT * FROM ticket WHERE order_id = :o ORDER BY ticket_id"), {"o": order_id.value}
+        )
+        return [
+            Ticket(order_id=order_id, seat_id=SeatId(r.seat_id) if r.seat_id else None,
+                   zone_id=ZoneId(r.zone_id) if r.zone_id else None, ticket_id=r.ticket_id, status=r.status)
+            for r in rows.all()
+        ]
+
+
+class PostgresRefundRepository(RefundRepository):
+    def __init__(self, conn: AsyncConnection, clock: Clock):
+        self._conn = conn
+        self._clock = clock
+
+    async def add(self, refund: Refund) -> bool:
+        inserted = await self._conn.execute(
+            text(
+                "INSERT INTO refund (refund_id, order_id, payment_id, status, reason, created_at) "
+                "VALUES (:r, :o, :p, :s, :why, :now) ON CONFLICT (refund_id) DO NOTHING RETURNING 1"
+            ),
+            {"r": refund.refund_id, "o": refund.order_id.value, "p": refund.payment_id, "s": refund.status.value,
+             "why": refund.reason, "now": self._clock.now()},
+        )
+        return inserted.first() is not None
+
+    async def get(self, refund_id: uuid.UUID) -> Refund | None:
+        row = (await self._conn.execute(text("SELECT * FROM refund WHERE refund_id = :r"), {"r": refund_id})).first()
+        if row is None:
+            return None
+        return Refund(row.refund_id, OrderId(row.order_id), row.payment_id, RefundStatus(row.status), row.reason or "")
+
+    async def save(self, refund: Refund) -> None:
+        await self._conn.execute(
+            text("UPDATE refund SET status = :s, reason = :why WHERE refund_id = :r"),
+            {"s": refund.status.value, "why": refund.reason, "r": refund.refund_id},
+        )
