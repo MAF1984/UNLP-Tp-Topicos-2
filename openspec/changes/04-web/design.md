@@ -179,10 +179,11 @@ Los valores salen de `payments_app/infrastructure/settings.py` (`BEHAVIORS = suc
 ### 9. Panel de owner
 
 - Fechas: el `datetime-local` se interpreta como UTC y el formulario lo rotula "(UTC)". Evita decidir zona horaria en una demo.
-- Participantes: un texto por línea con formato `nombre:rol`.
+- Participantes: un texto por línea con formato `nombre:rol`; el rol es lo que sigue al **último** `:`, así que un nombre puede contener dos puntos ("Orquesta: Sinfónica:Director").
 - Filas de una sección numerada: un texto por línea `fila:cantidad`, por ejemplo `A:10`. Un formato inválido se rechaza en la web sin llamar al Gateway.
-- Precio: se ingresa en unidades de moneda y se convierte a `price_cents` con `Decimal` (sin `float`).
+- Precio: se ingresa en unidades de moneda (`15000`, `15000,50` o `15000.5`; sin separador de miles, para que `15.000` no se lea como quince) y se convierte a `price_cents` con aritmética entera (sin `float`: `19,99` da 1999). Un precio mal formado se rechaza en la web sin llamar al Gateway.
 - Tras publicar, la web confirma "Publicado en Catalog" y aclara que **la venta no está habilitada hasta sembrar el inventario en Ticketing** (decisión 14). El owner no tiene botón de compra: el flujo owner termina en la publicación.
+- Rutas del panel (solo `event_owner`; un cliente recibe 403 sin llamar al Gateway): `/owner/events` (listado con filtro por estado y paginación), `/owner/events/new`, `/owner/events/<id>` (página del evento con sus secciones, el formulario de alta y el botón de publicar), `POST .../sections` y `POST .../publish`. Un `datetime-local` o una fila inválidos, o un participante sin rol, se rechazan en la web con el formulario conservado (422); los rechazos 409/422 del Catalog se traducen a un mensaje en español (con el detalle del campo en los 422 de validación) y los 403 de ownership son una página 403 propia. Publicar sin secciones deja el evento en borrador y lo explica; el aviso de venta no habilitada es permanente en la página de un evento publicado (no solo un flash).
 - El detalle de un evento propio en `DRAFT` se pide con `Authorization` (el Gateway lo permite a owner/admin en la ruta pública con autenticación opcional).
 
 ### 10. Marca, observabilidad y caché
