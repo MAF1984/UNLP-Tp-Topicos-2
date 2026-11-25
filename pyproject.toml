@@ -44,7 +44,8 @@ select = ["E", "F", "I", "UP", "B", "ASYNC"]
 ignore = ["B008"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["gateway_app", "identity_app", "ticketing_app", "payments_app", "web_app", "tests"]
+# `scripts` (herramienta catalog_to_seed del frontend) es código propio también cuando Ruff corre dentro del contenedor web
+known-first-party = ["gateway_app", "identity_app", "ticketing_app", "payments_app", "web_app", "scripts", "tests"]
 # El directorio alembic/ de cada servicio no debe confundirse con la librería
 known-third-party = ["alembic"]
 

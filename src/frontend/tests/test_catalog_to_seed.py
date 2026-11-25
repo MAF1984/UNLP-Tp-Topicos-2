@@ -10,8 +10,8 @@ from pathlib import Path
 
 import httpx
 import pytest
-from scripts.catalog_to_seed import SeedError, build_message, main, make_gateway
 
+from scripts.catalog_to_seed import SeedError, build_message, main, make_gateway
 from tests.purchase_support import EVENT_ID, SEAT_ID, SECTION_GEN, SECTION_NUM, event_payload, seats_payload
 from web_app.errors import ApiError
 
