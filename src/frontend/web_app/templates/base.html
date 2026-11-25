@@ -4,8 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{% endblock %}ByteTicket</title>
+  {#- Recursos de CDN con versión exacta e integridad (SRI sha384), calculada sobre los archivos de la versión fijada
+      y verificada contra jsDelivr y unpkg (idénticos), noviembre de 2026. Al subir una versión hay que recalcular:
+      openssl dgst -sha384 -binary <archivo> | openssl base64 -A -#}
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2.1.1/css/pico.min.css"
+        integrity="sha384-L1dWfspMTHU/ApYnFiMz2QID/PlP1xCW9visvBdbEkOLkSSWsP6ZJWhPw6apiXxU" crossorigin="anonymous">
+  <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.11/dist/htmx.min.js"
+          integrity="sha384-2OatzQy1H+Zd/IIrjr1TcuDGqLXeHhbooAyJY1KdQMKnr4LZ22k31GBLdYKHmVjg" crossorigin="anonymous" defer></script>
 </head>
 <body>
+  <div class="container">
   <header>
     <a href="/">ByteTicket</a>
     <nav>
@@ -26,5 +34,6 @@
     {% endwith %}
     {% block content %}{% endblock %}
   </main>
+  </div>
 </body>
 </html>

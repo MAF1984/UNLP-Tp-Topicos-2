@@ -22,8 +22,8 @@
 
 ## 4. Catálogo público
 
-- [ ] 4.1 Escribir primero los tests en rojo `src/frontend/tests/test_browsing.py`: listado con paginación y filtros `category` y `city`, `<title>` terminado en "ByteTicket" y encabezado "ByteTicket" en el listado (diferido desde 1.2), listado vacío, Gateway inalcanzable en el listado con página 503 y `request_id`, detalle de un evento mixto con precios formateados (`price_cents` a unidades con `Decimal`), 404 del detalle, mapa agrupado por fila y ordenado con etiquetas "A1".."B5", aviso de disponibilidad no garantizada y autoescape de un título con HTML; verificar que fallan.
-- [ ] 4.2 Implementar `blueprints/events.py` y las plantillas de listado y detalle (Pico.css y HTMX desde CDN con versión exacta e `integrity` calculado, anotando los hashes verificados en `base.html`); verificar que `test_browsing.py` pasa en verde.
+- [x] 4.1 Escribir primero los tests en rojo `src/frontend/tests/test_browsing.py`: listado con paginación y filtros `category` y `city`, `<title>` terminado en "ByteTicket" y encabezado "ByteTicket" en el listado (diferido desde 1.2), listado vacío, Gateway inalcanzable en el listado con página 503 y `request_id`, detalle de un evento mixto con precios formateados (`price_cents` a unidades con `Decimal`), 404 del detalle, mapa agrupado por fila y ordenado con etiquetas "A1".."B5", aviso de disponibilidad no garantizada y autoescape de un título con HTML; verificar que fallan.
+- [x] 4.2 Implementar `blueprints/events.py` y las plantillas de listado y detalle (Pico.css y HTMX desde CDN con versión exacta e `integrity` calculado, anotando los hashes verificados en `base.html`); verificar que `test_browsing.py` pasa en verde.
 
 ## 5. Flujo de compra del cliente
 

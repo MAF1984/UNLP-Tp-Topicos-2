@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}{{ event.title }} · {% endblock %}
+{% block content %}
+<h1>{{ event.title }} {% if status_label %}<small>({{ status_label }})</small>{% endif %}</h1>
+<p>{{ event.description }}</p>
+<ul>
+  <li><strong>Cuándo:</strong> {{ event.starts_at | utc }} a {{ event.ends_at | utc }}</li>
+  <li><strong>Dónde:</strong> {{ event.venue.name }}, {{ event.venue.address }}, {{ event.venue.city }}</li>
+  <li><strong>Categoría:</strong> {{ event.category }}</li>
+  {% if event.participants %}
+  <li><strong>Participantes:</strong>
+    {% for p in event.participants %}{{ p.name }} ({{ p.role }}){% if not loop.last %}, {% endif %}{% endfor %}
+  </li>
+  {% endif %}
+</ul>
+
+<h2>Entradas</h2>
+<p><small>La disponibilidad se confirma al retener las entradas.</small></p>
+{% for section in sections %}
+<article>
+  <h3>{{ section.name }}</h3>
+  <p>{{ section.price_cents | money(section.currency) }} · {% if section.section_type == "NUMBERED" %}Asientos numerados{% else %}Capacidad: {{ section.capacity }}{% endif %}</p>
+  {% if section.section_type == "NUMBERED" %}
+  {% for row in section.rows %}
+  <div data-row="{{ row.label }}">
+    <strong>Fila {{ row.label }}</strong>
+    {% for seat in row.seats %}<span data-seat="{{ seat.label }}">{{ seat.label }}</span> {% endfor %}
+  </div>
+  {% endfor %}
+  {% endif %}
+</article>
+{% else %}
+<p>Este evento todavía no tiene secciones.</p>
+{% endfor %}
+{% endblock %}
