@@ -62,7 +62,7 @@ La web SHALL informar, sin crear hold en la sesión, que un evento todavía no t
 - **THEN** el hold se crea con normalidad
 
 ### Requirement: Idempotency-Key estable por intención
-La web SHALL generar un UUID v4 al renderizar cada formulario que crea un hold o una orden, enviarlo en un campo oculto y reutilizarlo como `Idempotency-Key` en cualquier reenvío del mismo formulario; SHALL generar una clave nueva cuando el formulario se vuelve a mostrar tras un error de negocio.
+La web SHALL generar un UUID v4 al renderizar cada formulario que crea un hold o una orden, enviarlo en un campo oculto y reutilizarlo como `Idempotency-Key` en cualquier reenvío del mismo formulario. SHALL generar una clave nueva cuando el formulario se vuelve a mostrar tras un error de negocio y SHALL conservar la misma cuando el resultado es incierto (falla de transporte o `PAYMENTS_UNAVAILABLE`), porque reintentar con la misma clave no duplica la operación.
 
 #### Scenario: Doble clic en confirmar
 - **GIVEN** el formulario de confirmación con su clave oculta
@@ -77,6 +77,20 @@ La web SHALL generar un UUID v4 al renderizar cada formulario que crea un hold o
 #### Scenario: Operación en curso
 - **WHEN** el Gateway responde 409 `IDEMPOTENCY_IN_PROGRESS` con `Retry-After`
 - **THEN** la web indica que la operación sigue en proceso, muestra los segundos de espera y conserva la misma clave en el formulario
+
+#### Scenario: Falla de transporte al crear el hold
+- **GIVEN** un `POST /holds` que termina en timeout o error de conexión, de modo que no se sabe si el hold se creó
+- **WHEN** la web vuelve a mostrar la selección con una página 503
+- **THEN** el formulario conserva la misma `Idempotency-Key` y no se guarda ningún hold en la sesión
+
+#### Scenario: Falla de transporte al confirmar
+- **GIVEN** un `POST /orders` que termina en timeout o error de conexión, de modo que no se sabe si la orden se creó
+- **WHEN** la web vuelve a mostrar la página del hold con una página 503
+- **THEN** el formulario conserva la misma `Idempotency-Key` y el hold sigue en la sesión
+
+#### Scenario: Pagos no disponible
+- **WHEN** el Gateway responde 503 `PAYMENTS_UNAVAILABLE` a `POST /orders`
+- **THEN** el formulario de confirmación conserva la misma `Idempotency-Key`
 
 ### Requirement: Cuenta regresiva y liberación del hold
 La web SHALL mostrar el tiempo restante hasta `held_until`, SHALL permitir liberar el hold con `DELETE /holds/{id}` enviando `If-Match` con la versión guardada y, al vencer el tiempo, SHALL indicar que el hold venció y ofrecer volver al evento.
