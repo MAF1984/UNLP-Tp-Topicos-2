@@ -30,6 +30,10 @@ class ResilientSessionInterface(SessionInterface):
             request.environ[SESSION_UNAVAILABLE_KEY] = True
             return self.make_null_session(app)
 
+    def regenerate(self, session) -> None:
+        """Rota el identificador de la sesión (se invoca al iniciar sesión)."""
+        self._inner.regenerate(session)
+
     def save_session(self, app, session, response):
         try:
             self._inner.save_session(app, session, response)

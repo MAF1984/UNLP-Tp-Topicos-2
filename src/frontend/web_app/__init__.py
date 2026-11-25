@@ -1,24 +1,31 @@
 """ByteTicket: demo web de la Etapa I (Flask + HTMX) que consume solo el API Gateway."""
 
+import time
 from datetime import timedelta
 
 import redis
-from flask import Flask, g, session
+from flask import Flask, current_app, g, session
 from flask_session import Session
 
-from web_app.blueprints import health
+from web_app.blueprints import auth, health
 from web_app.config import Settings
 from web_app.error_pages import register_error_pages
 from web_app.gateway_client import CallContext, HttpxGatewayClient
 from web_app.observability import init_observability
 from web_app.session_backend import ResilientSessionInterface, register_session_guard
+from web_app.session_store import TokenManager, current_sid, current_user
 
 REDIS_TIMEOUT_S = 2
 
 
 def _call_context() -> CallContext:
     """Identidad de la llamada al Gateway: el X-Request-ID del request y el access token de la sesión."""
-    return CallContext(getattr(g, "request_id", "-"), session.get("access_token"))
+    token = None
+    # Solo se consulta el almacén de tokens si la sesión ya tiene identidad (o está iniciando sesión): un visitante
+    # anónimo no toca Redis para ver páginas públicas.
+    if session.get("role") or session.get("pending"):
+        token = current_app.extensions["tokens"].access_token(current_sid())
+    return CallContext(getattr(g, "request_id", "-"), token)
 
 
 def create_app(overrides: dict | None = None) -> Flask:
@@ -53,11 +60,22 @@ def create_app(overrides: dict | None = None) -> Flask:
         settings.gateway_url, settings.gateway_timeout_s, _call_context
     )
 
+    app.extensions["clock"] = overrides.get("CLOCK") or time.time
+    app.extensions["tokens"] = TokenManager(
+        redis_client,
+        f"{settings.session_key_prefix}tokens:",
+        settings.session_lifetime_hours * 3600,
+        lambda: app.extensions["gateway"],
+        clock=app.extensions["clock"],
+    )
+
     Session(app)
     app.session_interface = ResilientSessionInterface(app.session_interface)
 
     init_observability(app)  # primero: el guard de sesión necesita g.request_id
     register_session_guard(app)
     register_error_pages(app)
+    app.context_processor(lambda: {"current_user": current_user()})
     app.register_blueprint(health.bp)
+    app.register_blueprint(auth.bp)
     return app

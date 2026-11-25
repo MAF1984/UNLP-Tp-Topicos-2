@@ -2,6 +2,7 @@
 
 import logging
 import re
+import time
 
 import httpx
 import pytest
@@ -11,6 +12,7 @@ from web_app import create_app
 from web_app.deps import get_gateway
 from web_app.errors import ApiError
 from web_app.gateway_client import HttpxGatewayClient
+from web_app.session_store import Tokens
 
 
 def _add_route(app, path, view):
@@ -151,6 +153,8 @@ def test_el_token_sale_de_la_sesion_y_nunca_del_navegador(base_settings, redis_c
     client = app.test_client()
     if con_sesion:
         with client.session_transaction() as sess:
-            sess["access_token"] = "jwt-de-la-sesion"
+            sess["role"] = "client"
+            sid = sess.sid
+        app.extensions["tokens"].store(sid, Tokens("jwt-de-la-sesion", "refresco", time.time() + 900))
     client.get("/_prueba/detalle", headers={"Authorization": "Bearer token-que-manda-el-navegador"})
     assert sniffer.requests[0].headers.get("Authorization") == esperado

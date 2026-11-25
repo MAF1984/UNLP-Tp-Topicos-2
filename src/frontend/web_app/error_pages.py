@@ -3,6 +3,7 @@
 import logging
 
 from flask import Flask, g, render_template
+from redis.exceptions import RedisError
 from werkzeug.exceptions import HTTPException
 
 from web_app.errors import ApiError, friendly_message
@@ -40,6 +41,15 @@ def register_error_pages(app: Flask) -> None:
         status = 503 if exc.code in _TRANSPORT_CODES else (exc.status if 400 <= exc.status <= 599 else 502)
         title = _API_TITLES.get(status, "No pudimos completar la operación")
         return render_error_page(status, title, friendly_message(exc))
+
+    @app.errorhandler(RedisError)
+    def _redis_error(exc: RedisError):
+        logger.warning("Redis no disponible: %s", exc)
+        return render_error_page(
+            503,
+            "Sesión no disponible",
+            "No pudimos acceder a tu sesión en este momento. Probá de nuevo en unos instantes.",
+        )
 
     @app.errorhandler(Exception)
     def _unexpected_error(exc: Exception):
