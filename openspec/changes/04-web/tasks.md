@@ -22,7 +22,7 @@
 
 ## 4. Catálogo público
 
-- [ ] 4.1 Escribir primero los tests en rojo `src/frontend/tests/test_browsing.py`: listado con paginación y filtros `category` y `city`, listado vacío, detalle de un evento mixto con precios formateados (`price_cents` a unidades con `Decimal`), 404 del detalle, mapa agrupado por fila y ordenado con etiquetas "A1".."B5", aviso de disponibilidad no garantizada y autoescape de un título con HTML; verificar que fallan.
+- [ ] 4.1 Escribir primero los tests en rojo `src/frontend/tests/test_browsing.py`: listado con paginación y filtros `category` y `city`, `<title>` terminado en "ByteTicket" y encabezado "ByteTicket" en el listado (diferido desde 1.2), listado vacío, detalle de un evento mixto con precios formateados (`price_cents` a unidades con `Decimal`), 404 del detalle, mapa agrupado por fila y ordenado con etiquetas "A1".."B5", aviso de disponibilidad no garantizada y autoescape de un título con HTML; verificar que fallan.
 - [ ] 4.2 Implementar `blueprints/events.py` y las plantillas de listado y detalle (Pico.css y HTMX desde CDN con versión exacta e `integrity` calculado, anotando los hashes verificados en `base.html`); verificar que `test_browsing.py` pasa en verde.
 
 ## 5. Flujo de compra del cliente
@@ -47,11 +47,12 @@
 
 - [ ] 8.1 Escribir `src/frontend/README.md` titulado "ByteTicket": primero el **alcance de la demo** (Catalog no alimenta a Ticketing: el cliente compra sobre eventos sembrados y el owner muestra creación, secciones y publicación sin compra), cómo levantar la web (`docker compose up -d`), variables (incluidas las de sesión en Redis), la siembra con `catalog_to_seed.py` y `seed_catalog.py`, el guion de demo paso a paso, tabla de `MOCK_GATEWAY_BEHAVIOR` (`success`, `reject`, `timeout`, `late_confirmation`) con lo que muestra la web, límites conocidos (sin ocupación, un worker por el lock en memoria, Redis compartido, CDN, `src/frontend` fuera de Sonar) y enlace al backlog de `design.md`; verificar que cada comando del README se ejecuta tal como está escrito.
 - [ ] 8.2 Correr la suite completa y los linters: `ruff check .`, `lint-imports`, `pytest` del backend y `pytest src/frontend/tests --import-mode=importlib` dentro de Docker; verificar que todo queda en verde y que `coverage.xml` del backend no cambia por el frontend.
-- [ ] 8.3 Recorrido manual contra el stack real con `docker compose up -d`: registrar un owner, crear un evento con una sección numerada y una general, publicarlo y comprobar el aviso de venta no habilitada, sembrarlo (tarea 7.3), registrar un cliente, retener asientos y zona, confirmar y ver `PAID` en `success`; repetir con `reject` y `late_confirmation`; comprobar un 409 retomando el mismo asiento desde una segunda sesión, y que ninguna respuesta del navegador contiene un JWT (`curl -i` y herramientas del navegador); anotar el resultado en el PR.
+- [ ] 8.3 Recorrido manual contra el stack real con `docker compose up -d`: registrar un owner, crear un evento con una sección numerada y una general, publicarlo y comprobar el aviso de venta no habilitada, sembrarlo (tarea 7.3), registrar un cliente, retener asientos y zona, confirmar y ver `PAID` en `success`; repetir con `reject` y `late_confirmation`; comprobar un 409 retomando el mismo asiento desde una segunda sesión, y que ninguna respuesta del navegador contiene un JWT (`curl -i` y herramientas del navegador); comprobar además que tras un login real la clave de sesión queda en la base 1 de Redis con el prefijo `byteticket:session:` y no en la base 0 (diferido desde 1.4); anotar el resultado en el PR.
 - [ ] 8.4 Verificar la trazabilidad: un `X-Request-ID` generado por la web aparece en la bitácora del Gateway y de Ticketing para una compra (`docker compose logs`); anotar el `request_id` usado en el PR.
 
 ## Workflow follow-up
 
+- Antes de abrir el PR, crear el issue de GitHub de este change y vincularlo en la descripción del PR (por ejemplo `Closes #N`): el change toca código (frontend y pipeline), así que va por el carril Lane Code, que según `CONTRIBUTE.md` exige un issue previo vinculado en el PR.
 - Abrir el PR de `E1-feature/04-web` hacia `Development` con las dos aprobaciones y el CI en verde.
 - Archivar el change (`openspec archive 04-web`) cuando el equipo apruebe el PR y verificar que las seis capabilities `web-*` quedan en `openspec/specs/`.
 - Redactar el ADR del frontend en la Etapa III (decisiones 3, 11 y 13 de `design.md`) y resolver las deudas del backlog: exclusión de Sonar (fila 13), Redis dedicado (fila 14) y lock distribuido (fila 11).
