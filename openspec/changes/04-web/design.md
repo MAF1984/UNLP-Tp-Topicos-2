@@ -66,13 +66,13 @@ src/frontend/
 
 - **Almacén**: Flask-Session sobre el Redis que ya está en Compose, con `SESSION_REDIS_URL=redis://redis:6379/1` (base 1, no la 0) y `SESSION_KEY_PREFIX=byteticket:session:` para no mezclar claves con otros usos. Los tokens quedan en el servidor y se borran con la sesión (`PERMANENT_SESSION_LIFETIME` de 8 h). Se descartó el filesystem: exige un volumen propio y se pierde al recrear el contenedor, mientras que Redis ya está levantado y con healthcheck.
 - **Desvío del ADR 004**: el ADR pide una instancia de Redis distinta por uso (caché, Waiting Room, estado). Compose tiene una sola instancia; se la comparte con base y prefijo propios. Es aceptable mientras ningún otro servicio la use y deja de serlo en E2 (caché) y E3 (sala de espera): ahí la web debe pasar a una instancia dedicada. Queda en el backlog.
-- Cookie `HttpOnly`, `SameSite=Lax`, `Secure` configurable (desactivado en local por HTTP). Datos en sesión: `access_token`, `refresh_token`, `access_expires_at`, `role`, `email`, `active_hold`, `orders`.
+- Cookie `HttpOnly`, `SameSite=Lax`, `Secure` configurable (desactivado en local por HTTP). Datos en la sesión de Flask: `role`, `email`, `active_hold`, `orders` (y `pending` solo mientras se completa el login). **Los tokens no van dentro de esa sesión**: viven en un almacén propio de Redis, con clave `byteticket:session:tokens:{sid}` (JSON con `access_token`, `refresh_token` y `access_expires_at`; TTL igual a la vida de la sesión) que solo escriben el login, el refresh y el logout. Motivo: Flask-Session guarda la sesión **completa** al final de cada request; un request que arrancó antes de un refresh devolvería a Redis el refresh token viejo y, como es de un solo uso, su reutilización revocaría toda la familia (ADR 010). Un test lo cubre (request lento que termina después del refresh).
 - **Gunicorn con `-w 1 --threads 4`** (`gthread`). Mover la sesión a Redis resuelve el almacenamiento compartido, **pero no el lock del refresh**: el lock por sesión es un `threading.Lock` en memoria y solo serializa hilos del mismo proceso. Con dos workers, dos requests de la misma sesión podrían caer en procesos distintos y rotar el refresh token a la vez, y el segundo uso revocaría toda la familia (ADR 010). Por eso se fija un solo worker; los 4 hilos alcanzan para la concurrencia de una demo (poll de 2 s más navegación). Pasar a varios workers exige un lock distribuido (`SET NX PX` en Redis con relectura de la sesión), que queda en E3.
 - **Redis caído**: la web no puede leer ni escribir la sesión; responde 503 con un mensaje de sesión no disponible y el `request_id`, sin 500 ni traza. `GET /health` no depende de Redis ni del Gateway (indica que el proceso vive); la indisponibilidad se ve en la bitácora.
 
 ### 4. Renovación del access token con lock por sesión
 
-Se renueva de forma proactiva: antes de cada llamada autenticada, si faltan menos de 30 segundos para `access_expires_at`. Dentro del lock de esa sesión se **relee la sesión** y se vuelve a evaluar; si otro hilo ya renovó, se usa el token nuevo.
+Se renueva de forma proactiva: antes de cada llamada autenticada, si faltan menos de 30 segundos para `access_expires_at`. Dentro del lock de esa sesión se **relee el almacén de tokens** y se vuelve a evaluar; si otro hilo ya renovó, se usa el token nuevo. Quien renueva **persiste los tokens nuevos antes de soltar el lock**, de modo que quien espera siempre los ve. El registro de locks usa referencias débiles (no crece sin límite) y cada hilo mantiene su lock referenciado durante toda la sección crítica. Mientras un hilo renueva, el cliente del Gateway no envía ningún token (el refresh nunca lleva el access token vencido).
 
 ```mermaid
 sequenceDiagram
@@ -87,14 +87,14 @@ sequenceDiagram
     W->>L: B espera
     W->>G: POST /auth/refresh (refresh_token)
     G-->>W: 200 nuevo par de tokens
-    W->>W: guarda tokens en la sesion
+    W->>W: guarda los tokens nuevos en el almacen de tokens
     W->>L: A libera
     W->>L: B adquiere, relee la sesion
     Note over W: token vigente: B no llama a refresh
     W->>G: GET/POST con Authorization nuevo (A y B)
 ```
 
-Si `POST /auth/refresh` responde 401, se destruye la sesión y se redirige al login. No hay reintento reactivo ante un 401 de otra llamada: una mutación no se reintenta a ciegas. Se descarta renovar solo al recibir 401 (obliga a reintentar la petición, riesgoso en POST).
+Si `POST /auth/refresh` responde 401, se borran los tokens, se destruye la sesión, se avisa "Tu sesión expiró" y se redirige al login (con `next` si el request era un GET); un fallo transitorio (503, timeout) conserva la sesión y muestra la página de servicio no disponible. No hay reintento reactivo ante un 401 de otra llamada: una mutación no se reintenta a ciegas. Se descarta renovar solo al recibir 401 (obliga a reintentar la petición, riesgoso en POST).
 
 **Timeouts.** El Gateway aplica 5 s por defecto a sus upstreams y responde 504 `UPSTREAM_TIMEOUT`. La web usa un timeout propio mayor (`GATEWAY_TIMEOUT_S`, por defecto 10 s) para recibir ese 504 normalizado en lugar de cortar antes. `Authorization` se reenvía en las rutas públicas: el Gateway no valida el token ahí pero lo transmite, y Catalog lo usa como autenticación opcional.
 
@@ -194,7 +194,7 @@ Los valores salen de `payments_app/infrastructure/settings.py` (`BEHAVIORS = suc
 
 ### 11. Seguridad acotada a una demo
 
-- Sin JWT en el navegador, cookie `HttpOnly` + `SameSite=Lax`. No se implementa token CSRF: `SameSite=Lax` bloquea el envío de la cookie en POST entre sitios, que es el vector de CSRF clásico. Se registra como backlog E3 (token CSRF con HTMX).
+- Sin JWT en el navegador, cookie `HttpOnly` + `SameSite=Lax`. **Al iniciar sesión se rota el identificador de la sesión** (fijación de sesión). Un login que devuelve un rol no soportado (`admin`) revoca en el Gateway el refresh token recién emitido y no deja sesión. El destino `next` del login solo admite rutas internas (sin esquema, host, `//` ni `\`). No se implementa token CSRF: `SameSite=Lax` bloquea el envío de la cookie en POST entre sitios, que es el vector de CSRF clásico. Se registra como backlog E3 (token CSRF con HTMX).
 - El HTML se genera con autoescape de Jinja; los datos del usuario (título, descripción) nunca se marcan `|safe`.
 - Redirecciones posteriores al login solo hacia rutas internas (parámetro `next` validado como ruta relativa).
 - Sin datos de tarjeta (ADR 009): la web no tiene formularios de pago.
