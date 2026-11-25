@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Mis eventos · {% endblock %}
+{% block content %}
+<h1>Mis eventos</h1>
+<p><a role="button" href="{{ url_for('owner.new_event_form') }}">Nuevo evento</a></p>
+<form method="get" action="{{ url_for('owner.list_events') }}">
+  <label>Estado
+    <select name="status" onchange="this.form.submit()">
+      <option value="">Todos</option>
+      {% for value, label in statuses.items() %}
+      <option value="{{ value }}"{% if value == status %} selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <noscript><button type="submit">Filtrar</button></noscript>
+</form>
+{% for event in events %}
+<article>
+  <h2><a href="{{ url_for('owner.event_page', event_id=event.id) }}">{{ event.title }}</a>
+    <small>({{ statuses.get(event.status, event.status) }})</small></h2>
+  <p>{{ event.starts_at | utc }} · {{ event.venue.city }} · {{ event.category }}</p>
+</article>
+{% else %}
+<p>Todavía no creaste eventos. Empezá con <a href="{{ url_for('owner.new_event_form') }}">tu primer evento</a>.</p>
+{% endfor %}
+<nav>
+  {% if prev_url %}<a href="{{ prev_url }}">Anterior</a>{% endif %}
+  {% if next_url %}<a href="{{ next_url }}">Siguiente</a>{% endif %}
+</nav>
+{% endblock %}

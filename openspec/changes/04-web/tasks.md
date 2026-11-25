@@ -34,8 +34,8 @@
 
 ## 6. Panel básico del owner
 
-- [ ] 6.1 Escribir primero los tests en rojo `src/frontend/tests/test_owner.py`: listado con `GET /events/mine`, 403 para un cliente sin llamar al Gateway, creación (201 y 422 con datos conservados), participantes `nombre:rol`, filas `A:5` convertidas a `rows`, formato de fila inválido rechazado sin llamada, precio a `price_cents` sin `float`, alta de sección general, `SECTION_ALREADY_EXISTS`, publicación (200 y rechazo con mensaje claro), aviso de que la venta requiere sembrar Ticketing tras publicar y ausencia de controles de compra para el owner, y `Authorization` enviada al ver un borrador propio; verificar que fallan.
-- [ ] 6.2 Implementar `blueprints/owner.py` y las plantillas del panel (listado, formulario de evento, formularios de sección, botón publicar); verificar que `test_owner.py` pasa en verde.
+- [x] 6.1 Escribir primero los tests en rojo `src/frontend/tests/test_owner.py`: listado con `GET /events/mine`, 403 para un cliente sin llamar al Gateway, creación (201 y 422 con datos conservados), participantes `nombre:rol`, filas `A:5` convertidas a `rows`, formato de fila inválido rechazado sin llamada, precio a `price_cents` sin `float`, alta de sección general, `SECTION_ALREADY_EXISTS`, publicación (200 y rechazo con mensaje claro), aviso de que la venta requiere sembrar Ticketing tras publicar y ausencia de controles de compra para el owner, y `Authorization` enviada al ver un borrador propio; verificar que fallan.
+- [x] 6.2 Implementar `blueprints/owner.py` y las plantillas del panel (listado, formulario de evento, formularios de sección, botón publicar); verificar que `test_owner.py` pasa en verde.
 
 ## 7. Puente de siembra Catalog a Ticketing (herramienta de demo)
 

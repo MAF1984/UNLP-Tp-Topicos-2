@@ -7,7 +7,7 @@ import redis
 from flask import Flask, current_app, g, session
 from flask_session import Session
 
-from web_app.blueprints import auth, events, health, purchase
+from web_app.blueprints import auth, events, health, owner, purchase
 from web_app.config import Settings
 from web_app.error_pages import register_error_pages
 from web_app.formatting import format_countdown, format_money, format_utc
@@ -82,4 +82,5 @@ def create_app(overrides: dict | None = None) -> Flask:
     app.register_blueprint(auth.bp)
     app.register_blueprint(events.bp)
     app.register_blueprint(purchase.bp)
+    app.register_blueprint(owner.bp)
     return app
