@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 from flask import Blueprint, current_app, flash, g, redirect, render_template, request, session, url_for
 
+from web_app.access import expire_session_response
 from web_app.deps import get_gateway
 from web_app.errors import ApiError, friendly_message
 from web_app.session_store import SessionExpired, Tokens, current_sid, current_user
@@ -151,8 +152,4 @@ def logout():
 
 @bp.app_errorhandler(SessionExpired)
 def session_expired(_exc: SessionExpired):
-    session.clear()
-    flash("Tu sesión expiró. Iniciá sesión de nuevo.", "warning")
-    if request.method == "GET":
-        return redirect(url_for("auth.login", next=request.full_path.rstrip("?")))
-    return redirect(url_for("auth.login"))
+    return expire_session_response()

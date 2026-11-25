@@ -7,10 +7,10 @@ import redis
 from flask import Flask, current_app, g, session
 from flask_session import Session
 
-from web_app.blueprints import auth, events, health
+from web_app.blueprints import auth, events, health, purchase
 from web_app.config import Settings
 from web_app.error_pages import register_error_pages
-from web_app.formatting import format_money, format_utc
+from web_app.formatting import format_countdown, format_money, format_utc
 from web_app.gateway_client import CallContext, HttpxGatewayClient
 from web_app.observability import init_observability
 from web_app.session_backend import ResilientSessionInterface, register_session_guard
@@ -78,7 +78,8 @@ def create_app(overrides: dict | None = None) -> Flask:
     register_error_pages(app)
     app.context_processor(lambda: {"current_user": current_user()})
     app.register_blueprint(health.bp)
-    app.jinja_env.filters.update(money=format_money, utc=format_utc)
+    app.jinja_env.filters.update(money=format_money, utc=format_utc, countdown=format_countdown)
     app.register_blueprint(auth.bp)
     app.register_blueprint(events.bp)
+    app.register_blueprint(purchase.bp)
     return app

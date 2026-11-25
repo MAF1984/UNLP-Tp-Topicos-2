@@ -6,6 +6,7 @@ from flask import Flask, g, render_template
 from redis.exceptions import RedisError
 from werkzeug.exceptions import HTTPException
 
+from web_app.access import expire_session_response
 from web_app.errors import ApiError, friendly_message
 
 logger = logging.getLogger(__name__)
@@ -38,6 +39,8 @@ def register_error_pages(app: Flask) -> None:
 
     @app.errorhandler(ApiError)
     def _api_error(exc: ApiError):
+        if exc.status == 401:  # el Gateway rechazó el token de la sesión
+            return expire_session_response()
         status = 503 if exc.code in _TRANSPORT_CODES else (exc.status if 400 <= exc.status <= 599 else 502)
         title = _API_TITLES.get(status, "No pudimos completar la operación")
         return render_error_page(status, title, friendly_message(exc))

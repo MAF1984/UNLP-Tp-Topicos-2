@@ -1,0 +1,359 @@
+"""Compra del cliente: hold con cuenta regresiva, orden con seguimiento del pago y 'Mis tickets'.
+
+Se apoya en lo que expone el Gateway hoy: el hold activo y las órdenes viven en la sesión (design, decisiones 7 y 8).
+"""
+
+import uuid
+from typing import Any
+
+from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
+
+from web_app import purchase_state as state
+from web_app.access import role_required
+from web_app.blueprints.events import EventLayout, event_not_found, load_layout, render_event_page
+from web_app.deps import get_gateway
+from web_app.errors import ApiError, friendly_message
+
+bp = Blueprint("purchase", __name__)
+
+MAX_ZONE_QUANTITY = 100
+TRANSPORT_CODES = frozenset({"UPSTREAM_UNAVAILABLE", "UPSTREAM_TIMEOUT"})
+FINAL_STATUSES = frozenset({"PAID", "FAILED", "EXPIRED", "FAILED_LATE_PAYMENT"})
+FAILURE_MESSAGES = {
+    "PAYMENT_FAILED": "El pago fue rechazado. Los lugares fueron liberados.",
+    "PAYMENTS_REJECTED": "El servicio de pagos rechazó la solicitud. Los lugares fueron liberados.",
+}
+GENERIC_FAILURE = "La compra no se pudo completar. Los lugares fueron liberados."
+
+
+def _event_url(event_id: str) -> str:
+    return url_for("events.detail", event_id=event_id)
+
+
+client_only = role_required("client")
+
+
+def _client_only_with_event(view):
+    """Cliente con sesión; un visitante vuelve al detalle del evento después de iniciar sesión."""
+    return role_required("client", next_from=lambda event_id: _event_url(event_id))(view)
+
+
+def _as_uuid(value: str) -> str | None:
+    try:
+        return str(uuid.UUID(value))
+    except ValueError:
+        return None
+
+
+# --- Selección y creación del hold ---
+
+
+def _parse_selection(form) -> tuple[list[str], dict[str, int]] | str:
+    """Asientos y cantidades por zona del formulario; devuelve un mensaje si algo es inválido."""
+    seat_ids: list[str] = []
+    for raw in form.getlist("seat"):
+        seat_id = _as_uuid(raw)
+        if seat_id is None:
+            return "La selección no es válida. Volvé a elegir tus entradas."
+        if seat_id not in seat_ids:
+            seat_ids.append(seat_id)
+    zones: dict[str, int] = {}
+    for name, raw in form.items():
+        if not name.startswith("zone_"):
+            continue
+        section_id, text = _as_uuid(name[len("zone_"):]), raw.strip()
+        if section_id is None:
+            return "La selección no es válida. Volvé a elegir tus entradas."
+        if text in ("", "0"):
+            continue
+        if not text.isdigit() or int(text) > MAX_ZONE_QUANTITY:
+            return "La cantidad elegida no es válida."
+        zones[section_id] = int(text)
+    return seat_ids, zones
+
+
+def _labels_and_lines(layout: EventLayout, seat_ids: list[str], zones: dict[str, int]):
+    sections = {s["id"]: s for s in layout.sections}
+    seat_index = {
+        seat["id"]: (section, row["label"], seat)
+        for section in layout.sections
+        for row in section["rows"]
+        for seat in row["seats"]
+    }
+    labels: dict[str, dict[str, str]] = {"seat": {}, "zone": {}}
+    lines: list[dict[str, Any]] = []
+    for seat_id in seat_ids:
+        found = seat_index.get(seat_id)
+        if found is None:
+            label, price = f"Asiento {seat_id[:8]}", 0
+        else:
+            section, row, seat = found
+            label, price = f"{section['name']}, fila {row}, asiento {seat['number']}", section.get("price_cents", 0)
+        labels["seat"][seat_id] = label
+        lines.append({"label": label, "quantity": 1, "unit_price_cents": price})
+    for section_id, quantity in zones.items():
+        section = sections.get(section_id)
+        label, price = (section["name"], section.get("price_cents", 0)) if section else (f"Zona {section_id[:8]}", 0)
+        labels["zone"][section_id] = label
+        lines.append({"label": label, "quantity": quantity, "unit_price_cents": price})
+    currency = next((s.get("currency") for s in layout.sections if s.get("currency")), "ARS")
+    return labels, lines, currency
+
+
+def _wait_text(exc: ApiError, base: str) -> str:
+    return f"{base} Esperá {exc.retry_after} segundos y volvé a intentar." if exc.retry_after else base
+
+
+def _limits_text(layout: EventLayout) -> str:
+    limits = ", ".join(f"{s['name']}: {s['max_per_order']}" for s in layout.sections if s.get("max_per_order"))
+    base = friendly_message(ApiError(422, "LIMIT_EXCEEDED", "", ""))
+    return f"{base} Máximos por sección: {limits}." if limits else base
+
+
+@bp.post("/events/<event_id>/hold")
+@_client_only_with_event
+def create_hold(event_id: str):
+    parsed = _parse_selection(request.form)
+    if isinstance(parsed, str):
+        flash(parsed, "error")
+        return redirect(_event_url(event_id))
+    seat_ids, zones = parsed
+    if not seat_ids and not zones:
+        flash("Elegí al menos una entrada para continuar.", "error")
+        return redirect(_event_url(event_id))
+    if state.blocking_hold() is not None:
+        flash("Ya tenés una reserva activa. Confirmala o liberala antes de elegir otras entradas.", "warning")
+        return redirect(url_for("purchase.hold_page"))
+
+    key = state.valid_idempotency_key(request.form.get("idempotency_key"))
+    try:
+        layout = load_layout(event_id)
+    except ApiError as exc:
+        if exc.status in (404, 422):
+            return event_not_found()
+        raise
+    payload: dict[str, Any] = {"event_id": layout.event.get("id", event_id)}
+    if seat_ids:
+        payload["seat_ids"] = seat_ids
+    if zones:
+        payload["zones"] = [{"section_id": section_id, "quantity": quantity} for section_id, quantity in zones.items()]
+
+    def selection_page(message: str, status: int, new_key: bool):
+        return render_event_page(
+            layout,
+            status=status,
+            error=message,
+            selected_seats=frozenset(seat_ids),
+            quantities=zones,
+            idempotency_key=state.new_idempotency_key() if new_key else key,
+        )
+
+    try:
+        hold = get_gateway().create_hold(payload, key)
+    except ApiError as exc:
+        if exc.code in ("SEAT_NOT_FOUND", "ZONE_NOT_FOUND"):
+            flash(friendly_message(exc), "warning")  # evento sin inventario sembrado en Ticketing
+            return redirect(_event_url(event_id))
+        if exc.code == "IDEMPOTENCY_IN_PROGRESS":
+            return selection_page(_wait_text(exc, "La operación sigue en proceso."), 409, new_key=False)
+        if exc.code in TRANSPORT_CODES:  # resultado incierto: se conserva la clave para reintentar sin duplicar
+            return selection_page(f"{friendly_message(exc)} Podés reintentar con seguridad.", 503, new_key=False)
+        if exc.code == "LIMIT_EXCEEDED":
+            return selection_page(_limits_text(layout), 422, new_key=True)
+        if exc.status in (409, 422):
+            return selection_page(friendly_message(exc), exc.status, new_key=True)
+        raise
+
+    labels, lines, currency = _labels_and_lines(layout, seat_ids, zones)
+    state.store_hold(
+        {
+            "hold_id": hold["hold_id"],
+            "version": hold["version"],
+            "held_until": hold["held_until"],
+            "event_id": payload["event_id"],
+            "event_title": layout.event.get("title", ""),
+            "currency": currency,
+            "total_cents": sum(line["unit_price_cents"] * line["quantity"] for line in lines),
+            "lines": lines,
+            "labels": labels,
+            "order_id": None,
+        }
+    )
+    return redirect(url_for("purchase.hold_page"))
+
+
+# --- Página del hold, confirmación y liberación ---
+
+
+def _hold_page(hold: dict, *, status: int = 200, error: str | None = None, key: str | None = None):
+    html = render_template(
+        "hold.html",
+        hold=hold,
+        remaining=state.seconds_left(hold),
+        error=error,
+        idempotency_key=key or state.new_idempotency_key(),
+        event_url=_event_url(hold["event_id"]),
+    )
+    return html, status
+
+
+@bp.get("/hold")
+@client_only
+def hold_page():
+    hold = state.get_hold()
+    if hold is None:
+        flash("No tenés una reserva activa.", "warning")
+        return redirect(url_for("events.list_events"))
+    if hold.get("order_id"):
+        return redirect(url_for("purchase.order_page", order_id=hold["order_id"]))
+    if state.seconds_left(hold) <= 0:
+        state.clear_hold()
+        flash("Tu reserva venció. Volvé al evento para elegir de nuevo.", "warning")
+        return redirect(_event_url(hold["event_id"]))
+    return _hold_page(hold)
+
+
+@bp.post("/hold/confirm")
+@client_only
+def confirm_hold():
+    hold = state.get_hold()
+    if hold is None:
+        flash("No tenés una reserva activa.", "warning")
+        return redirect(url_for("events.list_events"))
+    key = state.valid_idempotency_key(request.form.get("idempotency_key"))
+    try:
+        order = get_gateway().create_order(hold["hold_id"], key)
+    except ApiError as exc:
+        if exc.code in ("HOLD_EXPIRED", "HOLD_NOT_FOUND"):
+            state.clear_hold()
+            flash("Tu reserva venció. Volvé al evento para elegir de nuevo.", "warning")
+            return redirect(_event_url(hold["event_id"]))
+        if exc.code == "PAYMENTS_UNAVAILABLE":
+            text = friendly_message(exc)
+            if exc.retry_after:
+                text = f"No podemos aceptar compras en este momento. Volvé a intentar en {exc.retry_after} segundos."
+            return _hold_page(hold, status=503, error=text, key=key)
+        if exc.code == "IDEMPOTENCY_IN_PROGRESS":
+            return _hold_page(hold, status=409, error=_wait_text(exc, "La operación sigue en proceso."), key=key)
+        if exc.code in TRANSPORT_CODES:  # resultado incierto: misma clave para poder reintentar sin duplicar la orden
+            text = f"{friendly_message(exc)} Si ya confirmaste, reintentar es seguro: no se duplica la compra."
+            return _hold_page(hold, status=503, error=text, key=key)
+        if exc.status in (409, 422):
+            return _hold_page(hold, status=exc.status, error=friendly_message(exc), key=state.new_idempotency_key())
+        raise
+    order_id = order["order_id"]
+    state.remember_order(hold, order_id)
+    state.store_hold({**hold, "order_id": order_id})  # el hold queda asociado a su orden (un reenvío es idempotente)
+    return redirect(url_for("purchase.order_page", order_id=order_id))
+
+
+@bp.post("/hold/release")
+@client_only
+def release_hold():
+    hold = state.get_hold()
+    if hold is None:
+        flash("No tenés una reserva activa.", "warning")
+        return redirect(url_for("events.list_events"))
+    event_url = _event_url(hold["event_id"])
+    try:
+        get_gateway().release_hold(hold["hold_id"], hold["version"])
+    except ApiError as exc:
+        messages = {
+            "STALE_VERSION": "La reserva cambió mientras la mirabas. Volvé a elegir tus entradas.",
+            "HOLD_HAS_ORDER": "Esa reserva ya tiene una orden en curso y no se puede liberar.",
+            "HOLD_NOT_FOUND": "La reserva venció o ya no existe.",
+        }
+        if exc.code not in messages:
+            raise
+        state.clear_hold()
+        flash(messages[exc.code], "warning")
+        return redirect(event_url)
+    state.clear_hold()
+    flash("Reserva liberada.", "success")
+    return redirect(event_url)
+
+
+# --- Orden y seguimiento del pago ---
+
+
+def _order_context(order_id: str) -> dict[str, Any]:
+    """Estado de la orden para el fragmento; un error transitorio se muestra ahí y no como página de error."""
+    record = state.order_record(order_id)
+    labels = (record or {}).get("labels", {"seat": {}, "zone": {}})
+    context: dict[str, Any] = {
+        "order_id": order_id,
+        "status_url": url_for("purchase.order_status", order_id=order_id),
+        "event_url": _event_url(record["event_id"]) if record else None,
+        "order": None,
+        "error": None,
+        "poll": False,
+        "tickets": [],
+    }
+    try:
+        order = get_gateway().get_order(order_id)
+    except ApiError as exc:
+        if exc.status == 401:
+            raise
+        context["error"] = "No pudimos consultar el estado de la compra en este momento."
+        return context
+    context["order"] = order
+    status = order.get("status")
+    context["poll"] = status == "PENDING_PAYMENT" and state.polling_allowed(order_id)
+    context["message"] = {
+        "EXPIRED": "El tiempo de la reserva venció antes de confirmarse el pago. Los lugares fueron liberados.",
+        "FAILED_LATE_PAYMENT": "El pago llegó cuando el lugar ya no estaba disponible. Se solicitó el reembolso.",
+        "FAILED": FAILURE_MESSAGES.get(order.get("failure_reason"), GENERIC_FAILURE),
+    }.get(status)
+    context["tickets"] = [_ticket_label(t, labels) for t in order.get("tickets", [])]
+    context["final"] = status in FINAL_STATUSES
+    return context
+
+
+def _ticket_label(ticket: dict, labels: dict) -> str:
+    if ticket.get("seat_id"):
+        return labels.get("seat", {}).get(ticket["seat_id"], f"Asiento {ticket['seat_id'][:8]}")
+    zone = labels.get("zone", {}).get(ticket.get("zone_id"), "Zona")
+    return f"{zone} (sin asiento fijo)"
+
+
+def _valid_order_id(order_id: str) -> str:
+    parsed = _as_uuid(order_id)
+    if parsed is None:
+        abort(404)
+    return parsed
+
+
+@bp.get("/orders/<order_id>")
+@client_only
+def order_page(order_id: str):
+    order_id = _valid_order_id(order_id)
+    return render_template("order.html", **_order_context(order_id))
+
+
+@bp.get("/orders/<order_id>/status")
+@client_only
+def order_status(order_id: str):
+    order_id = _valid_order_id(order_id)
+    return render_template("_order_status.html", **_order_context(order_id))
+
+
+# --- Mis tickets ---
+
+
+@bp.get("/tickets")
+@client_only
+def my_tickets():
+    entries, errors = [], 0
+    for record in state.orders()[: state.MAX_ORDERS]:
+        try:
+            order = get_gateway().get_order(record["order_id"])
+        except ApiError as exc:
+            if exc.status == 401:
+                raise
+            errors += 1
+            entries.append({"record": record, "error": True, "tickets": []})
+            continue
+        if order.get("status") == "PAID":
+            tickets = [_ticket_label(t, record["labels"]) for t in order.get("tickets", [])]
+            entries.append({"record": record, "error": False, "order": order, "tickets": tickets})
+    return render_template("tickets.html", entries=entries, has_orders=bool(state.orders()))

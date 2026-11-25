@@ -16,6 +16,11 @@
 
 <h2>Entradas</h2>
 <p><small>La disponibilidad se confirma al retener las entradas.</small></p>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if can_buy %}
+<form method="post" action="{{ url_for('purchase.create_hold', event_id=event.id) }}">
+  <input type="hidden" name="idempotency_key" value="{{ idempotency_key }}">
+{% endif %}
 {% for section in sections %}
 <article>
   <h3>{{ section.name }}</h3>
@@ -24,12 +29,28 @@
   {% for row in section.rows %}
   <div data-row="{{ row.label }}">
     <strong>Fila {{ row.label }}</strong>
-    {% for seat in row.seats %}<span data-seat="{{ seat.label }}">{{ seat.label }}</span> {% endfor %}
+    {% for seat in row.seats %}
+    {% if can_buy %}
+    <label><input type="checkbox" name="seat" value="{{ seat.id }}"{% if seat.id in selected_seats %} checked{% endif %}><span data-seat="{{ seat.label }}">{{ seat.label }}</span></label>
+    {% else %}
+    <span data-seat="{{ seat.label }}">{{ seat.label }}</span>
+    {% endif %}
+    {% endfor %}
   </div>
   {% endfor %}
+  {% elif can_buy %}
+  <label>Cantidad (máximo {{ section.max_per_order }})
+    <input type="number" name="zone_{{ section.id }}" value="{{ quantities.get(section.id, 0) }}" min="0" max="{{ section.max_per_order }}">
+  </label>
   {% endif %}
 </article>
 {% else %}
 <p>Este evento todavía no tiene secciones.</p>
 {% endfor %}
+{% if can_buy %}
+  <button type="submit">Retener entradas</button>
+</form>
+{% elif not user %}
+<p><a role="button" href="{{ url_for('auth.login', next=url_for('events.detail', event_id=event.id)) }}">Ingresá para comprar</a></p>
+{% endif %}
 {% endblock %}

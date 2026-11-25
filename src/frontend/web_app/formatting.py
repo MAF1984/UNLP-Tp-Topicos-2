@@ -18,6 +18,26 @@ def format_money(cents, currency: str | None = None) -> str:
     return f"{text} {currency}" if currency else text
 
 
+def format_countdown(seconds) -> str:
+    """Segundos restantes como `m:ss` (`600` -> `10:00`)."""
+    try:
+        total = max(0, int(seconds))
+    except (TypeError, ValueError):
+        return "0:00"
+    return f"{total // 60}:{total % 60:02d}"
+
+
+def parse_instant(value) -> float | None:
+    """Instante ISO 8601 como epoch (segundos); None si no se puede interpretar."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (moment if moment.tzinfo else moment.replace(tzinfo=UTC)).timestamp()
+
+
 def format_utc(value) -> str:
     """Normaliza una fecha ISO 8601 a `dd/mm/aaaa HH:MM UTC`; un valor ilegible se muestra tal cual."""
     if not value:
