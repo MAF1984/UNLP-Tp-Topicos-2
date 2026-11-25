@@ -187,11 +187,7 @@ def test_login_de_un_admin_se_rechaza_sin_sesion_y_revoca_sus_tokens(client, fak
     assert fake_gateway.calls_to("logout") == [{"refresh_token": REFRESH}]
 
 
-def test_quien_ya_inicio_sesion_no_ve_el_login(client, sign_in):
-    sign_in(client)
-    resp = client.get("/login")
-    assert resp.status_code == 302
-    assert resp.headers["Location"] == "/"
+# El comportamiento de /login con una sesión abierta (cambio de cuenta) se prueba en test_account_switch.py.
 
 
 # --- Logout ---

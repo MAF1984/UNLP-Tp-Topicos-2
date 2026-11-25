@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 
 REGISTRATION_ROLES = ("client", "event_owner")
 SUPPORTED_ROLES = frozenset(REGISTRATION_ROLES)
+ROLE_LABELS = {"client": "Cliente", "event_owner": "Organizador"}
 HOME = "/"
 _FORM_ERROR_STATUSES = frozenset({401, 403, 409, 422, 429})
 
@@ -70,14 +71,21 @@ def register():
 # --- Login ---
 
 
+def _active_account() -> dict | None:
+    user = current_user()
+    return {"email": user.email, "role_label": ROLE_LABELS.get(user.role, user.role)} if user else None
+
+
 def _login_page(email: str, next_url: str | None, error: str | None, status: int = 200):
-    return render_template("login.html", email=email, next_url=next_url or "", error=error), status
+    html = render_template(
+        "login.html", email=email, next_url=next_url or "", error=error, active=_active_account()
+    )
+    return html, status
 
 
 @bp.get("/login")
 def login_form():
-    if current_user() is not None:
-        return redirect(HOME)
+    # Con una sesión abierta se muestra el formulario (y con qué cuenta se está) para poder cambiar de cuenta.
     return _login_page("", safe_next(request.args.get("next")), None)
 
 
@@ -94,6 +102,7 @@ def login():
             raise
         return _login_page(email, next_url, _form_error(exc), exc.status)
 
+    _close_previous_session(gateway)
     # Sesión nueva: se rota el identificador para que no sobreviva uno previo (fijación de sesión).
     session.clear()
     session["pending"] = True  # una sesión vacía no se regenera
@@ -115,6 +124,17 @@ def login():
     session["role"] = profile["role"]
     session["email"] = profile.get("email", email)
     return redirect(next_url or HOME)
+
+
+def _close_previous_session(gateway) -> None:
+    """Al entrar con otra cuenta sobre una sesión abierta se revoca y se borra lo de la cuenta anterior."""
+    previous_sid = current_sid()
+    if not previous_sid or not session.get("role"):
+        return
+    previous = _tokens().get(previous_sid)
+    if previous is not None:
+        _revoke_quietly(gateway, previous.refresh_token)  # todavía con el access token de la sesión anterior
+        _tokens().delete(previous_sid)
 
 
 def _now() -> float:
