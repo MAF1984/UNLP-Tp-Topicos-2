@@ -60,7 +60,7 @@ La web SHALL convertir cualquier respuesta de error o falla de transporte a una 
 - **THEN** produce un error normalizado con estado 502, código `UNEXPECTED_RESPONSE` y el `request_id` propio del request
 
 ### Requirement: Timeouts y caída del Gateway
-La web SHALL aplicar un timeout explícito a cada llamada al Gateway y, ante timeout o error de conexión, SHALL mostrar un mensaje de servicio no disponible sin exponer trazas, y MUST NOT reintentar automáticamente operaciones que modifican estado.
+La web SHALL aplicar un timeout explícito a cada llamada al Gateway y, ante timeout o error de conexión, SHALL responder con una página de servicio no disponible (HTTP 503) sin exponer trazas, y MUST NOT reintentar automáticamente operaciones que modifican estado.
 
 #### Scenario: Gateway sin respuesta
 - **GIVEN** un Gateway que no responde dentro del timeout
@@ -68,8 +68,13 @@ La web SHALL aplicar un timeout explícito a cada llamada al Gateway y, ante tim
 - **THEN** la web responde con una página de servicio no disponible (HTTP 503) con el `request_id`
 - **AND** no se reintenta la llamada
 
+#### Scenario: Gateway inalcanzable
+- **GIVEN** un Gateway que rechaza la conexión
+- **WHEN** el usuario abre el listado de eventos
+- **THEN** la web responde con una página de servicio no disponible (HTTP 503) con el `request_id`
+
 ### Requirement: Mensajes en español para los códigos de negocio
-La web SHALL traducir los códigos de error de negocio conocidos a mensajes claros en español y, para un código desconocido, SHALL mostrar el mensaje genérico del error junto con su `request_id`.
+La web SHALL traducir los códigos de error de negocio conocidos a mensajes claros en español y, para un código desconocido, SHALL mostrar un mensaje genérico en español seguido del detalle original informado por el backend (si lo hay) y el `request_id`.
 
 #### Scenario: Asiento ya no disponible
 - **GIVEN** un error 409 `SEAT_UNAVAILABLE` al crear un hold
@@ -77,6 +82,11 @@ La web SHALL traducir los códigos de error de negocio conocidos a mensajes clar
 - **THEN** el mensaje indica que alguno de los asientos elegidos ya no está disponible y que debe elegir otros
 
 #### Scenario: Código desconocido
-- **GIVEN** un error con un código que la web no conoce
+- **GIVEN** un error con un código que la web no conoce y el detalle "detalle del backend"
 - **WHEN** la web lo muestra
-- **THEN** muestra un mensaje genérico y el `request_id`
+- **THEN** muestra el mensaje genérico en español seguido de "detalle del backend" y el `request_id`
+
+#### Scenario: Código desconocido sin detalle
+- **GIVEN** un error con un código que la web no conoce y sin detalle
+- **WHEN** la web lo muestra
+- **THEN** muestra solo el mensaje genérico en español y el `request_id`

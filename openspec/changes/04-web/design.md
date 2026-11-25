@@ -106,9 +106,9 @@ Si `POST /auth/refresh` responde 401, se destruye la sesión y se redirige al lo
 2. Si el JSON tiene `code` a nivel raíz → formato plano de Ticketing.
 3. Si el JSON tiene `detail` (validación de FastAPI sin el wrapper) → `VALIDATION_ERROR`.
 4. Otro cuerpo (HTML, vacío) → `UNEXPECTED_RESPONSE`, conservando el estado.
-5. `httpx.TimeoutException` → 504 `UPSTREAM_TIMEOUT`; `httpx.HTTPError` → 503 `UPSTREAM_UNAVAILABLE`.
+5. `httpx.TimeoutException` → 504 `UPSTREAM_TIMEOUT`; `httpx.HTTPError` → 503 `UPSTREAM_UNAVAILABLE`. El `ApiError` conserva ese estado (504 o 503), pero **la página siempre responde 503**: los dos códigos de transporte se presentan como "servicio no disponible" (el spec fija HTTP 503 para ambos). Un `ApiError` de negocio que llega sin ser atendido por la vista conserva su propio estado de 400 a 599 (cualquier otro valor se presenta como 502), con el mensaje en español y el `request_id`.
 
-`Retry-After` se lee del encabezado si existe. El catálogo de mensajes en español cubre, como mínimo: `UNAUTHENTICATED`, `FORBIDDEN`, `INVALID_CREDENTIALS`, `EMAIL_ALREADY_EXISTS`, `SEAT_UNAVAILABLE`, `ZONE_SOLD_OUT`, `SEAT_NOT_FOUND` y `ZONE_NOT_FOUND` (venta no habilitada, decisión 14), `LIMIT_EXCEEDED`, `HOLD_EXPIRED`, `HOLD_NOT_FOUND`, `STALE_VERSION`, `HOLD_HAS_ORDER`, `IDEMPOTENCY_IN_PROGRESS`, `IDEMPOTENCY_KEY_REUSED`, `PAYMENTS_UNAVAILABLE`, `SECTION_ALREADY_EXISTS`, `UPSTREAM_UNAVAILABLE`, `UPSTREAM_TIMEOUT`. Un código desconocido muestra el `message` original más el `request_id`.
+`Retry-After` se lee del encabezado si existe. El catálogo de mensajes en español cubre, como mínimo: `UNAUTHENTICATED`, `FORBIDDEN`, `INVALID_CREDENTIALS`, `EMAIL_ALREADY_EXISTS`, `SEAT_UNAVAILABLE`, `ZONE_SOLD_OUT`, `SEAT_NOT_FOUND` y `ZONE_NOT_FOUND` (venta no habilitada, decisión 14), `LIMIT_EXCEEDED`, `HOLD_EXPIRED`, `HOLD_NOT_FOUND`, `STALE_VERSION`, `HOLD_HAS_ORDER`, `IDEMPOTENCY_IN_PROGRESS`, `IDEMPOTENCY_KEY_REUSED`, `PAYMENTS_UNAVAILABLE`, `SECTION_ALREADY_EXISTS`, `UPSTREAM_UNAVAILABLE`, `UPSTREAM_TIMEOUT`. Un código desconocido muestra el mensaje genérico "No pudimos completar la operación." seguido del `message` original entre paréntesis (si viene) y el `request_id`.
 
 ### 6. Idempotency-Key en campo oculto
 
