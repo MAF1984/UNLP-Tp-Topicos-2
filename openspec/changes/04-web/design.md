@@ -195,6 +195,7 @@ Los valores salen de `payments_app/infrastructure/settings.py` (`BEHAVIORS = suc
 
 ### 11. Seguridad acotada a una demo
 
+- **Cambio de cuenta.** `/login` no redirige con una sesión abierta: muestra el formulario y con qué cuenta se está (si redirigiera en silencio, quien está como cliente e intenta "entrar como owner" seguiría siendo el cliente sin enterarse). Al iniciar sesión sobre una sesión abierta, y solo después de validar las credenciales nuevas, se revoca el refresh token anterior en el Gateway (mejor esfuerzo) y se borra su clave de tokens; un login fallido no toca la sesión actual. El encabezado muestra el email y el tipo de cuenta.
 - Sin JWT en el navegador, cookie `HttpOnly` + `SameSite=Lax`. **Al iniciar sesión se rota el identificador de la sesión** (fijación de sesión). Un login que devuelve un rol no soportado (`admin`) revoca en el Gateway el refresh token recién emitido y no deja sesión. El destino `next` del login solo admite rutas internas (sin esquema, host, `//` ni `\`). No se implementa token CSRF: `SameSite=Lax` bloquea el envío de la cookie en POST entre sitios, que es el vector de CSRF clásico. Se registra como backlog E3 (token CSRF con HTMX).
 - El HTML se genera con autoescape de Jinja; los datos del usuario (título, descripción) nunca se marcan `|safe`.
 - Redirecciones posteriores al login solo hacia rutas internas (parámetro `next` validado como ruta relativa).

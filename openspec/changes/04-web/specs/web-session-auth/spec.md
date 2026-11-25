@@ -54,6 +54,38 @@ La web SHALL renovar el access token con `POST /auth/refresh` antes de que venza
 - **WHEN** la web intenta renovar
 - **THEN** destruye la sesión y redirige al login con el aviso de que la sesión expiró
 
+### Requirement: Cambio de cuenta con una sesión abierta
+La web SHALL mostrar el formulario de login aunque haya una sesión abierta, indicando la cuenta activa y que ingresar con otra la reemplaza. Al ingresar con otra cuenta SHALL revocar el refresh token de la anterior y borrar sus tokens del servidor, y un login fallido MUST NOT cerrar la sesión actual.
+
+#### Scenario: Formulario con una sesión abierta
+- **GIVEN** un usuario con una sesión de cliente abierta
+- **WHEN** abre `/login`
+- **THEN** la web responde 200 con el formulario y un aviso que indica que ya inició sesión como ese cliente y que ingresar con otra cuenta reemplaza la sesión
+
+#### Scenario: Cambio de cliente a organizador
+- **GIVEN** una sesión de cliente abierta
+- **WHEN** inicia sesión con las credenciales de un `event_owner`
+- **THEN** la sesión pasa a ser la del organizador y `/owner/events` abre
+- **AND** el refresh token del cliente se revoca en el Gateway y sus tokens se borran del servidor
+
+#### Scenario: Credenciales inválidas con una sesión abierta
+- **GIVEN** una sesión de cliente abierta
+- **WHEN** envía el login con credenciales inválidas y el Gateway responde 401
+- **THEN** la web muestra el error y la sesión del cliente sigue abierta
+
+### Requirement: Navegación según el rol
+La web SHALL mostrar en el encabezado el email y el tipo de la cuenta activa y solo los enlaces de su rol: un cliente ve "Mi reserva" y "Mis tickets"; un organizador ve "Mis eventos" y "Nuevo evento".
+
+#### Scenario: Navegación del organizador
+- **GIVEN** un usuario que inició sesión como `event_owner`
+- **WHEN** abre el inicio
+- **THEN** el encabezado muestra su email con el tipo "Organizador" y los enlaces "Mis eventos" y "Nuevo evento", y no muestra "Mi reserva" ni "Mis tickets"
+
+#### Scenario: Navegación del cliente
+- **GIVEN** un usuario que inició sesión como `client`
+- **WHEN** abre el inicio
+- **THEN** el encabezado muestra su email con el tipo "Cliente" y los enlaces "Mi reserva" y "Mis tickets", y no muestra los del organizador
+
 ### Requirement: Cierre de sesión
 La web SHALL cerrar la sesión llamando a `POST /auth/logout` del Gateway con el refresh token y SHALL destruir la sesión de servidor aunque esa llamada falle.
 
