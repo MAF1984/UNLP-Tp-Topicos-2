@@ -1,8 +1,11 @@
-# Design — 04-web
+# Design — 04-web (ByteTicket)
 
 ## Context
 
-El motivo y el alcance están en `proposal.md`. Estado de partida, verificado en `Development`:
+El motivo y el alcance están en `proposal.md`. La demo se llama **ByteTicket** (nombre visible al usuario); el servicio de Compose es `web` y el paquete `web_app`. Estado de partida, verificado en `Development`:
+
+- **Catalog y Ticketing no están conectados por eventos.** Catalog escribe `catalog.event.published.v1` en su outbox, pero no hay relay ni consumidor hacia Ticketing. El inventario comprable de Ticketing se carga con `src/backend/ticketing/scripts/seed_catalog.py`, que recibe un mensaje con ese formato (`python -m scripts.seed_catalog [ruta.json]`; sin argumento usa el evento de ejemplo `11111111-...`). Catalog genera sus propios identificadores al crear un evento, así que un evento creado desde la web **no** existe en Ticketing hasta que se lo siembre con sus ids reales. Retener sobre un evento no sembrado devuelve 404 `SEAT_NOT_FOUND` o `ZONE_NOT_FOUND`.
+- Redis ya existe en Compose (`redis:7-alpine`, sin contraseña, healthcheck propio) y hoy no lo usa ningún servicio.
 
 - `src/frontend/` solo tiene `requirements.txt`; no hay app, Dockerfile ni servicio `web` en Compose.
 - El Gateway publica en `route_table.py` todo lo que la web consume: `/auth/*`, `/events*`, `/holds`, `/orders`. Las rutas de compra son solo `client`; `/payments` y `/webhooks/gateway` no se exponen.
@@ -25,6 +28,8 @@ El motivo y el alcance están en `proposal.md`. Estado de partida, verificado en
 - Sin diseño visual propio: solo Pico.css.
 - Sin admin, sin edición ni cancelación de eventos, sin devoluciones, sin búsqueda, sin sala de espera.
 - Sin escalado horizontal de la web: un proceso, varios hilos.
+- No se agrega relay ni consumidor de `catalog.event.published.v1` hacia Ticketing (backlog E2); la web no intenta simular la integración, solo la deja visible y documentada.
+- No se modifica ningún archivo bajo `src/backend/`, incluido `seed_catalog.py`: se lo invoca tal cual con un mensaje generado por la herramienta de demo.
 
 ## Decisions
 
@@ -48,18 +53,22 @@ src/frontend/
     session_store.py       acceso tipado a la sesión + TokenRefresher con lock por sesión
     observability.py       X-Request-ID, bitácora JSON, no-store
     blueprints/            auth.py, events.py, purchase.py, owner.py, health.py
-    templates/             base.html (Pico + HTMX), páginas y fragmentos
+    templates/             base.html (Pico + HTMX; <title> y encabezado "ByteTicket"), páginas y fragmentos
+  scripts/
+    catalog_to_seed.py     herramienta de demo: evento publicado (vía Gateway) -> mensaje de siembra
   tests/                   pytest con FakeGateway
   Dockerfile
 ```
 
 `GatewayPort` es un `ABC` (misma convención que los servicios) y los tests inyectan `FakeGateway`, sin parchear internals. La web **no replica la arquitectura hexagonal completa**: no tiene dominio propio que proteger. Solo se aplica el puerto del Gateway y el aislamiento de paquetes con `import-linter`. Este desvío es consciente y queda registrado aquí.
 
-### 3. Sesión de servidor: filesystem, un proceso, hilos
+### 3. Sesión de servidor en el Redis de Compose; lock en memoria; un worker
 
-- Flask-Session con almacenamiento en filesystem (volumen `web_sessions` de Compose). Se descartó Redis: ya está en Compose, pero el ADR 004 pide una instancia separada por uso y sumarla o compartirla no se justifica para una demo; el filesystem evita configurar otra dependencia.
+- **Almacén**: Flask-Session sobre el Redis que ya está en Compose, con `SESSION_REDIS_URL=redis://redis:6379/1` (base 1, no la 0) y `SESSION_KEY_PREFIX=byteticket:session:` para no mezclar claves con otros usos. Los tokens quedan en el servidor y se borran con la sesión (`PERMANENT_SESSION_LIFETIME` de 8 h). Se descartó el filesystem: exige un volumen propio y se pierde al recrear el contenedor, mientras que Redis ya está levantado y con healthcheck.
+- **Desvío del ADR 004**: el ADR pide una instancia de Redis distinta por uso (caché, Waiting Room, estado). Compose tiene una sola instancia; se la comparte con base y prefijo propios. Es aceptable mientras ningún otro servicio la use y deja de serlo en E2 (caché) y E3 (sala de espera): ahí la web debe pasar a una instancia dedicada. Queda en el backlog.
 - Cookie `HttpOnly`, `SameSite=Lax`, `Secure` configurable (desactivado en local por HTTP). Datos en sesión: `access_token`, `refresh_token`, `access_expires_at`, `role`, `email`, `active_hold`, `orders`.
-- **Gunicorn con 1 worker y varios hilos** (`gthread`). El lock por sesión es un `threading.Lock` en memoria, válido solo dentro de un proceso. Con más workers el lock no serializaría. Queda anotado como límite (ver Riesgos).
+- **Gunicorn con `-w 1 --threads 4`** (`gthread`). Mover la sesión a Redis resuelve el almacenamiento compartido, **pero no el lock del refresh**: el lock por sesión es un `threading.Lock` en memoria y solo serializa hilos del mismo proceso. Con dos workers, dos requests de la misma sesión podrían caer en procesos distintos y rotar el refresh token a la vez, y el segundo uso revocaría toda la familia (ADR 010). Por eso se fija un solo worker; los 4 hilos alcanzan para la concurrencia de una demo (poll de 2 s más navegación). Pasar a varios workers exige un lock distribuido (`SET NX PX` en Redis con relectura de la sesión), que queda en E3.
+- **Redis caído**: la web no puede leer ni escribir la sesión; responde 503 con un mensaje de sesión no disponible y el `request_id`, sin 500 ni traza. `GET /health` no depende de Redis ni del Gateway (indica que el proceso vive); la indisponibilidad se ve en la bitácora.
 
 ### 4. Renovación del access token con lock por sesión
 
@@ -99,7 +108,7 @@ Si `POST /auth/refresh` responde 401, se destruye la sesión y se redirige al lo
 4. Otro cuerpo (HTML, vacío) → `UNEXPECTED_RESPONSE`, conservando el estado.
 5. `httpx.TimeoutException` → 504 `UPSTREAM_TIMEOUT`; `httpx.HTTPError` → 503 `UPSTREAM_UNAVAILABLE`.
 
-`Retry-After` se lee del encabezado si existe. El catálogo de mensajes en español cubre, como mínimo: `UNAUTHENTICATED`, `FORBIDDEN`, `INVALID_CREDENTIALS`, `EMAIL_ALREADY_EXISTS`, `SEAT_UNAVAILABLE`, `ZONE_SOLD_OUT`, `LIMIT_EXCEEDED`, `HOLD_EXPIRED`, `HOLD_NOT_FOUND`, `STALE_VERSION`, `HOLD_HAS_ORDER`, `IDEMPOTENCY_IN_PROGRESS`, `IDEMPOTENCY_KEY_REUSED`, `PAYMENTS_UNAVAILABLE`, `SECTION_ALREADY_EXISTS`, `UPSTREAM_UNAVAILABLE`, `UPSTREAM_TIMEOUT`. Un código desconocido muestra el `message` original más el `request_id`.
+`Retry-After` se lee del encabezado si existe. El catálogo de mensajes en español cubre, como mínimo: `UNAUTHENTICATED`, `FORBIDDEN`, `INVALID_CREDENTIALS`, `EMAIL_ALREADY_EXISTS`, `SEAT_UNAVAILABLE`, `ZONE_SOLD_OUT`, `SEAT_NOT_FOUND` y `ZONE_NOT_FOUND` (venta no habilitada, decisión 14), `LIMIT_EXCEEDED`, `HOLD_EXPIRED`, `HOLD_NOT_FOUND`, `STALE_VERSION`, `HOLD_HAS_ORDER`, `IDEMPOTENCY_IN_PROGRESS`, `IDEMPOTENCY_KEY_REUSED`, `PAYMENTS_UNAVAILABLE`, `SECTION_ALREADY_EXISTS`, `UPSTREAM_UNAVAILABLE`, `UPSTREAM_TIMEOUT`. Un código desconocido muestra el `message` original más el `request_id`.
 
 ### 6. Idempotency-Key en campo oculto
 
@@ -146,6 +155,7 @@ sequenceDiagram
 ```
 
 - **Sin ocupación (hueco 1).** `GET .../seats` devuelve el layout sin estado. La web lo dibuja como grilla de checkboxes y se entera de la ocupación al retener; el 409 se muestra en español y la selección se conserva. Las zonas muestran capacidad, no disponibilidad.
+- **Evento publicado pero no sembrado en Ticketing.** Ver la decisión 14. `POST /holds` responde 404 `SEAT_NOT_FOUND` o `ZONE_NOT_FOUND`; la web lo traduce a "este evento todavía no tiene inventario de venta habilitado en la demo" y no guarda hold.
 - **Etiquetas de asiento.** Al crear el hold la web ya tiene el layout de las secciones numeradas del evento (lo necesitó para dibujar el mapa); arma un mapa `seat_id → "<sección>, fila X, asiento N"` y `zone_id → nombre de la zona` y lo guarda en `active_hold.labels`. No hace falta otra llamada a Catalog al mostrar tickets. El valor es solo de presentación: los identificadores que se envían siguen siendo los ids reales.
 - **Hold activo en la sesión (hueco: no hay lectura del hold).** Solo hay un hold activo por sesión; crear otro mientras hay uno vigente lo pide liberar primero. Si la sesión se pierde, el hold queda en el backend y expira por TTL (10 min).
 - **Extensión del hold.** No hay endpoint: ocurre dentro de `POST /orders` (+3 min, una vez). La cuenta regresiva usa `held_until` del hold; el servidor es la autoridad (`409 HOLD_EXPIRED`).
@@ -172,9 +182,12 @@ Los valores salen de `payments_app/infrastructure/settings.py` (`BEHAVIORS = suc
 - Participantes: un texto por línea con formato `nombre:rol`.
 - Filas de una sección numerada: un texto por línea `fila:cantidad`, por ejemplo `A:10`. Un formato inválido se rechaza en la web sin llamar al Gateway.
 - Precio: se ingresa en unidades de moneda y se convierte a `price_cents` con `Decimal` (sin `float`).
+- Tras publicar, la web confirma "Publicado en Catalog" y aclara que **la venta no está habilitada hasta sembrar el inventario en Ticketing** (decisión 14). El owner no tiene botón de compra: el flujo owner termina en la publicación.
 - El detalle de un evento propio en `DRAFT` se pide con `Authorization` (el Gateway lo permite a owner/admin en la ruta pública con autenticación opcional).
 
-### 10. Observabilidad y caché
+### 10. Marca, observabilidad y caché
+
+- **Marca**: todas las páginas extienden `base.html`, cuyo `<title>` es "<página> · ByteTicket" y cuyo encabezado visible (`<header>` con el enlace a inicio) muestra "ByteTicket". Una prueba verifica ambos en varias páginas.
 
 - `before_request` genera o acepta un `X-Request-ID` (acepta el recibido si cumple `^[A-Za-z0-9._-]{1,64}$`, la misma regla del Gateway; si no, genera un UUID), lo guarda en `g` y se envía en cada llamada al Gateway. `after_request` lo devuelve, agrega `Cache-Control: no-store` a las respuestas dinámicas y escribe **una línea JSON** a stdout (`request_id`, `method`, `route`, `status`, `duration_ms`, `user_role`). Nunca se registran cuerpos, tokens, cookies ni contraseñas. No hay `auth_ms` ni trazas OpenTelemetry (fuera de alcance).
 - Los recursos estáticos son solo los de CDN: **Pico.css y HTMX con versión exacta fijada** (sin `latest` ni rangos) y atributo `integrity` (SRI) con `crossorigin`; los hashes se calculan al implementar y se verifican en el navegador. Las páginas dinámicas van con `no-store` (ADR 004).
@@ -188,22 +201,42 @@ Los valores salen de `payments_app/infrastructure/settings.py` (`BEHAVIORS = suc
 
 ### 12. Infraestructura, calidad y CI
 
-- **Dockerfile** `src/frontend/Dockerfile` (Python 3.12 slim, `curl` para el healthcheck, gunicorn `--workers 1 --threads 8`).
-- **Compose**: servicio `web` con `GATEWAY_URL=http://gateway:8000`, `WEB_SECRET_KEY`, `WEB_PORT` (por defecto 8080, el 8000 es del Gateway), `depends_on: gateway (service_healthy)`, volumen `web_sessions` y healthcheck sobre `GET /health`. Se monta `./src/frontend/tests` como en los demás servicios.
+- **Dockerfile** `src/frontend/Dockerfile` (Python 3.12 slim, `curl` para el healthcheck, `gunicorn -w 1 --threads 4`, ver decisión 3).
+- **Compose**: servicio `web` con `GATEWAY_URL=http://gateway:8000`, `WEB_SECRET_KEY`, `SESSION_REDIS_URL=redis://redis:6379/1`, `SESSION_KEY_PREFIX`, `WEB_PORT` (por defecto 8080, el 8000 es del Gateway), `depends_on` del Gateway y de Redis (`service_healthy`) y healthcheck sobre `GET /health`. Sin volumen propio. Se monta `./src/frontend/tests` como en los demás servicios.
 - **Tests**: en `src/frontend/tests`, sin `__init__.py` y con `--import-mode=importlib`, para no chocar con el paquete `tests` del backend; se ejecutan en una invocación **separada** de pytest. Se agrega `src/frontend` al `pythonpath` de `pyproject.toml` y `web_app` a `known-first-party` de Ruff.
 - **import-linter**: `web_app` entra en el contrato `independence` junto a los servicios, y un contrato `forbidden` impide que `web_app` importe cualquier paquete de backend.
 - **CI**: se instala `src/frontend/requirements.txt` y se agrega el paso `pytest src/frontend/tests` en el job `Run Tests`. No se suma a `--cov=src/backend`.
-- **Sonar**: `sonar.coverage.exclusions=src/frontend/**` para que el código nuevo de la web no cuente en la cobertura del Quality Gate (decisión del equipo: no exigir el umbral del backend), y `src/frontend/tests/**` en `sonar.exclusions`. El análisis estático (bugs, vulnerabilidades, code smells) sí aplica a `src/frontend`.
+- **Sonar**: se agrega `src/frontend/**` a `sonar.exclusions` (decisión del equipo). La web queda **fuera de todo el análisis de SonarCloud**: sin cobertura y también sin análisis estático (bugs, vulnerabilidades, code smells). Es **deuda técnica** y se resuelve en E3 (ver decisión 13 y backlog). Lo que sigue cubriendo a la web en el PR: Ruff sobre todo el repo, `import-linter`, los tests del frontend y la revisión de Gemini (que filtra el diff a `src/`).
+- **Tests en el CI**: siguen corriendo en un paso separado del job `Run Tests`; el paso falla el PR si algún test falla. No generan reporte de cobertura para Sonar.
 
 ### 13. Desvíos de reglas del proyecto (decididos por el equipo)
 
 - **Sin ADR nuevo.** `openspec/config.yaml` pide un ADR ante decisiones estructurales; el equipo decidió que, al ser una demo, las decisiones queden en este documento. **El ADR de la web se redacta en la Etapa III**, cuando se defina el frontend final (sesiones compartidas, CSRF, escalado, SSE de la sala de espera).
-- **Sin cobertura mínima en Sonar** para `src/frontend` (ver decisión 12).
+- **`src/frontend/**` excluido de SonarCloud** (ver decisión 12). Es deuda técnica registrada: en E3, con el ADR de la web, se quita la exclusión, se genera `coverage.xml` del frontend y se define el umbral.
+- **Redis compartido con base y prefijo propios** en lugar de una instancia dedicada (ADR 004); se corrige en E2/E3 (ver decisión 3).
+
+### 14. Alcance de la demo: Catalog no alimenta a Ticketing
+
+- **Situación**: `catalog.event.published.v1` queda en el outbox de Catalog sin relay; Ticketing solo conoce los eventos que se le siembran con `seed_catalog.py`. Esto es una limitación de la Etapa I, no un defecto de la web.
+- **Qué muestra la demo**:
+  - **Flujo cliente**: listado, detalle, hold, orden y pago **sobre eventos sembrados** en Ticketing. Un evento que está en Catalog pero no en Ticketing se ve en el listado y su detalle, pero al retener la web informa que todavía no tiene inventario de venta (404 `SEAT_NOT_FOUND` o `ZONE_NOT_FOUND`).
+  - **Flujo owner**: creación, secciones y publicación **en Catalog**, sin compra.
+- **Puente de demo (`scripts/catalog_to_seed.py`)**: lee un evento publicado por el Gateway (`GET /events/{id}`, `/sections`, `/seats`, rutas públicas) y escribe un JSON con el formato de `catalog.event.published.v1`: `event_id`, `owner_id`, `currency`, `limits` (6 asientos y 8 entradas de zona, valores del ADR 011), `hold_ttl_seconds` 600 y `sections` con `section_id`, `type`, `price_minor` (= `price_cents`), `seats` (`seat_id`, `row`, `number`) o `capacity`. No importa nada de `src/backend` (import-linter). El archivo se siembra con el script existente, sin modificarlo:
+
+  ```
+  docker compose run --rm -T web python -m scripts.catalog_to_seed <event_id> > /tmp/seed.json
+  docker compose run --rm -v /tmp/seed.json:/tmp/seed.json ticketing python -m scripts.seed_catalog /tmp/seed.json
+  ```
+
+  Alternativa descartada: documentar solo el evento de ejemplo `11111111-...` de `seed_catalog.py`. Ese evento no existe en Catalog (sus ids no los genera Catalog) y la web solo lista eventos de Catalog, así que no serviría para el recorrido completo. Alternativa descartada: modificar `seed_catalog.py` o agregar un consumidor en Ticketing, porque la instrucción del equipo es no tocar el backend.
+- **Qué se documenta**: el README de ByteTicket abre con este alcance, explica los dos comandos de siembra y avisa que un evento nuevo del owner no es comprable hasta sembrarlo. La resolución definitiva (relay y consumidor) está en el backlog de E2.
 
 ## Risks / Trade-offs
 
-- [El lock de refresh es en memoria y solo vale con un proceso] → gunicorn con 1 worker y varios hilos; documentado. Pasar a varios workers exigiría un lock en Redis o un almacén de sesión con bloqueo (E3).
-- [Sesión en filesystem se pierde si se borra el volumen] → aceptable en demo; el usuario vuelve a iniciar sesión.
+- [El lock de refresh es en memoria y solo vale con un proceso, aunque la sesión esté en Redis] → `gunicorn -w 1 --threads 4`; documentado en la decisión 3. Pasar a varios workers exige un lock distribuido en Redis (E3).
+- [Las sesiones viven en el Redis compartido de Compose] → base 1 y prefijo propios; si Redis se reinicia sin persistencia se pierden las sesiones y el usuario vuelve a iniciar sesión; si cae, la web responde 503 con mensaje claro. Se pasa a una instancia dedicada en E2/E3.
+- [Un evento publicado por el owner no es comprable porque Ticketing no recibe el evento] → limitación de E1 documentada en el README; la web informa el motivo y la herramienta `catalog_to_seed.py` permite sembrarlo para la demo.
+- [`src/frontend/**` fuera de SonarCloud: sin cobertura ni análisis estático] → deuda técnica explícita; mitigada por Ruff, import-linter, tests en el CI y la revisión de Gemini; se resuelve en E3.
 - [Reutilizar la clave oculta tras un error de red podría enmascarar un cambio de intención] → solo se reutiliza en reenvíos del mismo formulario; tras error de negocio se rota la clave.
 - [Un mapa de miles de asientos genera HTML muy pesado] → los eventos de demo son chicos; la web no pagina el mapa. Se anota en el README y en el backlog.
 - [Un `hold_id` guardado puede quedar obsoleto si el backend lo venció o liberó] → el servidor manda: ante `HOLD_EXPIRED`, `HOLD_NOT_FOUND` o `STALE_VERSION` la web limpia el hold de la sesión.
@@ -231,7 +264,10 @@ Los valores salen de `payments_app/infrastructure/settings.py` (`BEHAVIORS = suc
 | 8 | Formatos de error distintos entre servicios | Normalizador en la web | Unificar el formato de error en Ticketing y Payments | E2 |
 | 9 | Búsqueda multicriterio, devoluciones y sala de espera | No existen | ADR 006, 008 y 003 | E3 |
 | 10 | Edición y cancelación de eventos desde la web | No existen en la demo | Ampliar el panel de owner | E3 |
-| 11 | CSRF con token, sesiones compartidas, varios workers, ADR del frontend | `SameSite=Lax`, filesystem, 1 worker | ADR de la web | E3 |
+| 11 | CSRF con token, lock distribuido para varios workers, ADR del frontend | `SameSite=Lax`, lock en memoria, `-w 1 --threads 4` | ADR de la web | E3 |
+| 12 | Catalog no alimenta a Ticketing: `catalog.event.published.v1` queda en el outbox sin relay ni consumidor (ADR 009: el relay se conecta con el primer consumidor) | Compra solo sobre eventos sembrados con `seed_catalog.py`; el owner publica sin compra; puente `catalog_to_seed.py` | Relay del outbox de Catalog a RabbitMQ y consumidor en Ticketing que siembre el inventario | E2 |
+| 13 | `src/frontend/**` excluido de SonarCloud (sin cobertura ni análisis estático) | Excluido en `sonar.exclusions`; tests en el CI | Quitar la exclusión, generar cobertura del frontend y fijar el umbral | E3 |
+| 14 | Redis compartido entre sesiones y otros usos (ADR 004 pide instancias separadas) | Base 1 y prefijo `byteticket:session:` en el Redis de Compose | Instancia de Redis dedicada a sesiones | E2/E3 |
 
 ## Open Questions
 

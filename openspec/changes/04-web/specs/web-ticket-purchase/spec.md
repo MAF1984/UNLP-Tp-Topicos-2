@@ -43,6 +43,24 @@ La web SHALL crear el hold con `POST /holds` enviando `event_id`, los `seat_ids`
 - **WHEN** el cliente envía la selección sin asientos ni zonas
 - **THEN** la web informa que debe elegir al menos una entrada y no llama al Gateway
 
+### Requirement: Eventos sin inventario de venta en Ticketing
+La web SHALL informar, sin crear hold en la sesión, que un evento todavía no tiene inventario de venta habilitado cuando Ticketing responde 404 `SEAT_NOT_FOUND` o `ZONE_NOT_FOUND`, porque Ticketing solo conoce los eventos sembrados y Catalog no se los transmite en esta etapa.
+
+#### Scenario: Evento publicado en Catalog pero no sembrado
+- **GIVEN** un evento publicado en Catalog cuyo inventario no fue sembrado en Ticketing
+- **WHEN** un cliente envía la selección y el Gateway responde 404 `SEAT_NOT_FOUND`
+- **THEN** la web vuelve al detalle del evento con el mensaje de que la venta aún no está habilitada para ese evento en la demo
+- **AND** no guarda ningún hold en la sesión
+
+#### Scenario: Zona no sembrada
+- **WHEN** el Gateway responde 404 `ZONE_NOT_FOUND` al retener una zona
+- **THEN** la web muestra el mismo mensaje de venta no habilitada
+
+#### Scenario: Evento sembrado
+- **GIVEN** un evento cuyo inventario fue sembrado en Ticketing con los mismos identificadores que Catalog
+- **WHEN** un cliente retiene asientos del evento
+- **THEN** el hold se crea con normalidad
+
 ### Requirement: Idempotency-Key estable por intención
 La web SHALL generar un UUID v4 al renderizar cada formulario que crea un hold o una orden, enviarlo en un campo oculto y reutilizarlo como `Idempotency-Key` en cualquier reenvío del mismo formulario; SHALL generar una clave nueva cuando el formulario se vuelve a mostrar tras un error de negocio.
 

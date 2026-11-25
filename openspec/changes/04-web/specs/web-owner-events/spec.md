@@ -60,6 +60,12 @@ La web SHALL permitir publicar un evento propio con `POST /events/{id}/publish` 
 - **WHEN** el owner pulsa publicar y el Gateway responde 200
 - **THEN** la web muestra el evento como `PUBLISHED` y visible en el listado público
 
+#### Scenario: Aviso de venta no habilitada tras publicar
+- **GIVEN** un evento recién publicado por el owner
+- **WHEN** la web muestra el resultado de la publicación
+- **THEN** informa que el evento quedó publicado en el catálogo y que la venta requiere sembrar su inventario en Ticketing
+- **AND** no ofrece ningún control de compra al owner
+
 #### Scenario: Publicación rechazada
 - **GIVEN** un evento en `DRAFT` sin secciones
 - **WHEN** el Gateway rechaza la publicación con un 4xx
