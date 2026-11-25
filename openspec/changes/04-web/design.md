@@ -276,6 +276,7 @@ Los valores salen de `payments_app/infrastructure/settings.py` (`BEHAVIORS = suc
 | 12 | Catalog no alimenta a Ticketing: `catalog.event.published.v1` queda en el outbox sin relay ni consumidor (ADR 009: el relay se conecta con el primer consumidor) | Compra solo sobre eventos sembrados con `seed_catalog.py`; el owner publica sin compra; puente `catalog_to_seed.py` | Relay del outbox de Catalog a RabbitMQ y consumidor en Ticketing que siembre el inventario | E2 |
 | 13 | `src/frontend/**` excluido de SonarCloud (sin cobertura ni análisis estático) | Excluido en `sonar.exclusions`; tests en el CI | Quitar la exclusión, generar cobertura del frontend y fijar el umbral | E3 |
 | 14 | Redis compartido entre sesiones y otros usos (ADR 004 pide instancias separadas) | Base 1 y prefijo `byteticket:session:` en el Redis de Compose | Instancia de Redis dedicada a sesiones | E2/E3 |
+| 15 | Ticketing y Payments no migran su esquema al arrancar (Identity y Catalog sí, con `alembic upgrade head` en su `CMD`): sobre una base vacía fallan en segundo plano con `relation "orders" does not exist` hasta migrar a mano | Paso manual documentado en el README tras un reseteo | Ejecutar `alembic upgrade head` en el arranque de ambos servicios, como los otros dos | E2 |
 
 ## Open Questions
 
