@@ -225,9 +225,16 @@ Los valores salen de `payments_app/infrastructure/settings.py` (`BEHAVIORS = suc
 - **Puente de demo (`scripts/catalog_to_seed.py`)**: lee un evento publicado por el Gateway (`GET /events/{id}`, `/sections`, `/seats`, rutas públicas) y escribe un JSON con el formato de `catalog.event.published.v1`: `event_id`, `owner_id`, `currency`, `limits` (6 asientos y 8 entradas de zona, valores del ADR 011), `hold_ttl_seconds` 600 y `sections` con `section_id`, `type`, `price_minor` (= `price_cents`), `seats` (`seat_id`, `row`, `number`) o `capacity`. No importa nada de `src/backend` (import-linter). El archivo se siembra con el script existente, sin modificarlo:
 
   ```
-  docker compose run --rm -T web python -m scripts.catalog_to_seed <event_id> > /tmp/seed.json
-  docker compose run --rm -v /tmp/seed.json:/tmp/seed.json ticketing python -m scripts.seed_catalog /tmp/seed.json
+  # 1) generar el mensaje (stdout: un JSON de una línea; los avisos de Compose van por stderr)
+  docker compose run --rm -T web python -m scripts.catalog_to_seed <event_id> > seed.json
+  # 2) sembrar Ticketing con el script existente, sin modificarlo
+  docker compose run --rm -T -v "$PWD/seed.json:/tmp/seed.json:ro" ticketing python -m scripts.seed_catalog /tmp/seed.json
+  # o, sin archivo intermedio:
+  docker compose run --rm -T web python -m scripts.catalog_to_seed <event_id> \
+    | docker compose run --rm -T ticketing sh -c 'cat > /tmp/seed.json && python -m scripts.seed_catalog /tmp/seed.json'
   ```
+
+  Verificado contra el stack real (tarea 7.3): un evento creado y publicado desde la web como owner no se puede retener antes de la siembra ("todavía no está habilitada en la demo") y sí después; ambas variantes funcionan y la siembra es idempotente (sembrar dos veces no duplica filas). Códigos de salida del script: 0 éxito, 1 error (evento inexistente o no publicado, sin secciones, monedas mezcladas, Gateway inalcanzable) y 2 uso incorrecto. Ojo: `docker compose run` arranca las dependencias del servicio (`depends_on`), así que para probar el caso "Gateway caído" hay que usar `--no-deps`.
 
   Alternativa descartada: documentar solo el evento de ejemplo `11111111-...` de `seed_catalog.py`. Ese evento no existe en Catalog (sus ids no los genera Catalog) y la web solo lista eventos de Catalog, así que no serviría para el recorrido completo. Alternativa descartada: modificar `seed_catalog.py` o agregar un consumidor en Ticketing, porque la instrucción del equipo es no tocar el backend.
 - **Qué se documenta**: el README de ByteTicket abre con este alcance, explica los dos comandos de siembra y avisa que un evento nuevo del owner no es comprable hasta sembrarlo. La resolución definitiva (relay y consumidor) está en el backlog de E2.
