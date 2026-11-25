@@ -3,16 +3,22 @@
 from datetime import timedelta
 
 import redis
-from flask import Flask
+from flask import Flask, g, session
 from flask_session import Session
 
 from web_app.blueprints import health
 from web_app.config import Settings
 from web_app.error_pages import register_error_pages
+from web_app.gateway_client import CallContext, HttpxGatewayClient
 from web_app.observability import init_observability
 from web_app.session_backend import ResilientSessionInterface, register_session_guard
 
 REDIS_TIMEOUT_S = 2
+
+
+def _call_context() -> CallContext:
+    """Identidad de la llamada al Gateway: el X-Request-ID del request y el access token de la sesión."""
+    return CallContext(getattr(g, "request_id", "-"), session.get("access_token"))
 
 
 def create_app(overrides: dict | None = None) -> Flask:
@@ -40,6 +46,11 @@ def create_app(overrides: dict | None = None) -> Flask:
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=settings.session_cookie_secure,
+    )
+
+    app.extensions["call_context"] = _call_context
+    app.extensions["gateway"] = overrides.get("GATEWAY") or HttpxGatewayClient(
+        settings.gateway_url, settings.gateway_timeout_s, _call_context
     )
 
     Session(app)

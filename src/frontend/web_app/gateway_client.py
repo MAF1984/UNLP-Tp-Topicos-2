@@ -1,1 +1,136 @@
-"""Módulo gateway_client de ByteTicket (se completa en tareas posteriores)."""
+"""Adaptador `httpx` del puerto del Gateway: X-Request-ID, token de la sesión, timeouts y errores normalizados."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+from urllib.parse import quote
+
+import httpx
+
+from web_app.errors import ApiError, normalize_error, transport_error
+from web_app.ports import GatewayPort
+
+
+@dataclass(frozen=True)
+class CallContext:
+    """Identidad de la llamada en curso: el request de la web y, si hay sesión, su access token."""
+
+    request_id: str
+    access_token: str | None = None
+
+
+def _seg(value: str) -> str:
+    """Codifica un id para usarlo como segmento de path (un id no puede salirse de la ruta prevista)."""
+    return quote(str(value), safe="")
+
+
+class HttpxGatewayClient(GatewayPort):
+    """Sin reintentos automáticos: una operación que modifica estado no se repite a ciegas (ADR 002)."""
+
+    def __init__(
+        self,
+        base_url: str,
+        timeout_s: float,
+        context_provider: Callable[[], CallContext],
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
+        self.timeout_s = timeout_s
+        self._context_provider = context_provider
+        self._http = httpx.Client(base_url=base_url.rstrip("/"), timeout=timeout_s, transport=transport)
+
+    def close(self) -> None:
+        self._http.close()
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        json_body: Any = None,
+        headers: dict[str, str] | None = None,
+        authenticated: bool = True,
+    ) -> Any:
+        context = self._context_provider()
+        outgoing = {"X-Request-ID": context.request_id, **(headers or {})}
+        if authenticated and context.access_token:
+            outgoing["Authorization"] = f"Bearer {context.access_token}"
+        query = {k: v for k, v in (params or {}).items() if v is not None}
+        try:
+            response = self._http.request(method, path, params=query or None, json=json_body, headers=outgoing)
+        except httpx.HTTPError as exc:  # incluye timeouts y errores de conexión
+            raise transport_error(exc, context.request_id) from exc
+
+        if response.status_code >= 300:
+            raise normalize_error(response.status_code, response.headers, response.content, context.request_id)
+        if response.status_code == 204 or not response.content:
+            return None
+        try:
+            return response.json()
+        except ValueError as exc:
+            raise ApiError(
+                502, "UNEXPECTED_RESPONSE", "El Gateway devolvió una respuesta que no es JSON.", context.request_id
+            ) from exc
+
+    # --- Identity ---
+    def register(self, email, password, role):
+        body = {"email": email, "password": password, "role": role}
+        return self._request("POST", "/auth/register", json_body=body, authenticated=False)
+
+    def login(self, email, password):
+        body = {"email": email, "password": password}
+        return self._request("POST", "/auth/login", json_body=body, authenticated=False)
+
+    def refresh(self, refresh_token):
+        body = {"refresh_token": refresh_token}
+        return self._request("POST", "/auth/refresh", json_body=body, authenticated=False)
+
+    def logout(self, refresh_token):
+        self._request("POST", "/auth/logout", json_body={"refresh_token": refresh_token})
+
+    def me(self):
+        return self._request("GET", "/auth/me")
+
+    # --- Catalog ---
+    def list_events(self, page=1, page_size=20, category=None, city=None):
+        params = {"page": page, "page_size": page_size, "category": category, "city": city}
+        return self._request("GET", "/events", params=params)
+
+    def get_event(self, event_id):
+        return self._request("GET", f"/events/{_seg(event_id)}")
+
+    def list_sections(self, event_id):
+        return self._request("GET", f"/events/{_seg(event_id)}/sections")
+
+    def list_seats(self, event_id, section_id):
+        return self._request("GET", f"/events/{_seg(event_id)}/sections/{_seg(section_id)}/seats")
+
+    def list_my_events(self, status=None, page=1, page_size=20):
+        return self._request("GET", "/events/mine", params={"status": status, "page": page, "page_size": page_size})
+
+    def create_event(self, payload):
+        return self._request("POST", "/events", json_body=payload)
+
+    def add_section(self, event_id, payload):
+        return self._request("POST", f"/events/{_seg(event_id)}/sections", json_body=payload)
+
+    def publish_event(self, event_id):
+        return self._request("POST", f"/events/{_seg(event_id)}/publish")
+
+    # --- Ticketing ---
+    def create_hold(self, payload, idempotency_key):
+        return self._request("POST", "/holds", json_body=payload, headers={"Idempotency-Key": idempotency_key})
+
+    def release_hold(self, hold_id, version, idempotency_key=None):
+        headers = {"If-Match": str(version)}
+        if idempotency_key:
+            headers["Idempotency-Key"] = idempotency_key
+        return self._request("DELETE", f"/holds/{_seg(hold_id)}", headers=headers)
+
+    def create_order(self, hold_id, idempotency_key):
+        return self._request(
+            "POST", "/orders", json_body={"hold_id": hold_id}, headers={"Idempotency-Key": idempotency_key}
+        )
+
+    def get_order(self, order_id):
+        return self._request("GET", f"/orders/{_seg(order_id)}")

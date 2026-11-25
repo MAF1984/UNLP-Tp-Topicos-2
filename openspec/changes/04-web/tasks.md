@@ -10,9 +10,9 @@
 
 ## 2. Cliente del Gateway y normalizador de errores
 
-- [ ] 2.1 Escribir primero los tests en rojo `src/frontend/tests/test_errors.py` y `test_gateway_client.py`: los dos formatos de error, `detail` de FastAPI, cuerpo no JSON, `Retry-After`, timeout (504) y error de conexión (503), `X-Request-ID` enviado, `Authorization` presente solo con sesión (también en `GET /events`), sin reintento automático en POST, y `Idempotency-Key` e `If-Match` enviados como header; verificar que fallan.
-- [ ] 2.2 Implementar `ports.py` (`GatewayPort`), `errors.py` (`ApiError`, `normalize_error`, catálogo de mensajes en español del diseño) y `gateway_client.py` (`HttpxGatewayClient`, timeout configurable, sin reintentos en mutaciones) y un `FakeGateway` en `src/frontend/tests/fakes.py`; verificar que los tests de 2.1 pasan en verde.
-- [ ] 2.3 Escribir y hacer pasar un test que recorra una página de error con el `request_id` visible (`templates/error.html` y manejadores de 403, 404 y 5xx de la web); verificar el escenario "Gateway responde 503" de `web-gateway-client`.
+- [x] 2.1 Escribir primero los tests en rojo `src/frontend/tests/test_errors.py` y `test_gateway_client.py`: los dos formatos de error, `detail` de FastAPI, cuerpo no JSON, `Retry-After`, timeout (504) y error de conexión (503), `X-Request-ID` enviado, `Authorization` presente solo con sesión (también en `GET /events`), sin reintento automático en POST, y `Idempotency-Key` e `If-Match` enviados como header; verificar que fallan.
+- [x] 2.2 Implementar `ports.py` (`GatewayPort`), `errors.py` (`ApiError`, `normalize_error`, catálogo de mensajes en español del diseño) y `gateway_client.py` (`HttpxGatewayClient`, timeout configurable, sin reintentos en mutaciones) y un `FakeGateway` en `src/frontend/tests/fakes.py`; verificar que los tests de 2.1 pasan en verde.
+- [x] 2.3 Escribir y hacer pasar un test que recorra una página de error con el `request_id` visible (`templates/error.html` y manejadores de 403, 404 y 5xx de la web); verificar el escenario "Gateway responde 503" de `web-gateway-client`.
 
 ## 3. Sesión y autenticación
 
