@@ -71,7 +71,7 @@ jobs:
           pip install -r src/backend/catalog/requirements.txt
           pip install -r src/backend/ticketing/requirements.txt
           pip install -r src/backend/payments/requirements.txt
-          pip install -r src/frontend/requirements.txt
+          pip install --only-binary :all: --require-hashes -r src/frontend/requirements.lock
 
       - name: Run Linters (Ruff & Import Linter)
         env:
