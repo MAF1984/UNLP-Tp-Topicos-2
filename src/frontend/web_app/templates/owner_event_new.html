@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Nuevo evento · {% endblock %}
+{% block content %}
+<h1>Nuevo evento</h1>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="{{ url_for('owner.create_event') }}">
+  <label>Título
+    <input type="text" name="title" value="{{ form.get('title', '') }}" maxlength="200" required>
+  </label>
+  <label>Descripción
+    <textarea name="description" maxlength="5000">{{ form.get('description', '') }}</textarea>
+  </label>
+  <label>Categoría
+    <input type="text" name="category" value="{{ form.get('category', '') }}" maxlength="64" required>
+  </label>
+  <label>Inicio (UTC)
+    <input type="datetime-local" name="starts_at" value="{{ form.get('starts_at', '') }}" required>
+  </label>
+  <label>Fin (UTC)
+    <input type="datetime-local" name="ends_at" value="{{ form.get('ends_at', '') }}" required>
+  </label>
+  <label>Sede
+    <input type="text" name="venue_name" value="{{ form.get('venue_name', '') }}" maxlength="200" required>
+  </label>
+  <label>Dirección
+    <input type="text" name="venue_address" value="{{ form.get('venue_address', '') }}" maxlength="300" required>
+  </label>
+  <label>Ciudad
+    <input type="text" name="venue_city" value="{{ form.get('venue_city', '') }}" maxlength="120" required>
+  </label>
+  <label>Participantes (uno por línea, con el formato nombre:rol)
+    <textarea name="participants" placeholder="Banda X:Músico">{{ form.get('participants', '') }}</textarea>
+  </label>
+  <button type="submit">Crear evento</button>
+</form>
+<p><small>Las fechas se interpretan como UTC (hora universal), no como hora local.</small></p>
+{% endblock %}

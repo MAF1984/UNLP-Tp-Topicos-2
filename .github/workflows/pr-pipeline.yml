@@ -71,10 +71,11 @@ jobs:
           pip install -r src/backend/catalog/requirements.txt
           pip install -r src/backend/ticketing/requirements.txt
           pip install -r src/backend/payments/requirements.txt
+          pip install --only-binary :all: --require-hashes -r src/frontend/requirements.lock
 
       - name: Run Linters (Ruff & Import Linter)
         env:
-          PYTHONPATH: src/backend/gateway:src/backend/identity:src/backend/catalog:src/backend/ticketing:src/backend/payments
+          PYTHONPATH: src/backend/gateway:src/backend/identity:src/backend/catalog:src/backend/ticketing:src/backend/payments:src/frontend
         run: |
           ruff check .
           lint-imports
@@ -106,6 +107,11 @@ jobs:
           RABBITMQ_PORT: 5672
         run: |
           pytest --cov=src/backend --cov-report=xml
+
+      # ByteTicket (04-web): tests propios con el Gateway simulado. Sin cobertura: src/frontend esta excluido de Sonar (deuda E3).
+      - name: Run Frontend Tests (ByteTicket)
+        working-directory: src/frontend
+        run: pytest -q
 
       - name: Upload coverage report
         uses: actions/upload-artifact@v4

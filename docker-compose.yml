@@ -277,6 +277,43 @@ services:
     networks:
       - ticketera-network
 
+  # =========================================================================
+  # ByteTicket: demo web de la Etapa I (Flask + HTMX). BFF: solo habla con el Gateway.
+  # Sesiones en el Redis de Compose (base 1, prefijo propio). Un solo worker: ver src/frontend/Dockerfile.
+  # =========================================================================
+  web:
+    build:
+      context: .
+      dockerfile: src/frontend/Dockerfile
+    container_name: ticketera-web
+    restart: unless-stopped
+    environment:
+      PORT: 8080
+      GATEWAY_URL: ${WEB_GATEWAY_URL:-http://gateway:8000}
+      GATEWAY_TIMEOUT_S: ${GATEWAY_TIMEOUT_S:-10}
+      # Clave de firma de la sesión: la app no arranca sin ella; cambiar el valor por defecto fuera del desarrollo local
+      WEB_SECRET_KEY: ${WEB_SECRET_KEY:-dev-only-change-me}
+      SESSION_REDIS_URL: ${SESSION_REDIS_URL:-redis://redis:6379/1}
+      SESSION_KEY_PREFIX: ${SESSION_KEY_PREFIX:-byteticket:session:}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    volumes:
+      # Tests de src/frontend/tests montados en /app/tests
+      - ./src/frontend/tests:/app/tests
+    depends_on:
+      gateway:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    networks:
+      - ticketera-network
+
 networks:
   ticketera-network:
     name: ticketera-network

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Mis tickets · {% endblock %}
+{% block content %}
+<h1>Mis tickets</h1>
+{% for entry in entries %}
+<article>
+  <h2><a href="{{ url_for('events.detail', event_id=entry.record.event_id) }}">{{ entry.record.event_title }}</a></h2>
+  {% if entry.error %}
+  <p role="alert">No pudimos consultar esta compra en este momento.</p>
+  {% else %}
+  <ul>{% for ticket in entry.tickets %}<li>{{ ticket }}</li>{% endfor %}</ul>
+  <p><small>Total: {{ entry.order.total_minor | money(entry.order.currency) }}</small></p>
+  {% endif %}
+</article>
+{% endfor %}
+{% if not has_orders %}
+<p>Todavía no hay compras. Esta demo solo lista las compras hechas en la sesión actual.</p>
+{% elif not entries %}
+<p>Todavía no tenés tickets pagados. Esta demo solo lista las compras hechas en la sesión actual.</p>
+{% endif %}
+{% endblock %}
