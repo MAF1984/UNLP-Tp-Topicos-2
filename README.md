@@ -33,7 +33,7 @@
 | **Especificaciones vigentes** | [`openspec/specs/`](./openspec/specs/) | 16 capacidades (*capabilities*) consolidadas en sintaxis EARS y escenarios Given-When-Then. |
 | **Decisiones de Arquitectura (ADRs)** | [`docs/adr/`](./docs/adr/) | 12 ADRs cubriendo microservicios, prevención de doble venta, cola virtual, caché, observabilidad, búsqueda, recomendación, devoluciones, pagos/saga, auth, inventario y RNFs. |
 | **APIs y Contratos OpenAPI** | [`docs/api/`](./docs/api/) · [`ticketing/openapi.yaml`](./src/backend/ticketing/openapi.yaml) · [`payments/openapi.yaml`](./src/backend/payments/openapi.yaml) | Contratos OpenAPI validados automáticamente en CI (`identity`, `catalog`, `ticketing`, `payments`) + colecciones ejecutables en [`bruno/`](./bruno/). |
-| **Demo Web funcional (Mockup vivo)** | [`src/frontend/`](./src/frontend/) ([Guía de demo](./src/frontend/README.md)) | App BFF **ByteTicket** (Flask 3 + Jinja2 + HTMX + Pico.css) para demostrar el flujo completo de Organizador y Cliente contra el Gateway real. |
+| **Mockups y Demo Web funcional** | [`docs/mockups/E1-byteticket-mockups.md`](./docs/mockups/E1-byteticket-mockups.md) · [`src/frontend/`](./src/frontend/) | Wireframes, mapa de pantallas/rutas y app BFF **ByteTicket** (Flask 3 + Jinja2 + HTMX + Pico.css) operando contra el Gateway real. |
 | **Calidad y Deuda Técnica** | [`docs/tech-debt/E1-Sonar-tech-debt.md`](./docs/tech-debt/E1-Sonar-tech-debt.md) | Relevamiento histórico de SonarCloud (PR #1 a PR #8) con tablero, gráficos SVG y ejes de remediación. |
 
 ---
