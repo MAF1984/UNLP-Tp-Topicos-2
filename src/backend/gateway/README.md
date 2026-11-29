@@ -37,6 +37,6 @@ El Gateway utiliza **denegación por defecto** y enrutamiento declarativo. Para 
   Payments (hasta 6 s) y con 5 s el Gateway devolvería 504 con la orden ya creada.
 - `/payments` y `/webhooks/gateway` son internos de Payments y **no están en la tabla**: dan 404.
 - Los errores del propio Gateway usan su envelope `{"error": {"code", "message", "request_id"}}`; los de Ticketing, el
-  suyo `{"code", "message", "request_id"}` (ver `src/backend/ticketing/openapi.yaml`).
+  suyo `{"code", "message", "request_id"}` (ver `docs/api/ticketing.openapi.yaml`).
 
 Verificación de punta a punta (registro y login reales en Identity, compra por el Gateway): `scripts/e2e_checkout.sh`.

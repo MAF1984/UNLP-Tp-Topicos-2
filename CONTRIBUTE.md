@@ -81,7 +81,7 @@ Para mergear a `Development`, se deben satisfacer todos los Quality Gates automa
 1. **Target:** Siempre apuntar a `Development` (y de `Development` a `main` solo para cortes de entrega).
 2. **Integración Continua (`Run Tests`):**
    * **Linters y Arquitectura:** `ruff check .` y `lint-imports` (verifica contratos de Arquitectura Hexagonal y aislamiento entre servicios y frontend).
-   * **Contratos API:** Validación con `openapi-spec-validator` de `docs/api/identity.openapi.yaml`, `docs/api/catalog.openapi.yaml`, `src/backend/ticketing/openapi.yaml` y `src/backend/payments/openapi.yaml`.
+   * **Contratos API:** Validación con `openapi-spec-validator` de `docs/api/identity.openapi.yaml`, `docs/api/catalog.openapi.yaml`, `docs/api/ticketing.openapi.yaml` y `docs/api/payments.openapi.yaml`.
    * **Tests y Cobertura:** `pytest --cov=src/backend --cov-report=xml` contra servicios reales (PostgreSQL 16, Redis 7, RabbitMQ 3) + suite del frontend (`src/frontend`).
 3. **Análisis Estático y Calidad (`SonarCloud Analysis`):** Escaneo con el reporte unificado `coverage.xml` exigiendo superar el Quality Gate (cobertura sobre código nuevo ≥ 80%, duplicación ≤ 3%, sin vulnerabilidades críticas).
 4. **Revisiones Requeridas:**

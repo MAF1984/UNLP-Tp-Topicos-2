@@ -1,0 +1,51 @@
+# 📡 Contratos de API — ByteTicket (OpenAPI 3)
+
+Todos los contratos **contract-first** de los microservicios de **ByteTicket** se encuentran centralizados en este directorio (`docs/api/`) y se validan automáticamente en el pipeline de CI (`.github/workflows/pr-pipeline.yml`).
+
+---
+
+## 1. Catálogo de Contratos OpenAPI
+
+| Servicio | Contrato OpenAPI | Responsabilidad Principal | Validación de Rutas (Tests) |
+| :--- | :--- | :--- | :--- |
+| **Identity** | [`identity.openapi.yaml`](./identity.openapi.yaml) | Registro, login, emisión de JWT RS256, JWKS (`/.well-known/jwks.json`), rotación de refresh tokens, logout y gestión de roles (`client`, `event_owner`, `admin`). | `src/backend/tests/identity/test_identity_api.py` |
+| **Catalog** | [`catalog.openapi.yaml`](./catalog.openapi.yaml) | Gestión de eventos (`DRAFT` → `PUBLISHED` → `CANCELLED`), control de *ownership*, secciones numeradas (filas/asientos) y zonas generales con ajuste de capacidad. | Validado con `openapi-spec-validator` en CI |
+| **Ticketing** | [`ticketing.openapi.yaml`](./ticketing.openapi.yaml) | Retención temporal de entradas (*holds* con TTL de 10 min y locks anti doble venta), creación idempotente de órdenes (`Idempotency-Key`) y consulta de estado/tickets. | `src/backend/tests/ticketing/test_openapi_contract.py` y `test_contract_routes.py` |
+| **Payments** | [`payments.openapi.yaml`](./payments.openapi.yaml) | Procesamiento asíncrono de pagos simulados (`MOCK_GATEWAY_BEHAVIOR`), webhooks/confirmaciones y saga compensatoria vía RabbitMQ + Outbox/Inbox. | `src/backend/tests/payments/test_payments_openapi_contract.py` y `test_payments_contract_routes.py` |
+
+> [!NOTE]
+> **API Gateway (`:8000`):** Todas las peticiones externas ingresan por el **API Gateway**, que verifica JWT/JWKS, aplica políticas RBAC, propaga `X-Request-ID`, registra la bitácora HTTP estructurada y expone `GET /health` junto con la documentación interactiva de FastAPI (`/docs`, `/redoc`).
+
+---
+
+## 2. Colecciones Ejecutables y Pruebas E2E
+
+Además de los contratos formales, el repositorio incluye colecciones ejecutables para probar los flujos contra el stack levantado con Docker Compose:
+
+| Recurso | Ubicación | Cobertura |
+| :--- | :--- | :--- |
+| **Colección Bruno — Auth & Gateway** | [`bruno/01-auth-gateway/`](../../bruno/01-auth-gateway/) | 13 requests: health, JWKS, registro, login, `/me`, RBAC (`403`/`200`), actualización de rol, refresh y logout. |
+| **Colección Bruno — Catalog & Events** | [`bruno/02-catalog-events/`](../../bruno/02-catalog-events/) | 15 requests: creación de evento, visibilidad de borradores, secciones numeradas/generales, ownership (`403`), publicación, mapa público, inmutabilidad (`409`) y cancelación. |
+| **Script E2E — Checkout y Saga** | [`scripts/e2e_checkout.sh`](../../scripts/e2e_checkout.sh) | Flujo completo de punta a punta de retención (*hold*), orden idempotente, pago vía RabbitMQ y emisión de tickets. |
+
+---
+
+## 3. Validación Local de Contratos
+
+### Validar sintaxis OpenAPI 3
+```bash
+openapi-spec-validator docs/api/identity.openapi.yaml
+openapi-spec-validator docs/api/catalog.openapi.yaml
+openapi-spec-validator docs/api/ticketing.openapi.yaml
+openapi-spec-validator docs/api/payments.openapi.yaml
+```
+
+### Verificar alineación contrato ↔ rutas implementadas
+Los tests de contrato en `src/backend/tests/` (vía `src/backend/tests/shared/routes_contract.py`) verifican que las rutas y métodos HTTP servidos por FastAPI coincidan exactamente con los declarados en cada archivo `.openapi.yaml`:
+
+```bash
+pytest src/backend/tests/ticketing/test_openapi_contract.py \
+       src/backend/tests/ticketing/test_contract_routes.py \
+       src/backend/tests/payments/test_payments_openapi_contract.py \
+       src/backend/tests/payments/test_payments_contract_routes.py
+```

@@ -110,7 +110,7 @@ Para trabajar en paralelo entre los dos integrantes sin bloqueos ni conflictos e
     - Creación idempotente de órdenes (`Idempotency-Key`).
     - Saga de pago asíncrona con patrón **Outbox/Inbox** sobre PostgreSQL y mensajería en **RabbitMQ**.
     - Pasarela de pagos simulada configurable (`MOCK_GATEWAY_BEHAVIOR`: `success`, `reject`, `timeout`, `late_confirmation`) para demostrar compensaciones y pagos tardíos (`FAILED_LATE_PAYMENT`).
-  - Contratos OpenAPI (`src/backend/ticketing/openapi.yaml`, `src/backend/payments/openapi.yaml`) y script E2E (`scripts/e2e_checkout.sh`).
+  - Contratos OpenAPI (`docs/api/ticketing.openapi.yaml`, `docs/api/payments.openapi.yaml`) y script E2E (`scripts/e2e_checkout.sh`).
   - **Mejoras de CI y Calidad resueltas en este hito:**
     - Corrección de migraciones Alembic sobre base limpia en CI (`CREATE SCHEMA IF NOT EXISTS` con commit explícito).
     - Unificación del reporte de cobertura (`pytest --cov=src/backend --cov-report=xml`) y descarga del artefacto en el job de SonarCloud, elevando la cobertura reportada al **89.5%**.

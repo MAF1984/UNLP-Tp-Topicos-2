@@ -13,6 +13,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Código del servicio en /app (los tests se montan en /app/tests desde Compose)
 COPY src/backend/ticketing /app
+# Contrato OpenAPI centralizado en docs/api/
+COPY docs/api/ticketing.openapi.yaml /app/openapi.yaml
 # Configuración compartida de Ruff (fuente única en la raíz del repo)
 COPY pyproject.toml /app/pyproject.toml
 
