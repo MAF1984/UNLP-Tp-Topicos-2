@@ -1,0 +1,144 @@
+# 📓 Bitácora de Proyecto — ByteTicket (Etapa I)
+
+> **Proyecto:** ByteTicket — Plataforma de Venta de Tickets para Eventos  
+> **Carrera:** Maestría y Especialización en Ingeniería de Software (UNLP)  
+> **Curso de Postgrado:** Tópicos de Ingeniería de Software 2  
+> **Docentes:** Dr. Luis Mariano Bibbó (UNLP), Dr. Andrés Díaz Pace (ISISTAN), Dr. Joaquín Bogado (UNLP)  
+> **Integrantes:** Mariano Fleming, Julián Gelvez  
+> **Repositorio:** [github.com/MAF1984/UNLP-Tp-Topicos-2](https://github.com/MAF1984/UNLP-Tp-Topicos-2)  
+> **Documento de trabajo original:** [Google Docs — Bitácora de Proyecto](https://docs.google.com/document/d/15wMlWGQL7FmpNjioLAo_E7KmSwefXekEv4LDiIRxbq4/edit)
+
+---
+
+## 1. Propósito de esta Bitácora
+
+Este documento registra de manera cronológica y trazable las decisiones metodológicas, arquitectónicas, de infraestructura y de ingeniería tomadas durante la **Etapa I (Core del Negocio)** de **ByteTicket**. Combina el registro vivo mantenido durante el desarrollo con la evidencia verificable en el repositorio (ADRs, *changes* archivados de OpenSpec, Pull Requests, contratos OpenAPI y análisis estático en SonarCloud).
+
+---
+
+## 2. Metodología y Setup Inicial
+
+### 2.1. Spec-Driven Development (SDD) con OpenSpec
+El equipo adoptó **Spec-Driven Development** utilizando [OpenSpec](https://openspec.dev/) junto con agentes de IA (Claude / Gemini) integrados al flujo de trabajo:
+1. Instalación de OpenSpec CLI (`npm install -g @fission-ai/openspec@latest`) e inicialización (`openspec init`) en la raíz del repositorio.
+2. Definición de `openspec/config.yaml` con el contexto del dominio, el roadmap en **3 etapas incrementales** (Etapa I: Core; Etapa II: Caché y Recomendación; Etapa III: Escalabilidad, Colas, Devoluciones, Búsqueda y Stress Test), el stack tecnológico y las reglas de Git/calidad.
+3. Adopción del modelo **1 Change de OpenSpec = 1 Rama de Git (`E1-feature/<change>`)** siguiendo el ciclo:
+   `explore` → `proposal` → `design` → `specs` (sintaxis EARS + Given-When-Then) → `tasks` (TDD) → `apply` → `archive`.
+
+### 2.2. Gobernanza, Protección de Ramas y Pipeline de CI
+Desde el inicio se configuraron reglas estrictas de gobernanza (formalizadas en [CONTRIBUTE.md](../CONTRIBUTE.md)):
+- **Ramas protegidas:** `main` (entregas estables) y `Development` (integración continua), sin *push* directo.
+- **Sistema de Carriles (Lanes):** *Lane Docs / ADR* (cambios de documentación/specs) vs. *Lane Code / Feat / Fix* (Issue obligatorio, CI en verde y doble revisión: Bot IA + Revisor Humano).
+- **Mitigación de Bus Factor:** Política explícita de comprensión y defensa humana de todo *diff* asistido por IA.
+- **Pipeline secuencial en GitHub Actions (`.github/workflows/pr-pipeline.yml`):**
+  1. Servicios efímeros de prueba: PostgreSQL 16, Redis 7 y RabbitMQ 3.
+  2. Linters y verificación de arquitectura: `ruff check .` y `lint-imports` (contratos de Arquitectura Hexagonal).
+  3. Validación de contratos OpenAPI con `openapi-spec-validator`.
+  4. Tests unitarios y de integración con `pytest --cov=src/backend --cov-report=xml` + tests del frontend (`src/frontend`).
+  5. Escaneo de calidad y seguridad en **SonarCloud** (Quality Gate).
+  6. Revisión automática de código por **Gemini PR Review** (`scripts/ci/gemini_pr_review.py`).
+
+---
+
+## 3. Definición de Arquitectura y Trazabilidad de ADRs
+
+Antes de codificar el core de negocio se realizó una fase de exploración arquitectónica que dio origen a los **12 Architecture Decision Records (ADRs)** ubicados en [`docs/adr/`](./adr/):
+
+| ADR | Decisión Arquitectónica | Etapa | Desafío del Enunciado |
+| :---: | :--- | :---: | :--- |
+| [001](./adr/001-Arquitectura%20base%20de%20microservicios.md) | Arquitectura base de microservicios (Hexagonal + esquemas aislados) | I | Arquitectura de microservicios |
+| [002](./adr/002-Prevención%20de%20doble%20venta%20(idempotencia%20y%20concurrencia).md) | Prevención de doble venta (holds, locks e `Idempotency-Key`) | I | Garantizar que un ticket no se venda dos veces |
+| [003](./adr/003-Sala%20de%20espera%20virtual%20para%20eventos%20masivos.md) | Sala de espera virtual FIFO con tokens de admisión | III | Soportar eventos masivos (colas de venta) |
+| [004](./adr/004-Estrategia%20de%20caché%20multicapa.md) | Estrategia de caché multicapa (Look-Aside en Redis) | II | Estrategias de caché |
+| [005](./adr/005-Observabilidad,%20bitácora%20de%20solicitudes%20HTTP%20y%20auditoría.md) | Observabilidad, bitácora HTTP (`X-Request-ID`, latencia) y auditoría | I | Bitácora de solicitudes HTTP con medición de tiempos |
+| [006](./adr/006-Búsqueda%20multicriterio.md) | Búsqueda multicriterio (modelo de datos en E1, FTS en E3) | I / III | Búsquedas por múltiples criterios |
+| [007](./adr/007-Sistema%20de%20recomendaciones.md) | Sistema de recomendaciones desacoplado por puerto/adaptador | II | Sistema de recomendación |
+| [008](./adr/008-Devoluciones.md) | Devoluciones con aprobación administrativa y saga | III | Gestionar devoluciones |
+| [009](./adr/009-Pagos,%20Saga%20y%20Outbox.md) | Pagos asíncronos, Saga compensatoria, Outbox e Inbox | I / III | Pagos y consistencia distribuida |
+| [010](./adr/010-Autenticación%20y%20autorización.md) | Autenticación JWT (RS256/JWKS), refresh rotation y RBAC | I | Autenticación y roles |
+| [011](./adr/011-Modelo%20de%20inventario%20numerado%20y%20no%20numerado.md) | Modelo de inventario numerado (asientos) y no numerado (zonas) | I | Entradas numeradas y no numeradas |
+| [012](./adr/012-Requisitos%20no%20funcionales%20cuantificados.md) | Requisitos no funcionales cuantificados y plan de stress test | I / III | Stress test y RNFs |
+
+---
+
+## 4. Organización del Trabajo en Equipo (Paralelismo en 2 Rondas)
+
+Para trabajar en paralelo entre los dos integrantes sin bloqueos ni conflictos en el mismo dominio, la Etapa I se organizó tras la Iteración Cero en dos rondas:
+
+- **Iteración Cero (`00-project-bootstrap`):** Base común de gobernanza, Docker Compose, esquemas PostgreSQL y API Gateway base.
+- **Ronda 1 — Fundaciones y Catálogo:**
+  - `E1-feature/01-auth-gateway`: Identity Service (JWT/JWKS, refresh tokens) y RBAC en API Gateway.
+  - `E1-feature/02-catalog-events`: Catalog Service (eventos, secciones numeradas/generales e inventario inmutable tras publicación).
+- **Ronda 2 — Core Transaccional y Demo Web:**
+  - `E1-feature/03-ticketing-checkout`: Ticketing Service + Payments Service (holds con TTL, órdenes idempotentes, concurrencia y saga compensatoria vía RabbitMQ + Outbox/Inbox).
+  - `E1-feature/04-web`: Demo web **ByteTicket** (Flask 3 + Jinja2 + HTMX como BFF sobre el Gateway).
+
+---
+
+## 5. Cronología de Implementación (Etapa I)
+
+### Hito 0 — Setup inicial y ADRs (PR #1 y PR #2)
+- Configuración inicial del repositorio y prueba del pipeline de GitHub Actions (**PR #1**).
+- Incorporación formal de los 12 ADRs en `docs/adr/` y reorganización de la estructura del repositorio (**PR #2**).
+
+### Hito 1 — `00-project-bootstrap` (PR #3)
+- **Archivo histórico:** [`openspec/changes/archive/2026-11-20-00-project-bootstrap/`](../openspec/changes/archive/2026-11-20-00-project-bootstrap/)
+- **Logros:**
+  - `CONTRIBUTE.md`, `.gitignore`, `docker-compose.yml` y `docker/init-db/01-init-schemas.sql` creando los 5 esquemas aislados (`identity`, `catalog`, `ticketing`, `payments`, `reco`).
+  - API Gateway base en Arquitectura Hexagonal (`src/backend/gateway/`) con endpoint `GET /health` verificando Postgres, Redis y RabbitMQ, y middleware de logging estructurado JSON con `X-Request-ID` y latencia.
+  - Primer ciclo TDD completo (Rojo → Verde) y validación con Ruff y SonarCloud.
+
+### Hito 2 — `01-auth-gateway` (PR #5)
+- **Archivo histórico:** [`openspec/changes/archive/2026-11-23-01-auth-gateway/`](../openspec/changes/archive/2026-11-23-01-auth-gateway/)
+- **Logros:**
+  - Microservicio **Identity** (`src/backend/identity/`): registro, login, emisión de JWT RS256, endpoint `/.well-known/jwks.json`, rotación de refresh tokens con detección de reutilización y gestión de roles (`client`, `event_owner`, `admin`).
+  - **API Gateway RBAC:** verificación de JWT contra JWKS, propagación de identidad y políticas de acceso por ruta y rol.
+  - Contrato OpenAPI (`docs/api/identity.openapi.yaml`) y colección ejecutable de Bruno (`bruno/01-auth-gateway/`).
+
+### Hito 3 — `02-catalog-events` (PR #6)
+- **Archivo histórico:** [`openspec/changes/archive/2026-11-23-02-catalog-events/`](../openspec/changes/archive/2026-11-23-02-catalog-events/)
+- **Logros:**
+  - Microservicio **Catalog** (`src/backend/catalog/`): ciclo de vida de eventos (`DRAFT` → `PUBLISHED` → `CANCELLED`), control estricto de *ownership* por `event_owner`, secciones numeradas (filas/asientos) y zonas generales con ajuste de capacidad.
+  - Inmutabilidad del layout de asientos tras publicación (respuesta `409 Conflict`).
+  - Contrato OpenAPI (`docs/api/catalog.openapi.yaml`) y colección ejecutable de Bruno (`bruno/02-catalog-events/`).
+
+### Hito 4 — `03-ticketing-checkout` (PR #4)
+- **Archivo histórico:** [`openspec/changes/archive/2026-11-23-03-ticketing-checkout/`](../openspec/changes/archive/2026-11-23-03-ticketing-checkout/)
+- **Logros:**
+  - Microservicios **Ticketing** (`src/backend/ticketing/`) y **Payments** (`src/backend/payments/`):
+    - Retención temporal de entradas (*holds* con TTL de 10 minutos) previniendo doble venta mediante locks transaccionales.
+    - Creación idempotente de órdenes (`Idempotency-Key`).
+    - Saga de pago asíncrona con patrón **Outbox/Inbox** sobre PostgreSQL y mensajería en **RabbitMQ**.
+    - Pasarela de pagos simulada configurable (`MOCK_GATEWAY_BEHAVIOR`: `success`, `reject`, `timeout`, `late_confirmation`) para demostrar compensaciones y pagos tardíos (`FAILED_LATE_PAYMENT`).
+  - Contratos OpenAPI (`src/backend/ticketing/openapi.yaml`, `src/backend/payments/openapi.yaml`) y script E2E (`scripts/e2e_checkout.sh`).
+  - **Mejoras de CI y Calidad resueltas en este hito:**
+    - Corrección de migraciones Alembic sobre base limpia en CI (`CREATE SCHEMA IF NOT EXISTS` con commit explícito).
+    - Unificación del reporte de cobertura (`pytest --cov=src/backend --cov-report=xml`) y descarga del artefacto en el job de SonarCloud, elevando la cobertura reportada al **89.5%**.
+    - Optimización del revisor IA (`scripts/ci/gemini_pr_review.py`) filtrando el *diff* a `src/` con límite de 30,000 caracteres para evitar desbordamiento por *lockfiles*.
+
+### Hito 5 — `04-web` (Demo Web ByteTicket — PR #8)
+- **Archivo histórico:** [`openspec/changes/archive/2026-11-25-04-web/`](../openspec/changes/archive/2026-11-25-04-web/)
+- **Logros:**
+  - Aplicación web **ByteTicket** (`src/frontend/`) construida con **Flask 3 + Jinja2 + HTMX + Pico.css** bajo patrón **BFF** (el navegador solo habla con ByteTicket y los JWT nunca llegan al cliente).
+  - Sesiones almacenadas en **Redis** con cookie opaca `HttpOnly` y serialización del refresh token.
+  - Flujos funcionales completos para **Cliente** (registro, login, catálogo, detalle, mapa de asientos, hold con cuenta regresiva, confirmación de compra con polling HTMX del estado de pago y *Mis tickets*) y **Organizador** (creación de eventos, carga de secciones numeradas/generales y publicación).
+  - Herramienta puente `catalog_to_seed.py` para sincronizar eventos publicados hacia Ticketing durante la demo de Etapa I (hasta implementar el relay de Catalog en Etapa II).
+  - Cierre con **0 issues** reportados en SonarCloud (`Grade A` en Reliability, Security y Maintainability) y dependencias pineadas con hashes (`requirements.lock` + `--only-binary :all:`).
+
+---
+
+## 6. Relevamiento de Calidad y Deuda Técnica
+
+Al finalizar el desarrollo funcional de la Etapa I se realizó un relevamiento consolidado de todos los reportes históricos de **SonarCloud** (PR #1 a PR #8), documentado con tablero comparativo y gráficos estadísticos en:
+- 👉 [**Reporte de Deuda Técnica SonarCloud — Etapa I**](./tech-debt/E1-Sonar-tech-debt.md)
+
+### Principales ejes de remediación identificados para el cierre/Etapa II
+1. **Seguridad (`BLOCKER`):** Eliminar contraseñas hardcodeadas de desarrollo en archivos de configuración/sesión y reemplazar binding `0.0.0.0` por variable de entorno.
+2. **Confiabilidad (`CRITICAL`):** Corregir el uso de `assert` dentro de `try/except AssertionError` en el middleware del Gateway.
+3. **Mantenibilidad (`CRITICAL`):** Reducir la complejidad cognitiva en `inventory_service.py`, `event_service.py` y `middleware.py`.
+4. **Hardening de builds y Docker (`MAJOR`/`MINOR`):** Extender la instalación con lockfile + `--only-binary :all:` (ya aplicada en `04-web`) a los Dockerfiles del backend y ejecutar contenedores con usuario no-root.
+5. **Backlog funcional hacia Etapa II y III:**
+   - Relay de eventos `catalog.event.published.v1` de Catalog hacia Ticketing (retirando `catalog_to_seed.py`).
+   - Endpoint de disponibilidad de asientos/zonas e historial persistente de órdenes por usuario.
+   - Bloqueo distribuido en Redis para escalado multi-worker del BFF y token CSRF explícito en el frontend definitivo (Etapa III).
+   - Estrategias de caché multicapa (ADR 004) y motor de recomendaciones (ADR 007) en Etapa II.

@@ -1,4 +1,4 @@
-# Guía de Contribución - Ticketera Virtual (Tópicos de Ingeniería de Software II)
+# Guía de Contribución - ByteTicket (Tópicos de Ingeniería de Software 2)
 
 ¡Bienvenido/a al repositorio del proyecto! Este documento establece las reglas, la metodología, la política de uso de Inteligencia Artificial y el flujo de trabajo obligatorios para contribuir al desarrollo de la plataforma de venta de tickets.
 
@@ -41,8 +41,9 @@ Cada nueva funcionalidad, ajuste de infraestructura o etapa se gestiona como un 
 
 ### Nomenclatura de Ramas de Trabajo
 Toda contribución parte desde `Development` bajo la convención:
-* `E{Número de Etapa}-feature/<nombre-descriptivo>` (ej. `E0-feature/bootstrap`, `E1-feature/auth-gateway`, `E1-feature/checkout-concurrency`).
-* `E{Número de Etapa}-fix/<nombre-descriptivo>` para correcciones de bugs.
+* `E{Número de Etapa}-feature/<nombre-descriptivo>` (ej. `E1-feature/01-auth-gateway`, `E1-feature/03-ticketing-checkout`, `E1-feature/04-web`).
+* `E{Número de Etapa}-fix/<nombre-descriptivo>` para correcciones de bugs o remediaciones de código.
+* `docs/<nombre-descriptivo>` para contribuciones exclusivas de documentación, bitácora, ADRs o relevamientos (*Lane Docs / ADR*).
 
 ### Sistema de Carriles (Lanes)
 
@@ -76,13 +77,16 @@ Todos los commits deben cumplir con el estándar [Conventional Commits](https://
 
 ## 🚀 5. Proceso de Pull Requests y Quality Gates
 
-Para mergear a `Development`, se deben satisfacer todos los Quality Gates:
-1. **Target:** Siempre apuntar a `Development`.
-2. **Revisiones Requeridas (Exactamente 2):**
-   * Un agente/bot de IA para code review estático.
-   * Un revisor humano del equipo con rol de administrador/par.
-3. **Integración Continua (CI):** Ejecución exitosa de `pytest` y linters dentro del entorno Docker.
-4. **Análisis de Calidad (SonarCloud):** Superar el Quality Gate sin vulnerabilidades de seguridad ni deuda técnica crítica.
+Para mergear a `Development`, se deben satisfacer todos los Quality Gates automatizados en `.github/workflows/pr-pipeline.yml`:
+1. **Target:** Siempre apuntar a `Development` (y de `Development` a `main` solo para cortes de entrega).
+2. **Integración Continua (`Run Tests`):**
+   * **Linters y Arquitectura:** `ruff check .` y `lint-imports` (verifica contratos de Arquitectura Hexagonal y aislamiento entre servicios y frontend).
+   * **Contratos API:** Validación con `openapi-spec-validator` de `docs/api/identity.openapi.yaml`, `docs/api/catalog.openapi.yaml`, `src/backend/ticketing/openapi.yaml` y `src/backend/payments/openapi.yaml`.
+   * **Tests y Cobertura:** `pytest --cov=src/backend --cov-report=xml` contra servicios reales (PostgreSQL 16, Redis 7, RabbitMQ 3) + suite del frontend (`src/frontend`).
+3. **Análisis Estático y Calidad (`SonarCloud Analysis`):** Escaneo con el reporte unificado `coverage.xml` exigiendo superar el Quality Gate (cobertura sobre código nuevo ≥ 80%, duplicación ≤ 3%, sin vulnerabilidades críticas).
+4. **Revisiones Requeridas:**
+   * **Revisión automática por IA (`Gemini PR Review`):** Ejecutada por `scripts/ci/gemini_pr_review.py` sobre el *diff* filtrado de `src/`.
+   * **Revisión humana cruzada:** Aprobación obligatoria de un par del equipo verificando comprensión del *diff* y alineación con los ADRs.
 
 ---
 
