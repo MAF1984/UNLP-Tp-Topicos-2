@@ -20,4 +20,4 @@
 
 - [x] 4.1 Actualizar `README.md`, `src/frontend/README.md`, `src/backend/ticketing/README.md`, `src/backend/payments/README.md` y `CONTRIBUTE.md`; verificar cada comando tal como está escrito.
 - [x] 4.2 Correr desde un clon limpio: setup, E2E y tests de web, Ticketing y Payments; `ruff check .` y `lint-imports`.
-- [ ] 4.3 Crear el issue de GitHub (Lane Code) antes del PR a `Development`.
+- [x] 4.3 Crear el issue de GitHub (Lane Code) antes del PR a `Development`.
