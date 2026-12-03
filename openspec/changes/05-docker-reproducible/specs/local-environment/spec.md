@@ -1,0 +1,51 @@
+# Spec Delta
+
+## Purpose
+
+Define cómo se levanta, verifica y resetea el entorno local de la plataforma para que un tercero pueda reproducirlo sin pasos manuales ocultos.
+
+## ADDED Requirements
+
+### Requirement: Migraciones automáticas al arrancar
+Cuando Ticketing o Payments arrancan, el sistema SHALL aplicar las migraciones pendientes de su esquema antes de atender solicitudes.
+
+#### Scenario: Base vacía
+- **WHEN** se levanta el stack con volúmenes nuevos, sin ejecutar comandos de migración
+- **THEN** `GET /health` de Ticketing y Payments responde 200, sus tablas existen y la bitácora no registra `does not exist`
+
+#### Scenario: Base ya migrada
+- **WHEN** los servicios se reinician sobre una base migrada
+- **THEN** arrancan sin error y conservan los datos
+
+#### Scenario: Migración fallida
+- **WHEN** la migración de un servicio falla al arrancar
+- **THEN** el servicio SHALL NOT atender solicitudes ni figurar `healthy`
+
+### Requirement: Arranque con un solo comando
+El repositorio SHALL ofrecer un script de arranque para macOS/Linux y otro para Windows que levanten el stack, esperen a que esté sano e informen las URLs.
+
+#### Scenario: Arranque correcto
+- **WHEN** se ejecuta el script con Docker en funcionamiento
+- **THEN** termina con código 0 e informa `http://localhost:8080` y `http://localhost:8000/health`, que responden 200
+
+#### Scenario: Docker apagado
+- **WHEN** se ejecuta el script sin Docker en funcionamiento
+- **THEN** termina con código distinto de 0 y un mensaje que indica abrir Docker
+
+### Requirement: Reseteo explícito
+El repositorio SHALL ofrecer un script de reseteo que borre los volúmenes solo tras una confirmación.
+
+#### Scenario: Sin confirmación
+- **WHEN** se ejecuta el reseteo y no se confirma
+- **THEN** no se borra ningún dato
+
+#### Scenario: Con confirmación
+- **WHEN** se confirma el reseteo
+- **THEN** se eliminan los contenedores y volúmenes del proyecto
+
+### Requirement: E2E ejecutable sin preparación
+El script E2E de checkout SHALL ejecutarse desde una terminal interactiva sin variables de entorno adicionales, también sobre una base vacía.
+
+#### Scenario: Base vacía en terminal interactiva
+- **WHEN** se ejecuta `bash scripts/e2e_checkout.sh` con volúmenes nuevos
+- **THEN** los recorridos y la verificación de seguridad pasan y termina con código 0

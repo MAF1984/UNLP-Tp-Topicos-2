@@ -24,4 +24,5 @@ ENV SERVICE_NAME=ticketing
 
 EXPOSE 8000
 
-CMD ["python", "-m", "uvicorn", "ticketing_app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Migra su esquema antes de atender (rol limitado de DATABASE_URL, ADR 001); si falla, el servicio no arranca
+CMD ["sh", "-c", "alembic upgrade head && exec python -m uvicorn ticketing_app.main:app --host 0.0.0.0 --port 8000"]

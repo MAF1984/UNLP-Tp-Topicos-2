@@ -96,13 +96,15 @@ Para garantizar la reproducibilidad entre Windows, Linux y macOS:
 * **Prohibido instalar dependencias de desarrollo localmente con pip global.**
 * Toda la ejecución y pruebas se orquestan mediante **Docker Compose**:
   ```bash
-  # Levantar el entorno completo en segundo plano
-  docker compose up -d
+  # Levantar el entorno completo y esperar a que esté sano (Windows: scripts\setup.bat)
+  bash scripts/setup.sh
 
   # Ver estado de los contenedores
   docker compose ps
 
-  # Ejecutar la suite de tests dentro del contenedor
-  docker compose exec gateway pytest
+  # Tests dentro de contenedores (la suite completa del backend corre en el CI)
+  docker compose exec web pytest -q
+  docker compose run --rm ticketing pytest tests/ticketing
+  docker compose run --rm payments pytest tests/payments
   ```
 * Todo microservicio nuevo debe respetar la estrategia **Database-per-Service** (esquemas lógicos aislados sin JOINs cruzados) y la **Arquitectura Hexagonal**.

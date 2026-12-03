@@ -70,20 +70,29 @@
 
 ## 🚀 Inicio Rápido (Docker-Only)
 
-Todo el stack se levanta de forma reproducible con **Docker Compose**:
+**Prerrequisitos:** tener instalado Docker Desktop (o Docker Engine con Compose v2), abierto y en estado *running*; puertos `8080`, `8000`,
+`5432`, `6379`, `5672` y `15672` libres; conexión a internet en el primer build (puede tardar varios minutos). No hace falta
+instalar Python ni crear un archivo `.env`.
+
+**1.** Clonar el repositorio y entrar en la carpeta.
+
+**2.** Levantar todo:
 
 ```bash
-# 1. Levantar todos los servicios
-docker compose up -d
-
-# 2. (Solo la primera vez o tras resetear volúmenes) Aplicar migraciones de Ticketing y Payments
-docker compose run --rm ticketing alembic upgrade head
-docker compose run --rm payments alembic upgrade head
-docker compose restart ticketing payments
-
-# 3. Verificar estado del stack
-docker compose ps
+bash scripts/setup.sh      # macOS y Linux
 ```
+
+```bat
+rem Windows (todavía no probado en Windows)
+scripts\setup.bat
+```
+
+El script espera a que los servicios estén sanos. Las migraciones se aplican solas al arrancar.
+
+**3.** Abrir <http://localhost:8080>.
+
+Para borrar todos los datos y empezar de cero: `bash scripts/reset.sh` (`scripts\reset.bat` en Windows). Pide confirmación.
+Para apagar sin borrar datos: `docker compose down`.
 
 - **Demo Web ByteTicket:** <http://localhost:8080>
 - **API Gateway (Healthcheck):** <http://localhost:8000/health>
@@ -95,10 +104,11 @@ docker compose ps
 
 ## 🧪 Tests, Linters y Verificación de Contratos
 
-El pipeline de CI (`.github/workflows/pr-pipeline.yml`) valida automáticamente cada Pull Request hacia `Development`:
+El pipeline de CI (`.github/workflows/pr-pipeline.yml`) valida automáticamente cada Pull Request hacia `Development`. La suite
+completa del backend (incluidos Gateway, Identity y Catalog, cuyas imágenes no traen los tests) corre ahí.
 
 ```bash
-# Linters y contratos de Arquitectura Hexagonal
+# Linters y contratos de Arquitectura Hexagonal (los corre el CI)
 ruff check .
 lint-imports
 
@@ -108,13 +118,14 @@ openapi-spec-validator docs/api/catalog.openapi.yaml
 openapi-spec-validator docs/api/ticketing.openapi.yaml
 openapi-spec-validator docs/api/payments.openapi.yaml
 
-# Tests unitarios y de integración del backend con cobertura
-pytest --cov=src/backend --cov-report=term-missing
-
-# Tests de la demo web ByteTicket (Gateway simulado)
+# Tests de la demo web ByteTicket (Gateway simulado), con el stack levantado
 docker compose exec web pytest -q
 
-# Flujo E2E de checkout contra el stack levantado
+# Tests de Ticketing y Payments
+docker compose run --rm ticketing pytest tests/ticketing
+docker compose run --rm payments pytest tests/payments
+
+# Flujo E2E de checkout (vacía las tablas de negocio de Ticketing y Payments)
 bash scripts/e2e_checkout.sh
 ```
 

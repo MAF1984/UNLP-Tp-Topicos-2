@@ -35,7 +35,7 @@ Los puertos no se publican al host: los ejemplos corren `curl` dentro del conten
 servicio con la variable correspondiente.
 
 ```bash
-docker compose run --rm payments alembic upgrade head      # una sola vez (esquema payments)
+# Las migraciones del esquema payments se aplican solas al arrancar el servicio.
 
 # 1) success (por defecto): 201 SUCCEEDED y evento payments.payment.succeeded.v1
 # 2) reject:  MOCK_GATEWAY_BEHAVIOR=reject docker compose up -d payments      -> 201 FAILED + payments.payment.failed.v1

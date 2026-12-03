@@ -6,6 +6,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Con la salida redirigida, el progreso interactivo de Compose falla con "failed to get console"
+export COMPOSE_PROGRESS=plain
 export GATEWAY_TIMEOUT_S=1 UNKNOWN_RESOLVER_INTERVAL_S=3 MOCK_LATE_DELAY_S=2
 cleanup() {  # vuelve a la configuración por defecto de Compose (mock en success, Gateway en none)
   unset MOCK_GATEWAY_BEHAVIOR MOCK_TIMEOUT_RESOLVES_TO GATEWAY_TIMEOUT_S UNKNOWN_RESOLVER_INTERVAL_S MOCK_LATE_DELAY_S
@@ -13,8 +15,8 @@ cleanup() {  # vuelve a la configuración por defecto de Compose (mock en succes
 }
 trap cleanup EXIT
 
-docker compose up -d --build postgres rabbitmq redis identity payments ticketing gateway >/dev/null
-docker compose run --rm ticketing alembic upgrade head >/dev/null
+# Ticketing y Payments migran al arrancar: --wait garantiza que las tablas existan antes de vaciarlas y sembrar
+docker compose up -d --build --wait postgres rabbitmq redis identity payments ticketing gateway >/dev/null
 
 # Parte de cero: vacía las tablas de negocio de Ticketing y Payments (no las de versiones de Alembic) y vuelve a sembrar.
 docker compose exec -T postgres psql -U "${POSTGRES_USER:-admin}" -d "${POSTGRES_DB:-ticketera_db}" -q >/dev/null <<'SQL'
