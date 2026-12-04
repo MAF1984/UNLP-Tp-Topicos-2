@@ -11,6 +11,41 @@
 
 ---
 
+## 💡 ¿Qué es ByteTicket?
+
+**ByteTicket** es una plataforma de venta de entradas para eventos, construida como un **sistema de microservicios** para el Trabajo Práctico de *Tópicos de Ingeniería de Software 2*. Permite a los organizadores publicar eventos con inventario **numerado** (asientos) o **por zonas**, y a los clientes reservar y comprar entradas **sin que un mismo ticket se venda dos veces**, incluso bajo concurrencia.
+
+### Roles
+
+| Rol | Qué puede hacer | Dónde se usa |
+| :--- | :--- | :--- |
+| `client` | Explorar el catálogo, retener entradas (*hold* de 10 min), confirmar la orden con `Idempotency-Key` y seguir el estado del pago | Demo web y API |
+| `event_owner` | Crear eventos, definir secciones numeradas o generales, publicar y cancelar eventos | Demo web (panel del organizador) y API |
+| `admin` | Gestionar usuarios (cambio de rol y estado) y acceder a los endpoints administrativos | Solo API (la demo web no lo soporta) |
+
+### Desafíos que resuelve la Etapa I
+
+- **Doble venta:** *holds* con TTL de 10 min, locks transaccionales e `Idempotency-Key` (ADR 002).
+- **Inventario numerado y no numerado:** asientos por fila y zonas con capacidad (ADR 011).
+- **Consistencia distribuida en pagos:** Saga compensatoria con Outbox/Inbox sobre RabbitMQ y una pasarela simulada con modos `success`, `reject`, `timeout` y `late_confirmation` (ADR 009).
+- **Seguridad:** JWT `ES256` con JWKS, rotación de *refresh tokens* y RBAC en el API Gateway (ADR 010).
+- **Observabilidad:** bitácora HTTP en JSON con `X-Request-ID` y medición de latencia (ADR 005).
+- **Reproducibilidad:** todo el stack, las migraciones y las pruebas corren en Docker con un solo comando.
+
+Caché, recomendaciones, sala de espera virtual, devoluciones, búsqueda multicriterio y *stress test* quedan para las Etapas II y III (ver [Roadmap](#-roadmap-del-proyecto)).
+
+### Enlaces del proyecto
+
+| Recurso | Enlace |
+| :--- | :--- |
+| **Repositorio** | <https://github.com/MAF1984/UNLP-Tp-Topicos-2> |
+| **CI/CD (GitHub Actions)** | <https://github.com/MAF1984/UNLP-Tp-Topicos-2/actions> |
+| **Pull Requests** | <https://github.com/MAF1984/UNLP-Tp-Topicos-2/pulls?q=is%3Apr> |
+| **Calidad (SonarCloud)** | <https://sonarcloud.io/project/overview?id=MAF1984_UNLP-Tp-Topicos-2> |
+| **Metodología (OpenSpec)** | <https://openspec.dev/> |
+
+---
+
 ## 🎓 Información Académica
 
 | Campo | Detalle |
@@ -21,54 +56,102 @@
 | **Integrantes** | Mariano Fleming · Julián Gelvez |
 | **Etapa Actual** | **Etapa I — Core del Negocio** (Microservicios, Concurrencia/Idempotencia, Saga de Pagos y Demo Web) |
 
-### 👥 Entorno de Trabajo del Equipo y Herramientas de IA
+### 👥 Equipo, Entorno y Herramientas de IA
 
-La heterogeneidad de sistemas operativos del equipo (**Windows + macOS**) motivó desde el inicio el enfoque **Docker-Only**, las reglas de finales de línea en `.gitattributes` y los scripts multiplataforma (`.sh` y `.bat`):
+La heterogeneidad de sistemas operativos del equipo (**Windows + macOS**) motivó el enfoque **Docker-Only**, las reglas de finales de línea en `.gitattributes` y los scripts multiplataforma (`.sh` y `.bat`):
 
-| Integrante / Rol | Sistema Operativo y Entorno | Asistente / Modelos de IA |
+| Integrante | Sistema operativo | Scripts y terminal |
 | :--- | :--- | :--- |
-| **Mariano Fleming** | **Windows** · Docker Desktop · PowerShell / Git Bash (`scripts\*.bat`) | **Google Antigravity** (modelos Gemini y Claude) + OpenSpec CLI |
-| **Julián Gelvez** | **macOS** · Docker Desktop · Bash / Zsh (`scripts/*.sh`) | **Claude Code** (modelos Claude) + OpenSpec CLI |
-| **Revisor Automático (CI)** | **GitHub Actions** (`ubuntu-latest`, `scripts/ci/gemini_pr_review.py`) | **Gemini API (`gemini-2.5-flash`)** sobre *diff* filtrado de `src/` |
+| **Mariano Fleming** | **Windows** (Docker Desktop) | `scripts\*.bat` · PowerShell / Git Bash |
+| **Julián Gelvez** | **macOS** | `scripts/*.sh` · Bash / Zsh |
+
+**Modelos de IA utilizados:**
+
+| Uso | Herramientas | Modelos |
+| :--- | :--- | :--- |
+| **Desarrollo asistido** (Mariano y Julián) | Google Antigravity · Claude Code · OpenSpec CLI (skills en `.agents/` y `.claude/`) | Gemini 4 Neon · Gemini 4 Carbon · Claude Sonnet 5.5 · Claude Opus 5.5 |
+| **Revisión automática de PRs** (CI) | GitHub Actions · `scripts/ci/gemini_pr_review.py` · Gemini API | `gemini-2.5-flash` (principal) · `gemini-2.0-flash` y `gemini-flash-lite-latest` (*fallback*) |
 
 ---
 
 ## 📑 Índice Rápido
 
-- [Entregables de la Etapa I](#-entregables-de-la-etapa-i)
-- [Arquitectura del Sistema](#️-arquitectura-del-sistema)
+- [¿Qué es ByteTicket?](#-qué-es-byteticket)
+- [Equipo, Entorno y Herramientas de IA](#-equipo-entorno-y-herramientas-de-ia)
 - [Inicio Rápido y Pruebas (Docker-Only)](#-inicio-rápido-y-pruebas-docker-only)
+- [Arquitectura del Sistema](#-arquitectura-del-sistema)
+- [Entregables y Trazabilidad con lo Pedido](#-entregables-y-trazabilidad-con-lo-pedido)
 - [Flujo de Trabajo con OpenSpec (SDD)](#-flujo-de-trabajo-con-openspec-spec-driven-development)
 - [Flujo de GitHub y Automatización (GitHub Actions)](#-flujo-de-github-y-automatización-github-actions)
 - [Políticas de Branches, PRs y Commits](#-políticas-de-branches-prs-y-commits)
 - [Bitácora y Relevamiento de Calidad / Deuda Técnica](#-bitácora-y-relevamiento-de-calidad--deuda-técnica)
 - [Estructura del Repositorio e Índice Documental](#-estructura-del-repositorio-e-índice-documental)
-- [Roadmap del Proyecto](#️-roadmap-del-proyecto)
+- [Roadmap del Proyecto](#-roadmap-del-proyecto)
+- [Licencia](#-licencia)
 
 ---
 
-## 📦 Entregables de la Etapa I
+## 🚀 Inicio Rápido y Pruebas (Docker-Only)
 
-| Entregable | Ubicación en el Repositorio | Descripción |
-| :--- | :--- | :--- |
-| **Flujo de trabajo y CI** | [`CONTRIBUTE.md`](./CONTRIBUTE.md) | Metodología SDD, ramas protegidas, sistema de carriles (*Lanes*), Conventional Commits, política de IA y pipeline CI/CD. |
-| **Bitácora de documentación** | [`docs/bitacora.md`](./docs/bitacora.md) | Registro cronológico completo de decisiones, setup, trazabilidad de ADRs, rondas de desarrollo e hitos de la Etapa I. |
-| **Changes archivados (OpenSpec)** | [`openspec/changes/archive/`](./openspec/changes/archive/) | Los 6 *changes* cerrados con `proposal.md`, `design.md`, `tasks.md` y `specs/`: `00-project-bootstrap`, `01-auth-gateway`, `02-catalog-events`, `03-ticketing-checkout`, `04-web` y `05-docker-reproducible`. |
-| **Especificaciones vigentes** | [`openspec/specs/`](./openspec/specs/) | 17 capacidades (*capabilities*) consolidadas en sintaxis EARS y escenarios Given-When-Then. |
-| **Decisiones de Arquitectura (ADRs)** | [`docs/adr/`](./docs/adr/) | 12 ADRs cubriendo microservicios, prevención de doble venta, cola virtual, caché, observabilidad, búsqueda, recomendación, devoluciones, pagos/saga, auth, inventario y RNFs. |
-| **APIs y Contratos OpenAPI** | [`docs/api/README.md`](./docs/api/README.md) · [`bruno/`](./bruno/) | Los 4 contratos OpenAPI centralizados (`identity`, `catalog`, `ticketing`, `payments`) validados en CI + colecciones ejecutables de Bruno y script E2E. |
-| **Mockups y Demo Web funcional** | [`docs/mockups/E1-byteticket-mockups.md`](./docs/mockups/E1-byteticket-mockups.md) · [`src/frontend/`](./src/frontend/) | Wireframes, mapa de pantallas/rutas y app BFF **ByteTicket** (Flask 3 + Jinja2 + HTMX + Pico.css) operando contra el Gateway real. |
-| **Calidad y Deuda Técnica** | [`docs/tech-debt/E1-Sonar-tech-debt.md`](./docs/tech-debt/E1-Sonar-tech-debt.md) | Relevamiento histórico de SonarCloud (PR #1 a PR #8) con tablero, gráficos SVG y ejes de remediación. |
+**Prerrequisitos:** Docker Desktop (o Docker Engine con Compose v2) abierto y en estado *running*; puertos `8080`, `8000`, `5432`, `6379`, `5672` y `15672` libres; conexión a internet en el primer build. No hace falta instalar Python ni crear un archivo `.env`.
+
+### 1. Levantar todo el ecosistema
+
+**macOS y Linux**
+```bash
+bash scripts/setup.sh
+```
+
+**Windows**
+```bat
+scripts\setup.bat
+```
+
+El script espera a que todos los servicios estén `healthy` y aplica automáticamente las migraciones y roles de base.
+- **Demo Web ByteTicket:** <http://localhost:8080>
+- **API Gateway (Healthcheck):** <http://localhost:8000/health>
+- **RabbitMQ Management UI:** <http://localhost:15672>
+
+> Para borrar volúmenes y empezar de cero (pide confirmación y solo afecta al proyecto `byteticket-tp2`): `bash scripts/reset.sh` / `scripts\reset.bat`. Para apagar sin borrar datos: `docker compose down`. Guion paso a paso de la demo en [`src/frontend/README.md`](./src/frontend/README.md).
+
+### 2. Correr toda la suite de tests y validaciones en Docker
+
+Un único comando ejecuta localmente —sin instalar Python en el host— `ruff`, `lint-imports`, la validación de los 4 contratos OpenAPI, toda la suite del backend (Gateway, Identity, Catalog, Ticketing, Payments y E2E Python) y la suite del frontend:
+
+**macOS y Linux**
+```bash
+bash scripts/test.sh
+```
+
+**Windows**
+```bat
+scripts\test.bat
+```
+
+### 3. Prueba E2E en vivo y colecciones Bruno
+
+```bash
+# Flujo E2E en vivo contra el stack real (vacía las tablas de negocio de Ticketing y Payments)
+
+# macOS, Linux o WSL
+bash scripts/e2e_checkout.sh
+
+# Git Bash en Windows
+MSYS_NO_PATHCONV=1 bash scripts/e2e_checkout.sh
+```
+
+Para explorar y probar las APIs de forma interactiva también se incluyen colecciones ejecutables en [`bruno/01-auth-gateway/`](./bruno/01-auth-gateway/) y [`bruno/02-catalog-events/`](./bruno/02-catalog-events/).
 
 ---
 
-## 🏗️ Arquitectura del Sistema
+## 🧱 Arquitectura del Sistema
 
 **ByteTicket** implementa una **Arquitectura de Microservicios con Arquitectura Hexagonal (Puertos y Adaptadores)** estricta —verificada automáticamente mediante contratos en `import-linter`— y aislamiento de persistencia **Database-per-Service** con esquemas y roles independientes en PostgreSQL (`identity`, `catalog`, `ticketing`, `payments`, `reco`).
 
 ![Arquitectura de Microservicios de ByteTicket](./docs/assets/architecture-byteticket.svg)
 
 ### Servicios y Puertos Locales
+
 | Servicio | Tecnología | Puerto Host | Responsabilidad |
 | :--- | :--- | :---: | :--- |
 | `web` (ByteTicket) | Flask 3 · Jinja2 · HTMX | `8080` | BFF y demo web para Cliente y Organizador (cookie opaca `HttpOnly`, sin JWT en navegador) |
@@ -81,49 +164,66 @@ La heterogeneidad de sistemas operativos del equipo (**Windows + macOS**) motiv�
 | `test-runner` | Python 3.12 (`profile: test`) | — | Runner efímero bajo demanda que espeja el CI (`ruff`, `lint-imports`, OpenAPI y `pytest`) |
 | `postgres` / `redis` / `rabbitmq` | Postgres 16 · Redis 7 · RabbitMQ 3 | `5432` / `6379` / `5672` (`15672` UI) | Persistencia por esquemas, sesiones/caché y mensajería de saga |
 
+### Stack Tecnológico y Versiones
+
+| Capa | Tecnología y versión |
+| :--- | :--- |
+| **Lenguaje** | Python `3.12` (imagen `python:3.12-slim`; `requires-python >=3.12`) |
+| **API REST** | FastAPI `>=0.115` · Uvicorn `>=0.32` · Pydantic `>=2.9` · httpx `>=0.27` |
+| **Persistencia** | SQLAlchemy `>=2.0.35` (asyncio) · SQLModel `>=0.0.22` (Identity y Catalog) · Alembic `>=1.13` · asyncpg `>=0.29` |
+| **Seguridad** | PyJWT `>=2.9` (`ES256`) · argon2-cffi `>=23.1` (hash de contraseñas en Identity) |
+| **Mensajería** | aio-pika `>=9.4` · RabbitMQ `3-management-alpine` |
+| **Datos e infraestructura** | PostgreSQL `16-alpine` · Redis `7-alpine` (cliente redis-py `>=5.1` en Gateway y `8.2.0` en la web) · Docker Compose v2 |
+| **Demo web** | Flask `3.1.3` · Flask-Session `0.8.0` · Gunicorn `27.0.1` · httpx `0.28.1` · HTMX `2.0.11` y Pico.css `2.1.1` (CDN con SRI) |
+| **Calidad y pruebas** | pytest (`>=8.3` backend · `9.2.0` web) · pytest-asyncio `>=0.24` · pytest-cov `>=5.0` · fakeredis `2.41.0` · Ruff `>=0.7` · import-linter · openapi-spec-validator `>=0.7.1` |
+| **Metodología y CI** | OpenSpec CLI `2.1.1` · GitHub Actions (`checkout@v4`, `setup-python@v5`, `upload/download-artifact@v4`) · SonarCloud · Gemini API |
+
+> **Nota:** el backend declara versiones mínimas en cada `requirements.txt`; la demo web fija versiones exactas con hashes en `src/frontend/requirements.lock`, que es lo que instala el CI.
+
 ---
 
-## 🚀 Inicio Rápido y Pruebas (Docker-Only)
+## 📦 Entregables y Trazabilidad con lo Pedido
 
-**Prerrequisitos:** Docker Desktop (o Docker Engine con Compose v2) abierto y en estado *running*; puertos `8080`, `8000`, `5432`, `6379`, `5672` y `15672` libres; conexión a internet en el primer build. No hace falta instalar Python ni crear un archivo `.env`.
+### Requisitos de la entrega
 
-### 1. Levantar todo el ecosistema
-```bash
-# macOS y Linux
-bash scripts/setup.sh      
-```
-```bat
-rem Windows
-scripts\setup.bat
-```
-El script espera a que todos los servicios estén `healthy` y aplica automáticamente las migraciones y roles de base.
-- **Demo Web ByteTicket:** <http://localhost:8080>
-- **API Gateway (Healthcheck):** <http://localhost:8000/health>
-- **RabbitMQ Management UI:** <http://localhost:15672>
+| # | Requisito | Estado | Evidencia |
+| :-: | :--- | :-: | :--- |
+| 1 | `CONTRIBUTE.md` con flujo de trabajo (feature branch, tests, CI) | ✅ | [`CONTRIBUTE.md`](./CONTRIBUTE.md) · [`.github/workflows/pr-pipeline.yml`](./.github/workflows/pr-pipeline.yml) |
+| 2 | Changes archivados con specs, design y tasks | ✅ | 6 changes en [`openspec/changes/archive/`](./openspec/changes/archive/), cada uno con `proposal.md`, `specs/`, `design.md` y `tasks.md` |
+| 3 | Mockups, APIs funcionales y tests de unidad | ✅ | Mockups: [`docs/mockups/`](./docs/mockups/E1-byteticket-mockups.md) · APIs: [`docs/api/`](./docs/api/README.md), [`bruno/`](./bruno/) y `scripts/e2e_checkout.sh` · Demo: [`src/frontend/`](./src/frontend/) · Tests: `src/backend/tests/` y `src/frontend/tests/` (se corren con `scripts/test.sh` o `scripts\test.bat`) |
+| 4 | Bitácora de documentación | ✅ | [`docs/bitacora.md`](./docs/bitacora.md) |
 
-> Para borrar volúmenes y empezar de cero (pide confirmación y solo afecta al proyecto `byteticket-tp2`): `bash scripts/reset.sh` / `scripts\reset.bat`. Para apagar sin borrar datos: `docker compose down`. Guion paso a paso de la demo en [`src/frontend/README.md`](./src/frontend/README.md).
+### Entregables en detalle
 
-### 2. Correr toda la suite de tests y validaciones en Docker
-Un único comando ejecuta localmente —sin instalar Python en el host— `ruff`, `lint-imports`, validación de los 4 contratos OpenAPI, toda la suite del backend (Gateway, Identity, Catalog, Ticketing, Payments y E2E Python) y la suite del frontend:
+| Entregable | Ubicación en el Repositorio | Descripción |
+| :--- | :--- | :--- |
+| **Flujo de trabajo y CI** | [`CONTRIBUTE.md`](./CONTRIBUTE.md) | Metodología SDD, ramas protegidas, sistema de carriles (*Lanes*), Conventional Commits, política de IA y pipeline CI/CD. |
+| **Bitácora de documentación** | [`docs/bitacora.md`](./docs/bitacora.md) | Registro cronológico completo de decisiones, setup, trazabilidad de ADRs, rondas de desarrollo e hitos de la Etapa I. |
+| **Changes archivados (OpenSpec)** | [`openspec/changes/archive/`](./openspec/changes/archive/) | Los 6 *changes* cerrados con `proposal.md`, `design.md`, `tasks.md` y `specs/`: `00-project-bootstrap`, `01-auth-gateway`, `02-catalog-events`, `03-ticketing-checkout`, `04-web` y `05-docker-reproducible`. |
+| **Especificaciones vigentes** | [`openspec/specs/`](./openspec/specs/) | 17 capacidades (*capabilities*) consolidadas en sintaxis EARS y escenarios Given-When-Then. |
+| **Decisiones de Arquitectura (ADRs)** | [`docs/adr/`](./docs/adr/) | 12 ADRs cubriendo microservicios, prevención de doble venta, cola virtual, caché, observabilidad, búsqueda, recomendación, devoluciones, pagos/saga, auth, inventario y RNFs. |
+| **APIs y Contratos OpenAPI** | [`docs/api/README.md`](./docs/api/README.md) · [`bruno/`](./bruno/) | Los 4 contratos OpenAPI centralizados (`identity`, `catalog`, `ticketing`, `payments`) validados en CI + colecciones ejecutables de Bruno y script E2E. |
+| **Mockups y Demo Web funcional** | [`docs/mockups/E1-byteticket-mockups.md`](./docs/mockups/E1-byteticket-mockups.md) · [`src/frontend/`](./src/frontend/) | Wireframes, mapa de pantallas/rutas y app BFF **ByteTicket** (Flask 3 + Jinja2 + HTMX + Pico.css) operando contra el Gateway real. |
+| **Calidad y Deuda Técnica** | [`docs/tech-debt/E1-Sonar-tech-debt.md`](./docs/tech-debt/E1-Sonar-tech-debt.md) | Relevamiento histórico de SonarCloud (PR #1 a PR #8) con tablero, gráficos SVG y ejes de remediación. |
 
-```bash
-# macOS y Linux
-bash scripts/test.sh       
-```
-```bat
-rem Windows
-scripts\test.bat
-```
+### Trazabilidad con los desafíos del enunciado
 
-### 3. Prueba E2E en vivo y colecciones Bruno
-```bash
-# Flujo E2E en vivo contra el stack real (vacía las tablas de negocio de Ticketing y Payments)
-# macOS, Linux o WSL
-bash scripts/e2e_checkout.sh                      
-# Git Bash en Windows
-MSYS_NO_PATHCONV=1 bash scripts/e2e_checkout.sh   
-```
-Para explorar y probar las APIs de forma interactiva también se incluyen colecciones ejecutables en [`bruno/01-auth-gateway/`](./bruno/01-auth-gateway/) y [`bruno/02-catalog-events/`](./bruno/02-catalog-events/).
+Leyenda: ✅ implementado · 🟡 parcial · 🔜 planificado.
+
+| Desafío del enunciado | ADR | Etapa | Estado en la Etapa I | Evidencia |
+| :--- | :-: | :-: | :-: | :--- |
+| Que un ticket no se venda dos veces | 002, 011 | I | ✅ | Specs `ticketing-holds` y `ticketing-orders-idempotency` · tests `test_holds_seat_concurrency.py`, `test_holds_zone_concurrency.py` e `test_idempotency_orders.py` |
+| Entradas numeradas y no numeradas | 011, 002 | I | ✅ | Spec `catalog-inventory` · test `test_inventory_invariants.py` |
+| Arquitectura de microservicios | 001 | I | ✅ | 5 servicios + web aislados por esquema · contratos de `import-linter` |
+| Bitácora de solicitudes HTTP con medición de tiempos | 005 | I | ✅ | Spec `gateway-http-logging` · test `test_gateway_logging.py` |
+| Autenticación y roles | 010 | I | ✅ | Specs `identity-auth` y `gateway-rbac` · test `test_gateway_rbac.py` |
+| Pagos y consistencia distribuida | 009 | I y III | 🟡 | Saga, Outbox/Inbox y pasarela simulada (spec `ticketing-checkout-saga`, `scripts/e2e_checkout.sh`); reembolsos y conciliación en la Etapa III |
+| Estrategias de caché | 004 | II | 🔜 | Ver [Roadmap](#-roadmap-del-proyecto) |
+| Sistema de recomendación | 007 | II | 🔜 | Ver [Roadmap](#-roadmap-del-proyecto) |
+| Soportar eventos masivos (colas de venta) | 003 | III | 🔜 | Ver [Roadmap](#-roadmap-del-proyecto) |
+| Gestionar devoluciones | 008, 009 | III | 🔜 | ADR 008 en estado *Propuesto* |
+| Búsquedas por múltiples criterios | 006 | III | 🔜 | Ver [Roadmap](#-roadmap-del-proyecto) |
+| Stress test y requisitos no funcionales | 012 | I y III | 🟡 | RNFs declarados en el ADR 012 (*Propuesto*); la validación con *stress test* es de la Etapa III |
 
 ---
 
@@ -148,6 +248,7 @@ El desarrollo se rige por **Spec-Driven Development (SDD)** con [OpenSpec](https
 ```
 
 ### Changes completados y archivados en Etapa I
+
 | # | Change Archivado | Capacidades Sincronizadas |
 | :-: | :--- | :--- |
 | 00 | [`2026-11-20-00-project-bootstrap`](./openspec/changes/archive/2026-11-20-00-project-bootstrap/) | `gateway-health` |
@@ -159,7 +260,7 @@ El desarrollo se rige por **Spec-Driven Development (SDD)** con [OpenSpec](https
 
 ---
 
-## ⚙️ Flujo de GitHub y Automatización (GitHub Actions)
+## 🔄 Flujo de GitHub y Automatización (GitHub Actions)
 
 Cada Pull Request hacia `Development` o `main` dispara automáticamente el pipeline secuencial definido en [`.github/workflows/pr-pipeline.yml`](./.github/workflows/pr-pipeline.yml). Los jobs están encadenados con `needs:` para ahorrar cómputo y evitar analizar código roto:
 
@@ -208,6 +309,7 @@ Todas las reglas de gobernanza están formalizadas en [`CONTRIBUTE.md`](./CONTRI
 - **Sistema de Carriles (*Lanes*):**
   - **Lane Docs / ADR:** cambios exclusivos en `docs/`, `openspec/` o `.md`. No requiere Issue previo; revisión ágil.
   - **Lane Code / Feat / Fix:** cambios en `src/`, Dockerfiles o CI. Exige **Issue previo en GitHub**, CI + SonarCloud en verde y **doble aprobación** (Bot IA + Revisor Humano).
+- **Revisores de código (`CODEOWNERS`):** `@jgelvez` y `@MAF1984`.
 - **Política de IA y Mitigación de *Bus Factor*:** los agentes de IA asisten el diseño y la implementación, pero la autoría y responsabilidad son del equipo. Ningún PR se aprueba si el desarrollador no comprende y puede defender el *diff* completo.
 - **Estándar de commits ([Conventional Commits](https://www.conventionalcommits.org/)):** `<tipo>(<alcance>): <descripción>` usando `feat`, `fix`, `docs`, `test`, `refactor`, `chore`, `ci`.
 
@@ -231,44 +333,37 @@ Consolida el análisis histórico de SonarCloud ordenado cronológicamente del *
 
 ```text
 UNLP-Tp-Topicos-2/
+├── .agents/skills/                # Skills de OpenSpec para agentes (SDD asistido por IA)
+├── .claude/skills/                # Skills de OpenSpec para Claude Code
 ├── .github/
-│   ├── CODEOWNERS
-│   └── workflows/pr-pipeline.yml        # CI: Lint + OpenAPI + Pytest + SonarCloud + Gemini PR Review
-├── bruno/                               # Colecciones ejecutables HTTP (01-auth-gateway, 02-catalog-events)
+│   ├── CODEOWNERS                 # Revisores: @jgelvez y @MAF1984
+│   └── workflows/pr-pipeline.yml  # CI: lint, OpenAPI, tests, Sonar y Gemini
+├── bruno/                         # Colecciones HTTP ejecutables (auth y catálogo)
 ├── docker/
-│   ├── init-db/                         # 01-init-schemas.sql y 02-service-roles.sql (aislamiento por esquema)
-│   └── test-runner.Dockerfile           # Runner efímero de pruebas y linters (--profile test)
+│   ├── init-db/                   # Esquemas y roles por servicio
+│   └── test-runner.Dockerfile     # Runner de pruebas (--profile test)
 ├── docs/
-│   ├── adr/                             # 12 Architecture Decision Records (001 a 012)
-│   ├── api/                             # 4 contratos OpenAPI centralizados + README índice
-│   ├── assets/                          # Diagrama vectorial SVG de arquitectura
-│   ├── mockups/                         # Wireframes y recorrido visual de ByteTicket (Etapa I)
-│   ├── tech-debt/                       # Reporte SonarCloud (PR #1–#8) + gráficos SVG en assets/
-│   └── bitacora.md                      # Bitácora consolidada de la Etapa I
+│   ├── adr/                       # 12 ADRs
+│   ├── api/                       # 4 contratos OpenAPI + índice
+│   ├── assets/                    # Diagrama de arquitectura (SVG)
+│   ├── mockups/                   # Wireframes y recorrido de la demo
+│   ├── tech-debt/                 # Informe de SonarCloud y gráficos
+│   └── bitacora.md                # Bitácora de la Etapa I
 ├── openspec/
-│   ├── config.yaml                      # Contexto del dominio, stack y reglas SDD
-│   ├── changes/archive/                 # 6 changes archivados (proposal, specs, design, tasks)
-│   └── specs/                           # 17 especificaciones vigentes (EARS + Given-When-Then)
-├── scripts/
-│   ├── setup.sh / setup.bat             # Arranque reproducible del stack completo
-│   ├── test.sh / test.bat               # Ejecución unificada de linters, OpenAPI y todos los tests
-│   ├── reset.sh / reset.bat             # Limpieza con confirmación (acotada a byteticket-tp2)
-│   ├── e2e_checkout.sh                  # Prueba E2E en vivo de la saga de compra y pagos
-│   └── ci/gemini_pr_review.py           # Revisor automático de PRs con Gemini
+│   ├── config.yaml                # Contexto y reglas SDD
+│   ├── changes/archive/           # 6 changes archivados
+│   └── specs/                     # 17 specs vigentes
+├── scripts/                       # setup, test y reset (.sh/.bat), e2e_checkout.sh, ci/
 ├── src/
-│   ├── backend/
-│   │   ├── gateway/                     # API Gateway (RBAC, JWKS, bitácora HTTP, /health)
-│   │   ├── identity/                    # Identity Service (JWT ES256, JWKS, refresh rotation)
-│   │   ├── catalog/                     # Catalog Service (eventos, secciones numeradas y generales)
-│   │   ├── ticketing/                   # Ticketing Service (holds, locks, idempotencia, Outbox)
-│   │   ├── payments/                    # Payments Service (pasarela mock, saga compensatoria)
-│   │   ├── e2e/                         # Flujo Python ejecutado por e2e_checkout.sh
-│   │   └── tests/                       # 84 archivos de tests (unitarios, integración, contrato y E2E)
-│   └── frontend/                        # ByteTicket Web BFF (Flask 3 + Jinja2 + HTMX + 13 archivos de tests)
-├── CONTRIBUTE.md                        # Guía de contribución, carriles, CI y política de IA
-├── docker-compose.yml                   # Orquestación completa del proyecto byteticket-tp2
-├── pyproject.toml                       # Configuración de Ruff, Import-Linter y Pytest
-└── sonar-project.properties             # Configuración de cobertura y exclusiones de SonarCloud
+│   ├── backend/                   # gateway, identity, catalog, ticketing, payments, e2e y tests
+│   └── frontend/                  # ByteTicket (Flask + HTMX) y sus tests
+├── .env.example                   # Variables de entorno de referencia (opcional)
+├── .gitattributes                 # Finales de línea (.sh y .md en LF, .bat en CRLF)
+├── CONTRIBUTE.md                  # Guía de contribución
+├── LICENSE                        # Licencia MIT
+├── docker-compose.yml             # Orquestación del proyecto byteticket-tp2
+├── pyproject.toml                 # Ruff, import-linter y pytest
+└── sonar-project.properties       # Cobertura y exclusiones de SonarCloud
 ```
 
 ### 📚 Índice Completo de Documentación
@@ -284,8 +379,14 @@ UNLP-Tp-Topicos-2/
 
 ---
 
-## 🗺️ Roadmap del Proyecto
+## 🎯 Roadmap del Proyecto
 
 - ✅ **Etapa I — Core del Negocio:** Microservicios base, Auth ES256/RBAC, Catálogo numerado/general, Checkout con holds/locks/idempotencia, Saga de pagos vía RabbitMQ + Outbox, Bitácora HTTP, Demo Web ByteTicket y entorno Docker 100% reproducible.
 - 🔜 **Etapa II — Caché e Inteligencia:** Estrategia de caché multicapa Look-Aside en Redis con invalidación reactiva (ADR 004), relay de eventos de Catalog a Ticketing y motor de recomendaciones (ADR 007).
 - 🔜 **Etapa III — Escalabilidad y Resiliencia:** Sala de espera virtual FIFO (ADR 003), devoluciones con saga (ADR 008), búsqueda multicriterio FTS (ADR 006), frontend definitivo y stress test (ADR 012).
+
+---
+
+## 📜 Licencia
+
+Distribuido bajo la licencia **MIT**. © 2026 **Mariano Fleming** y **Julián Gelvez**. Ver [`LICENSE`](./LICENSE).
