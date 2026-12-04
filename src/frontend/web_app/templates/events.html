@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Eventos · {% endblock %}
+{% block content %}
+<h1>Eventos</h1>
+<form method="get" action="{{ url_for('events.list_events') }}" role="search">
+  <fieldset role="group">
+    <input type="text" name="category" value="{{ category }}" placeholder="Categoría">
+    <input type="text" name="city" value="{{ city }}" placeholder="Ciudad">
+    <button type="submit">Filtrar</button>
+  </fieldset>
+</form>
+{% for event in events %}
+<article>
+  <h2><a href="{{ url_for('events.detail', event_id=event.id) }}">{{ event.title }}</a></h2>
+  <p>
+    {{ event.starts_at | utc }} · {{ event.venue.city }} · {{ event.category }}
+  </p>
+</article>
+{% else %}
+<p>No hay eventos que coincidan con la búsqueda.</p>
+{% endfor %}
+<nav>
+  {% if prev_url %}<a href="{{ prev_url }}">Anterior</a>{% endif %}
+  {% if next_url %}<a href="{{ next_url }}">Siguiente</a>{% endif %}
+</nav>
+{% endblock %}

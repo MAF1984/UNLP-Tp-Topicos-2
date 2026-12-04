@@ -1,0 +1,79 @@
+"""Gateway simulado para los tests: implementa el puerto y registra las llamadas."""
+
+from collections.abc import Callable
+from typing import Any
+
+from web_app.ports import GatewayPort
+
+
+class FakeGateway(GatewayPort):
+    """`responses[nombre]` puede ser un valor, una excepción (se levanta) o un callable que recibe los argumentos."""
+
+    def __init__(self, responses: dict[str, Any] | None = None) -> None:
+        self.responses: dict[str, Any] = dict(responses or {})
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    def calls_to(self, name: str) -> list[dict[str, Any]]:
+        return [kwargs for called, kwargs in self.calls if called == name]
+
+    def _call(self, name: str, **kwargs: Any) -> Any:
+        self.calls.append((name, kwargs))
+        if name not in self.responses:
+            raise AssertionError(f"FakeGateway: respuesta no configurada para {name!r}")
+        response = self.responses[name]
+        if isinstance(response, BaseException):
+            raise response
+        if isinstance(response, Callable):
+            return response(**kwargs)
+        return response
+
+    def register(self, email, password, role):
+        return self._call("register", email=email, password=password, role=role)
+
+    def login(self, email, password):
+        return self._call("login", email=email, password=password)
+
+    def refresh(self, refresh_token):
+        return self._call("refresh", refresh_token=refresh_token)
+
+    def logout(self, refresh_token):
+        return self._call("logout", refresh_token=refresh_token)
+
+    def me(self):
+        return self._call("me")
+
+    def list_events(self, page=1, page_size=20, category=None, city=None):
+        return self._call("list_events", page=page, page_size=page_size, category=category, city=city)
+
+    def get_event(self, event_id):
+        return self._call("get_event", event_id=event_id)
+
+    def list_sections(self, event_id):
+        return self._call("list_sections", event_id=event_id)
+
+    def list_seats(self, event_id, section_id):
+        return self._call("list_seats", event_id=event_id, section_id=section_id)
+
+    def list_my_events(self, status=None, page=1, page_size=20):
+        return self._call("list_my_events", status=status, page=page, page_size=page_size)
+
+    def create_event(self, payload):
+        return self._call("create_event", payload=payload)
+
+    def add_section(self, event_id, payload):
+        return self._call("add_section", event_id=event_id, payload=payload)
+
+    def publish_event(self, event_id):
+        return self._call("publish_event", event_id=event_id)
+
+    def create_hold(self, payload, idempotency_key):
+        return self._call("create_hold", payload=payload, idempotency_key=idempotency_key)
+
+    def release_hold(self, hold_id, version, idempotency_key=None):
+        return self._call("release_hold", hold_id=hold_id, version=version, idempotency_key=idempotency_key)
+
+    def create_order(self, hold_id, idempotency_key):
+        return self._call("create_order", hold_id=hold_id, idempotency_key=idempotency_key)
+
+    def get_order(self, order_id):
+        return self._call("get_order", order_id=order_id)

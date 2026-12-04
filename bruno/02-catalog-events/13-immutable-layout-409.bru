@@ -1,0 +1,22 @@
+meta {
+  name: 13 Immutable Numbered Layout (409)
+  type: http
+  seq: 13
+}
+
+delete {
+  url: {{baseUrl}}/events/{{eventId}}/sections/{{numberedSectionId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{owner1Token}}
+}
+
+tests {
+  test("status 409 LAYOUT_IMMUTABLE", function() {
+    expect(res.getStatus()).to.equal(409);
+    expect(res.getBody().error.code).to.equal("LAYOUT_IMMUTABLE");
+  });
+}

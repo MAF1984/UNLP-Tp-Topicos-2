@@ -1,0 +1,160 @@
+name: CI Pipeline (Lint, Test, Sonar, Gemini)
+
+on:
+  pull_request:
+    branches: [ "Development", "main" ]
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [ "Development" ]
+
+permissions:
+  pull-requests: write
+  contents: read
+
+jobs:
+  test:
+    name: Run Tests
+    runs-on: ubuntu-latest
+    if: github.event.pull_request.draft == false
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: admin
+          POSTGRES_PASSWORD: secret_password
+          POSTGRES_DB: ticketera_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      rabbitmq:
+        image: rabbitmq:3-alpine
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install Dependencies & Linters
+        run: |
+          python -m pip install --upgrade pip
+          pip install ruff import-linter openapi-spec-validator pyyaml pytest pytest-cov pytest-asyncio httpx
+          pip install -r src/backend/gateway/requirements.txt
+          pip install -r src/backend/identity/requirements.txt
+          pip install -r src/backend/catalog/requirements.txt
+          pip install -r src/backend/ticketing/requirements.txt
+          pip install -r src/backend/payments/requirements.txt
+          pip install --only-binary :all: --require-hashes -r src/frontend/requirements.lock
+
+      - name: Run Linters (Ruff & Import Linter)
+        env:
+          PYTHONPATH: src/backend/gateway:src/backend/identity:src/backend/catalog:src/backend/ticketing:src/backend/payments:src/frontend
+        run: |
+          ruff check .
+          lint-imports
+
+      - name: Validate OpenAPI Contract
+        run: |
+          openapi-spec-validator docs/api/identity.openapi.yaml
+          openapi-spec-validator docs/api/catalog.openapi.yaml
+          openapi-spec-validator docs/api/ticketing.openapi.yaml
+          openapi-spec-validator docs/api/payments.openapi.yaml
+
+      - name: Run Pytest with Coverage
+        env:
+          PYTHONPATH: src/backend/gateway:src/backend/identity:src/backend/catalog:src/backend/ticketing:src/backend/payments:src/backend/tests
+          REQUIRE_INTEGRATION: "1"
+          POSTGRES_HOST: localhost
+          POSTGRES_PORT: 5432
+          POSTGRES_USER: admin
+          POSTGRES_PASSWORD: secret_password
+          POSTGRES_DB: ticketera_db
+          DATABASE_MIGRATION_URL: postgresql+asyncpg://admin:secret_password@localhost:5432/ticketera_db
+          DATABASE_URL: postgresql+asyncpg://identity_svc:identity_svc_pass@localhost:5432/ticketera_db
+          CATALOG_DATABASE_MIGRATION_URL: postgresql+asyncpg://admin:secret_password@localhost:5432/ticketera_db
+          CATALOG_DATABASE_URL: postgresql+asyncpg://catalog_svc:catalog_svc_pass@localhost:5432/ticketera_db
+          CATALOG_DB_PASSWORD: catalog_svc_pass
+          REDIS_HOST: localhost
+          REDIS_PORT: 6379
+          RABBITMQ_HOST: localhost
+          RABBITMQ_PORT: 5672
+        run: |
+          pytest --cov=src/backend --cov-report=xml
+
+      # ByteTicket (04-web): tests propios con el Gateway simulado. Sin cobertura: src/frontend esta excluido de Sonar (deuda E3).
+      - name: Run Frontend Tests (ByteTicket)
+        working-directory: src/frontend
+        run: pytest -q
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage.xml
+
+  sonarcloud:
+    name: SonarCloud Analysis
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download coverage report
+        uses: actions/download-artifact@v4
+        with:
+          name: coverage-report
+          path: .
+      - name: SonarCloud Scan
+        uses: SonarSource/sonarcloud-github-action@master
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+  gemini-review:
+    name: Gemini PR Review
+    needs: sonarcloud
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Run Filtered Gemini PR Review
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GEMINI_MODEL: "gemini-2.5-flash"
+          MAX_DIFF_CHARS: "30000"
+        run: python3 scripts/ci/gemini_pr_review.py

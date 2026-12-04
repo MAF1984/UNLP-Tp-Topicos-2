@@ -1,0 +1,58 @@
+# gateway-rbac Specification (Delta)
+
+## MODIFIED Requirements
+
+### Requirement: Tabla declarativa de rutas con denegación por defecto
+El Gateway SHALL resolver cada solicitud contra una tabla de rutas antes de autenticar, respondiendo 404 `ROUTE_NOT_FOUND` o 405 `METHOD_NOT_ALLOWED` sin invocar upstreams. Las rutas públicas SHALL incluir salud, endpoints públicos de Identity y consulta de catálogo (`/events`), declarando `GET /events/mine` antes de `GET /events/{event_id}`.
+
+#### Scenario: Ruta o método no registrado
+- **WHEN** se invoca una ruta inexistente o con un método no declarado, con o sin token
+- **THEN** responde HTTP 404 `ROUTE_NOT_FOUND` o HTTP 405 `METHOD_NOT_ALLOWED` sin autenticar ni invocar servicios internos
+
+#### Scenario: Rutas públicas
+- **WHEN** un cliente anónimo invoca `GET /health`, `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh` o `GET /.well-known/jwks.json`
+- **THEN** el Gateway permite el paso sin exigir `Authorization`
+
+#### Scenario: Authorization inválido en ruta pública
+- **WHEN** una ruta pública recibe un header `Authorization` malformado o expirado
+- **THEN** el Gateway lo ignora y procesa la solicitud como anónima
+
+#### Scenario: Rutas públicas de catálogo
+- **WHEN** un cliente anónimo invoca `GET /events`, `GET /events/{event_id}`, `GET /events/{event_id}/sections` o `GET /events/{event_id}/sections/{section_id}/seats`
+- **THEN** el Gateway permite el paso sin exigir `Authorization` y reenvía la solicitud al upstream `catalog`
+
+#### Scenario: Ruta o método no registrado en catálogo
+- **WHEN** se invoca `DELETE /events/{event_id}` (método no declarado)
+- **THEN** el Gateway responde HTTP 405 `METHOD_NOT_ALLOWED` sin autenticar ni invocar al upstream `catalog`
+
+### Requirement: Autorización por rol
+El Gateway SHALL permitir una ruta protegida solo si el `role` del token está en los roles de su política: `GET /auth/me` y `POST /auth/logout` para cualquier rol; `/admin/*` solo para `admin`; y las rutas de gestión de catálogo (`/events/mine`, creación/edición/publicación/cancelación de eventos y alta/edición/borrado de secciones) solo para `event_owner` y `admin`.
+
+#### Scenario: Rol autorizado
+- **WHEN** un `admin` invoca `GET /admin/ping`
+- **THEN** el Gateway responde HTTP 200 localmente, sin proxy, con `{"status": "ok", "role": "admin"}`
+
+#### Scenario: Rol insuficiente
+- **WHEN** un `client` o `event_owner` invoca una ruta exclusiva de `admin`
+- **THEN** responde HTTP 403 con `error.code = "FORBIDDEN_ROLE"` sin invocar upstreams
+
+#### Scenario: Client rechazado al crear o borrar en catálogo desde Gateway
+- **WHEN** un usuario autenticado con rol `client` invoca `POST /events` o `DELETE /events/{event_id}/sections/{section_id}`
+- **THEN** el Gateway responde HTTP 403 con `error.code = "FORBIDDEN_ROLE"` sin invocar al upstream `catalog`
+
+#### Scenario: Event owner autorizado en Gateway para gestionar catálogo
+- **WHEN** un usuario autenticado con rol `event_owner` o `admin` invoca `POST /events`, `GET /events/mine` o `DELETE /events/{event_id}/sections/{section_id}`
+- **THEN** el Gateway permite el paso y reenvía la solicitud al upstream `catalog`
+
+## ADDED Requirements
+
+### Requirement: Proxy seguro hacia Catalog con path normalizado
+El Gateway SHALL reenviar las rutas de Catalog al upstream `catalog` usando el path normalizado (sin slash final redundante para evitar redirects 307 con hosts internos), propagando `Authorization`, `X-Request-ID` y `traceparent`, eliminando headers `X-User-*` y hop-by-hop, con timeout de 5 s y body máximo de 1 MiB.
+
+#### Scenario: Reenvío exitoso, path normalizado y sanitización de headers hacia Catalog
+- **WHEN** un `event_owner` invoca `POST /events/` enviando además `X-User-Id: spoofed` y `X-User-Role: admin`
+- **THEN** el Gateway reenvía a `/events` sin headers `X-User-*`, propaga `Authorization`, `X-Request-ID` y `traceparent`, y devuelve la respuesta de Catalog sin redirect 307
+
+#### Scenario: Catalog caído o lento
+- **WHEN** el upstream `catalog` rechaza la conexión o excede el timeout de 5 s
+- **THEN** el Gateway responde HTTP 503 `UPSTREAM_UNAVAILABLE` o HTTP 504 `UPSTREAM_TIMEOUT` sin exponer detalles internos

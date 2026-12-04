@@ -1,0 +1,18 @@
+meta {
+  name: 06 Draft Hidden From Anonymous (404)
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/events/{{eventId}}
+  body: none
+  auth: none
+}
+
+tests {
+  test("status 404 EVENT_NOT_FOUND", function() {
+    expect(res.getStatus()).to.equal(404);
+    expect(res.getBody().error.code).to.equal("EVENT_NOT_FOUND");
+  });
+}

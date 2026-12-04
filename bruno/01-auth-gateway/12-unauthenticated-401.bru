@@ -1,0 +1,18 @@
+meta {
+  name: 12 Unauthenticated Access (401)
+  type: http
+  seq: 12
+}
+
+get {
+  url: {{baseUrl}}/auth/me
+  body: none
+  auth: none
+}
+
+tests {
+  test("status 401 UNAUTHENTICATED", function() {
+    expect(res.getStatus()).to.equal(401);
+    expect(res.getBody().error.code).to.equal("UNAUTHENTICATED");
+  });
+}

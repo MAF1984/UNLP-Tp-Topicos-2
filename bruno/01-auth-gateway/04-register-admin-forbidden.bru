@@ -1,0 +1,26 @@
+meta {
+  name: 04 Register Admin Forbidden (403)
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/auth/register
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "attacker@example.com",
+    "password": "AttackerPassword123!",
+    "role": "admin"
+  }
+}
+
+tests {
+  test("status 403 FORBIDDEN_ROLE", function() {
+    expect(res.getStatus()).to.equal(403);
+    expect(res.getBody().error.code).to.equal("FORBIDDEN_ROLE");
+  });
+}

@@ -1,0 +1,22 @@
+meta {
+  name: 09 Admin Ping OK (200)
+  type: http
+  seq: 9
+}
+
+get {
+  url: {{baseUrl}}/admin/ping
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminAccessToken}}
+}
+
+tests {
+  test("status 200 admin", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().role).to.equal("admin");
+  });
+}

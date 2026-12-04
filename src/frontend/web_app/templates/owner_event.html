@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}{{ event.title }} · {% endblock %}
+{% block content %}
+<h1>{{ event.title }} <small>({{ status_label }})</small></h1>
+<p>{{ event.starts_at | utc }} a {{ event.ends_at | utc }} · {{ event.venue.name }}, {{ event.venue.city }}</p>
+<p><a href="{{ url_for('owner.list_events') }}">Volver a mis eventos</a> · <a href="{{ url_for('events.detail', event_id=event.id) }}">Ver como lo ve el público</a></p>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+
+<h2>Secciones</h2>
+{% for section in sections %}
+<article>
+  <h3>{{ section.name }} <small>({{ section_types.get(section.section_type, section.section_type) }})</small></h3>
+  <p>{{ section.price_cents | money(section.currency) }} · Capacidad: {{ section.capacity }}</p>
+</article>
+{% else %}
+<p>Todavía no tiene secciones.</p>
+{% endfor %}
+
+{% if event.status == "DRAFT" %}
+<h3>Agregar una sección</h3>
+<form method="post" action="{{ url_for('owner.add_section', event_id=event.id) }}">
+  <label>Nombre
+    <input type="text" name="name" value="{{ form.get('name', '') }}" maxlength="120" required>
+  </label>
+  <label>Tipo
+    <select name="section_type">
+      {% for value, label in section_types.items() %}
+      <option value="{{ value }}"{% if form.get('section_type') == value %} selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Precio por entrada (ARS, por ejemplo 15000 o 15000,50)
+    <input type="text" name="price" value="{{ form.get('price', '') }}" inputmode="decimal" required>
+  </label>
+  <label>Capacidad (solo para zonas generales)
+    <input type="number" name="capacity" value="{{ form.get('capacity', '') }}" min="1">
+  </label>
+  <label>Filas (solo para secciones numeradas; una por línea, fila:cantidad)
+    <textarea name="rows" placeholder="A:10">{{ form.get('rows', '') }}</textarea>
+  </label>
+  <button type="submit">Agregar sección</button>
+</form>
+
+<form method="post" action="{{ url_for('owner.publish_event', event_id=event.id) }}">
+  <button type="submit">Publicar evento</button>
+</form>
+{% elif event.status == "PUBLISHED" %}
+<p role="status">El evento está publicado en el catálogo. La venta de entradas todavía no está habilitada: requiere sembrar el inventario en Ticketing (limitación de esta demo, ver el README).</p>
+{% else %}
+<p>El evento está cancelado.</p>
+{% endif %}
+{% endblock %}
