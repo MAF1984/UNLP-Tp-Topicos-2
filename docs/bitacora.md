@@ -125,6 +125,13 @@ Para trabajar en paralelo entre los dos integrantes sin bloqueos ni conflictos e
   - Herramienta puente `catalog_to_seed.py` para sincronizar eventos publicados hacia Ticketing durante la demo de Etapa I (hasta implementar el relay de Catalog en Etapa II).
   - Cierre con **0 issues** reportados en SonarCloud (`Grade A` en Reliability, Security y Maintainability) y dependencias pineadas con hashes (`requirements.lock` + `--only-binary :all:`).
 
+### Hito 6 — `05-docker-reproducible` y Cierre Documental de Etapa I
+- **Archivo histórico:** [`openspec/changes/archive/2026-12-04-05-docker-reproducible/`](../openspec/changes/archive/2026-12-04-05-docker-reproducible/)
+- **Logros:**
+  - Arranque reproducible sin pasos manuales: Ticketing y Payments aplican `alembic upgrade head` al iniciar, servicio idempotente `db-roles`, nombre de proyecto fijo (`byteticket-tp2`) y scripts multiplataforma `scripts/setup.{sh,bat}` y `scripts/reset.{sh,bat}`.
+  - Runner unificado de pruebas en Docker (`docker/test-runner.Dockerfile` + servicio `test-runner` bajo `profiles: ["test"]`) invocado por `scripts/test.sh` y `scripts/test.bat` para correr linters (`ruff`, `lint-imports`), validación de los 4 contratos OpenAPI, suite completa del backend y suite del frontend con un solo comando local.
+  - Centralización de los 4 contratos OpenAPI en [`docs/api/`](./api/README.md) (`identity`, `catalog`, `ticketing`, `payments`) y documentación de mockups/recorrido visual en [`docs/mockups/E1-byteticket-mockups.md`](./mockups/E1-byteticket-mockups.md).
+
 ---
 
 ## 6. Relevamiento de Calidad y Deuda Técnica

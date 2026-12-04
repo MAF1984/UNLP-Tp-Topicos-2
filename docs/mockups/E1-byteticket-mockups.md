@@ -8,7 +8,7 @@
 
 | Flujo | Ruta Web | Plantilla | Rol | Acción Principal / API detrás |
 | :--- | :--- | :--- | :---: | :--- |
-| **Catálogo público** | `GET /` | `events.html` | Público / Todos | Lista paginada de eventos publicados (`GET /catalog/events`) |
+| **Catálogo público** | `GET /` | `events.html` | Público / Todos | Lista paginada de eventos publicados (`GET /events`) |
 | **Detalle y selección** | `GET /events/<id>` | `event_detail.html` | Público / Cliente | Mapa de asientos numerados y selector de cantidad en zonas generales |
 | **Registro / Login** | `GET/POST /register`, `/login`, `POST /logout` | `register.html`, `login.html` | Público | Alta de cuenta (`client` / `event_owner`), sesión en Redis con cookie `HttpOnly` |
 | **Reserva temporal (Hold)** | `POST /events/<id>/hold`, `GET /hold` | `hold.html` | Cliente | Retención con cuenta regresiva de 10 min, botón confirmar (`Idempotency-Key`) o liberar |
@@ -104,7 +104,7 @@
 
 ## 3. Recorrido Rápido de Demostración en Vivo
 
-1. **Levantar el stack** (`docker compose up -d`) y abrir <http://localhost:8080>.
+1. **Levantar el stack** (`bash scripts/setup.sh` en macOS/Linux o `scripts\setup.bat` en Windows) y abrir <http://localhost:8080>.
 2. **Flujo Organizador:** Registrarse como *Organizador de eventos*, crear un evento en `/owner/events/new`, agregar una sección numerada (`Platea`) y una general (`Campo`), y presionar **Publicar evento**.
 3. **Puente de inventario (Etapa I):** Sembrar el evento publicado en Ticketing (hasta implementar el relay de Catalog en Etapa II):
    ```bash
