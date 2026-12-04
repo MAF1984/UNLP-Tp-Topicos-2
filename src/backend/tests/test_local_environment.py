@@ -48,3 +48,31 @@ def test_line_endings_are_fixed() -> None:
 
     assert "*.sh text eol=lf" in rules
     assert "*.bat text eol=crlf" in rules
+
+
+def _compose_service(name: str) -> str:
+    """Bloque de un servicio en docker-compose.yml (sin depender de un parser de YAML)."""
+    return _read("docker-compose.yml").split(f"\n  {name}:\n", 1)[1].split("\n  # ===", 1)[0]
+
+
+def test_service_roles_are_applied_on_every_startup() -> None:
+    """GIVEN un volumen anterior a los roles WHEN se levanta el stack THEN se crean antes de Ticketing y Payments."""
+    job = _compose_service("db-roles")
+
+    assert '"ON_ERROR_STOP=1", "-f", "/sql/02-service-roles.sql"' in job
+    assert "condition: service_healthy" in job
+    for service in ("ticketing", "payments"):
+        assert "db-roles:\n        condition: service_completed_successfully" in _compose_service(service)
+
+
+@pytest.mark.parametrize("name", ["setup.sh", "setup.bat", "reset.sh", "reset.bat"])
+def test_scripts_only_touch_this_project(name: str) -> None:
+    """GIVEN otros contenedores en la máquina WHEN se usan los scripts THEN solo operan sobre este proyecto."""
+    script = _read(f"scripts/{name}")
+    commands = [line for line in script.splitlines() if "docker compose " in line and "echo" not in line]
+
+    assert _read("docker-compose.yml").startswith("name: byteticket-tp2\n")
+    assert commands
+    assert all("docker compose -p byteticket-tp2 -f docker-compose.yml " in line for line in commands)
+    assert "prune" not in script
+    assert "--remove-orphans" not in script

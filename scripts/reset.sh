@@ -15,5 +15,5 @@ if [ "$respuesta" != "si" ]; then
   exit 0
 fi
 
-docker compose down -v
+docker compose -p byteticket-tp2 -f docker-compose.yml down -v
 echo "Datos borrados. Para levantar de nuevo: bash scripts/setup.sh"

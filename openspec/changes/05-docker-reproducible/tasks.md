@@ -21,3 +21,8 @@
 - [x] 4.1 Actualizar `README.md`, `src/frontend/README.md`, `src/backend/ticketing/README.md`, `src/backend/payments/README.md` y `CONTRIBUTE.md`; verificar cada comando tal como está escrito.
 - [x] 4.2 Correr desde un clon limpio: setup, E2E y tests de web, Ticketing y Payments; `ruff check .` y `lint-imports`.
 - [x] 4.3 Crear el issue de GitHub (Lane Code) antes del PR a `Development`.
+
+## 5. Bases anteriores y alcance del proyecto
+
+- [x] 5.1 Servicio `db-roles` con test; verificar con volumen anterior a los roles, volumen nuevo y segunda ejecución.
+- [x] 5.2 Nombre de proyecto fijo y scripts acotados, con test; verificar setup y reset repetidos junto a otro proyecto.

@@ -2,8 +2,9 @@
 -- Roles por servicio - Ticketera Virtual (change 03-ticketing-checkout)
 -- Database-per-Service lógico (ADR 001): cada rol accede solo a su esquema.
 -- Contraseñas de DESARROLLO; en otros entornos se inyectan por secretos.
--- Los scripts de init-db corren solo al crear el volumen: en entornos
--- existentes, recrearlo (docker compose down -v) o ejecutar este archivo a mano.
+-- init-db corre solo al crear el volumen; por eso el servicio db-roles de
+-- docker-compose.yml vuelve a ejecutar este archivo en cada arranque.
+-- Debe seguir siendo idempotente.
 -- =====================================================================
 
 DO $$

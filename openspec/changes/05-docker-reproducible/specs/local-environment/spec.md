@@ -49,3 +49,17 @@ El script E2E de checkout SHALL ejecutarse desde una terminal interactiva sin va
 #### Scenario: Base vacía en terminal interactiva
 - **WHEN** se ejecuta `bash scripts/e2e_checkout.sh` con volúmenes nuevos
 - **THEN** los recorridos y la verificación de seguridad pasan y termina con código 0
+
+### Requirement: Roles de base en cada arranque
+Antes de iniciar Ticketing y Payments, el sistema SHALL crear sus roles de base si faltan, sin borrar datos.
+
+#### Scenario: Volumen anterior a los roles
+- **WHEN** se levanta el stack sobre un volumen que no tiene `ticketing_svc` ni `payments_svc`
+- **THEN** los roles se crean y Ticketing y Payments quedan `healthy`
+
+### Requirement: Alcance limitado al proyecto
+Los scripts de arranque y reseteo SHALL operar solo sobre contenedores, volúmenes y redes de este proyecto.
+
+#### Scenario: Otro proyecto en la misma máquina
+- **WHEN** se ejecutan el arranque y el reseteo, una o varias veces, habiendo otro proyecto Compose en una carpeta con el mismo nombre
+- **THEN** sus contenedores, volúmenes y redes se conservan

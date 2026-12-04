@@ -91,8 +91,10 @@ El script espera a que los servicios estén sanos. Las migraciones se aplican so
 
 **3.** Abrir <http://localhost:8080>.
 
-Para borrar todos los datos y empezar de cero: `bash scripts/reset.sh` (`scripts\reset.bat` en Windows). Pide confirmación.
+Para borrar todos los datos y empezar de cero: `bash scripts/reset.sh` (`scripts\reset.bat` en Windows). Pide confirmación. Solo borra lo de este proyecto (`byteticket-tp2`): no toca otros contenedores, volúmenes ni redes de Docker.
 Para apagar sin borrar datos: `docker compose down`.
+
+Si ya tenías levantada una versión anterior y el arranque avisa que el nombre `/ticketera-…` está en uso, bajala una vez (no borra datos): `docker compose -p unlp-tp-topicos-2 down` (el nombre es el de tu carpeta, en minúsculas).
 
 - **Demo Web ByteTicket:** <http://localhost:8080>
 - **API Gateway (Healthcheck):** <http://localhost:8000/health>

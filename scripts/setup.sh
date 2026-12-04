@@ -8,7 +8,7 @@ if ! docker info >/dev/null 2>&1; then
   exit 1
 fi
 
-if ! docker compose up -d --build --wait; then
+if ! docker compose -p byteticket-tp2 -f docker-compose.yml up -d --build --wait; then
   echo "El stack no quedó sano. Revisá la conexión (el primer build descarga imágenes) y 'docker compose logs'." >&2
   exit 1
 fi

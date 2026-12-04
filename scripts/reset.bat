@@ -10,7 +10,7 @@ set "RESPUESTA="
 set /p "RESPUESTA=Escribi 'si' para continuar: "
 if /i not "%RESPUESTA%"=="si" goto cancelado
 
-docker compose down -v
+docker compose -p byteticket-tp2 -f docker-compose.yml down -v
 if errorlevel 1 goto fallo
 echo Datos borrados. Para levantar de nuevo: scripts\setup.bat
 pause

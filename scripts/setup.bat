@@ -5,7 +5,7 @@ cd /d "%~dp0.."
 docker info >nul 2>&1
 if errorlevel 1 goto sin_docker
 
-docker compose up -d --build --wait
+docker compose -p byteticket-tp2 -f docker-compose.yml up -d --build --wait
 if errorlevel 1 goto sin_salud
 
 echo.

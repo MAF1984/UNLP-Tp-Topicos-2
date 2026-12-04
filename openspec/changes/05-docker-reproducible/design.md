@@ -14,7 +14,9 @@ Rama `E1-fix/tech-debt-remediation`. Identity y Catalog arrancan con `alembic up
 
 1. **Migrar en el `CMD` de la imagen** (`sh -c "alembic upgrade head && exec python -m uvicorn ..."`; `exec` para que `docker compose stop` llegue al proceso y no termine por SIGKILL). Alternativa: servicio `migrate` en Compose; descartada porque agrega contenedores y difiere de Identity y Catalog. Los `run --rm ... pytest` y la siembra reemplazan el `CMD`, así que no cambian.
 2. **E2E:** `export COMPOSE_PROGRESS=plain`, `up -d --build --wait` y quitar el `alembic upgrade head` manual. Con la migración en el `CMD`, ese comando correría en paralelo con la del contenedor, y el `TRUNCATE` y la siembra podrían llegar antes que las tablas.
-3. **Scripts mínimos:** `docker info`, `docker compose up -d --build --wait` y las URLs. Sin lógica propia, para que `.sh` y `.bat` no diverjan. El reseteo pide escribir `si` y ejecuta `docker compose down -v`.
+3. **Scripts mínimos:** `docker info`, `docker compose up -d --build --wait` y las URLs. Sin lógica propia, para que `.sh` y `.bat` no diverjan. El reseteo pide escribir `si` y ejecuta `down -v`.
+6. **Roles en cada arranque:** servicio de un solo uso `db-roles` que ejecuta `02-service-roles.sql` (idempotente) antes de Ticketing y Payments, porque `init-db` solo corre al crear el volumen. Así sirve con los scripts y con `docker compose up`. Alternativa: hacerlo en los scripts; descartada porque `.sh` y `.bat` tendrían lógica propia.
+7. **Alcance acotado a este proyecto:** `name: byteticket-tp2` en Compose (antes dependía del nombre de la carpeta), red propia del proyecto y scripts con `-p byteticket-tp2 -f docker-compose.yml`. Sin `prune` ni `--remove-orphans`. Consecuencia: los volúmenes anteriores quedan intactos pero sin usar, y quien tenga el stack anterior levantado debe bajarlo una vez (`docker compose -p <carpeta en minúsculas> down`).
 4. **No crear `.env`** (decisión abierta 2).
 5. **Finales de línea:** `.gitattributes` con `*.sh text eol=lf` y `*.bat text eol=crlf`.
 
