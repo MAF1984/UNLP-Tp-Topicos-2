@@ -8,7 +8,7 @@ Todos los contratos **contract-first** de los microservicios de **ByteTicket** s
 
 | Servicio | Contrato OpenAPI | Responsabilidad Principal | Validación de Rutas (Tests) |
 | :--- | :--- | :--- | :--- |
-| **Identity** | [`identity.openapi.yaml`](./identity.openapi.yaml) | Registro, login, emisión de JWT RS256, JWKS (`/.well-known/jwks.json`), rotación de refresh tokens, logout y gestión de roles (`client`, `event_owner`, `admin`). | `src/backend/tests/identity/test_identity_api.py` |
+| **Identity** | [`identity.openapi.yaml`](./identity.openapi.yaml) | Registro, login, emisión de JWT ES256, JWKS (`/.well-known/jwks.json`), rotación de refresh tokens, logout y gestión de roles (`client`, `event_owner`, `admin`). | `src/backend/tests/identity/test_identity_api.py` |
 | **Catalog** | [`catalog.openapi.yaml`](./catalog.openapi.yaml) | Gestión de eventos (`DRAFT` → `PUBLISHED` → `CANCELLED`), control de *ownership*, secciones numeradas (filas/asientos) y zonas generales con ajuste de capacidad. | Validado con `openapi-spec-validator` en CI |
 | **Ticketing** | [`ticketing.openapi.yaml`](./ticketing.openapi.yaml) | Retención temporal de entradas (*holds* con TTL de 10 min y locks anti doble venta), creación idempotente de órdenes (`Idempotency-Key`) y consulta de estado/tickets. | `src/backend/tests/ticketing/test_openapi_contract.py` y `test_contract_routes.py` |
 | **Payments** | [`payments.openapi.yaml`](./payments.openapi.yaml) | Procesamiento asíncrono de pagos simulados (`MOCK_GATEWAY_BEHAVIOR`), webhooks/confirmaciones y saga compensatoria vía RabbitMQ + Outbox/Inbox. | `src/backend/tests/payments/test_payments_openapi_contract.py` y `test_payments_contract_routes.py` |
@@ -32,7 +32,14 @@ Además de los contratos formales, el repositorio incluye colecciones ejecutable
 
 ## 3. Validación Local de Contratos
 
-### Validar sintaxis OpenAPI 3
+La forma más rápida (sin instalar Python en el host) es ejecutar el script unificado de pruebas en Docker, que corre `openapi-spec-validator` sobre los 4 contratos junto con los linters y toda la suite de tests:
+
+```bash
+bash scripts/test.sh       # macOS y Linux
+scripts\test.bat           # Windows
+```
+
+### Validación individual (opcional)
 ```bash
 openapi-spec-validator docs/api/identity.openapi.yaml
 openapi-spec-validator docs/api/catalog.openapi.yaml

@@ -65,7 +65,7 @@ def test_service_roles_are_applied_on_every_startup() -> None:
         assert "db-roles:\n        condition: service_completed_successfully" in _compose_service(service)
 
 
-@pytest.mark.parametrize("name", ["setup.sh", "setup.bat", "reset.sh", "reset.bat"])
+@pytest.mark.parametrize("name", ["setup.sh", "setup.bat", "reset.sh", "reset.bat", "test.sh", "test.bat"])
 def test_scripts_only_touch_this_project(name: str) -> None:
     """GIVEN otros contenedores en la máquina WHEN se usan los scripts THEN solo operan sobre este proyecto."""
     script = _read(f"scripts/{name}")
@@ -76,3 +76,24 @@ def test_scripts_only_touch_this_project(name: str) -> None:
     assert all("docker compose -p byteticket-tp2 -f docker-compose.yml " in line for line in commands)
     assert "prune" not in script
     assert "--remove-orphans" not in script
+
+
+def test_unified_test_runner_and_scripts_exist() -> None:
+    """GIVEN el repositorio WHEN se corren las pruebas locales THEN hay test-runner bajo perfil test y scripts por plataforma."""
+    dockerfile = _read("docker/test-runner.Dockerfile")
+    runner = _compose_service("test-runner")
+
+    assert "ruff" in dockerfile
+    assert "import-linter" in dockerfile
+    assert "openapi-spec-validator" in dockerfile
+    assert "profiles:" in runner
+    assert '"test"' in runner or "'test'" in runner or "- test" in runner
+
+    for name in ("test.sh", "test.bat"):
+        script = _read(f"scripts/{name}")
+        assert "docker info" in script
+        assert "--profile test run --rm" in script
+        assert "test-runner" in script
+        assert "web pytest -q" in script
+        assert "e2e_checkout.sh" not in script
+        assert ".env" not in script

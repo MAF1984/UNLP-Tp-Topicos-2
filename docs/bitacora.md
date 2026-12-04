@@ -47,7 +47,7 @@ Antes de codificar el core de negocio se realizó una fase de exploración arqui
 | ADR | Decisión Arquitectónica | Etapa | Desafío del Enunciado |
 | :---: | :--- | :---: | :--- |
 | [001](./adr/001-Arquitectura%20base%20de%20microservicios.md) | Arquitectura base de microservicios (Hexagonal + esquemas aislados) | I | Arquitectura de microservicios |
-| [002](./adr/002-Prevención%20de%20doble%20venta%20(idempotencia%20y%20concurrencia).md) | Prevención de doble venta (holds, locks e `Idempotency-Key`) | I | Garantizar que un ticket no se venda dos veces |
+| [002](./adr/002-Prevención%20de%20doble%20venta%20%28idempotencia%20y%20concurrencia%29.md) | Prevención de doble venta (holds, locks e `Idempotency-Key`) | I | Garantizar que un ticket no se venda dos veces |
 | [003](./adr/003-Sala%20de%20espera%20virtual%20para%20eventos%20masivos.md) | Sala de espera virtual FIFO con tokens de admisión | III | Soportar eventos masivos (colas de venta) |
 | [004](./adr/004-Estrategia%20de%20caché%20multicapa.md) | Estrategia de caché multicapa (Look-Aside en Redis) | II | Estrategias de caché |
 | [005](./adr/005-Observabilidad,%20bitácora%20de%20solicitudes%20HTTP%20y%20auditoría.md) | Observabilidad, bitácora HTTP (`X-Request-ID`, latencia) y auditoría | I | Bitácora de solicitudes HTTP con medición de tiempos |
@@ -55,7 +55,7 @@ Antes de codificar el core de negocio se realizó una fase de exploración arqui
 | [007](./adr/007-Sistema%20de%20recomendaciones.md) | Sistema de recomendaciones desacoplado por puerto/adaptador | II | Sistema de recomendación |
 | [008](./adr/008-Devoluciones.md) | Devoluciones con aprobación administrativa y saga | III | Gestionar devoluciones |
 | [009](./adr/009-Pagos,%20Saga%20y%20Outbox.md) | Pagos asíncronos, Saga compensatoria, Outbox e Inbox | I / III | Pagos y consistencia distribuida |
-| [010](./adr/010-Autenticación%20y%20autorización.md) | Autenticación JWT (RS256/JWKS), refresh rotation y RBAC | I | Autenticación y roles |
+| [010](./adr/010-Autenticación%20y%20autorización.md) | Autenticación JWT (ES256/JWKS), refresh rotation y RBAC | I | Autenticación y roles |
 | [011](./adr/011-Modelo%20de%20inventario%20numerado%20y%20no%20numerado.md) | Modelo de inventario numerado (asientos) y no numerado (zonas) | I | Entradas numeradas y no numeradas |
 | [012](./adr/012-Requisitos%20no%20funcionales%20cuantificados.md) | Requisitos no funcionales cuantificados y plan de stress test | I / III | Stress test y RNFs |
 
@@ -91,7 +91,7 @@ Para trabajar en paralelo entre los dos integrantes sin bloqueos ni conflictos e
 ### Hito 2 — `01-auth-gateway` (PR #5)
 - **Archivo histórico:** [`openspec/changes/archive/2026-11-23-01-auth-gateway/`](../openspec/changes/archive/2026-11-23-01-auth-gateway/)
 - **Logros:**
-  - Microservicio **Identity** (`src/backend/identity/`): registro, login, emisión de JWT RS256, endpoint `/.well-known/jwks.json`, rotación de refresh tokens con detección de reutilización y gestión de roles (`client`, `event_owner`, `admin`).
+  - Microservicio **Identity** (`src/backend/identity/`): registro, login, emisión de JWT ES256, endpoint `/.well-known/jwks.json`, rotación de refresh tokens con detección de reutilización y gestión de roles (`client`, `event_owner`, `admin`).
   - **API Gateway RBAC:** verificación de JWT contra JWKS, propagación de identidad y políticas de acceso por ruta y rol.
   - Contrato OpenAPI (`docs/api/identity.openapi.yaml`) y colección ejecutable de Bruno (`bruno/01-auth-gateway/`).
 

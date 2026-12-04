@@ -342,6 +342,46 @@ services:
     networks:
       - ticketera-network
 
+  # =========================================================================
+  # Runner unificado de pruebas y linters (solo bajo demanda con --profile test)
+  # Espeja el job Run Tests del CI sin engordar las imágenes de servicio.
+  # =========================================================================
+  test-runner:
+    profiles: ["test"]
+    build:
+      context: .
+      dockerfile: docker/test-runner.Dockerfile
+    environment:
+      REQUIRE_INTEGRATION: "1"
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-secret_password}
+      POSTGRES_DB: ${POSTGRES_DB:-ticketera_db}
+      DATABASE_MIGRATION_URL: postgresql+asyncpg://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-secret_password}@postgres:5432/${POSTGRES_DB:-ticketera_db}
+      DATABASE_URL: postgresql+asyncpg://identity_svc:${IDENTITY_DB_PASSWORD:-identity_svc_pass}@postgres:5432/${POSTGRES_DB:-ticketera_db}
+      CATALOG_DATABASE_MIGRATION_URL: postgresql+asyncpg://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-secret_password}@postgres:5432/${POSTGRES_DB:-ticketera_db}
+      CATALOG_DATABASE_URL: postgresql+asyncpg://catalog_svc:${CATALOG_DB_PASSWORD:-catalog_svc_pass}@postgres:5432/${POSTGRES_DB:-ticketera_db}
+      CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:-catalog_svc_pass}
+      TEST_ADMIN_URL: postgresql+asyncpg://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-secret_password}@postgres:5432/postgres
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+    volumes:
+      - .:/workspace
+    depends_on:
+      postgres:
+        condition: service_healthy
+      db-roles:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - ticketera-network
+
 networks:
   ticketera-network:
     driver: bridge

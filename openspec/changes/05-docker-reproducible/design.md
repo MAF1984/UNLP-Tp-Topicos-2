@@ -19,6 +19,7 @@ Rama `E1-fix/tech-debt-remediation`. Identity y Catalog arrancan con `alembic up
 7. **Alcance acotado a este proyecto:** `name: byteticket-tp2` en Compose (antes dependía del nombre de la carpeta), red propia del proyecto y scripts con `-p byteticket-tp2 -f docker-compose.yml`. Sin `prune` ni `--remove-orphans`. Consecuencia: los volúmenes anteriores quedan intactos pero sin usar, y quien tenga el stack anterior levantado debe bajarlo una vez (`docker compose -p <carpeta en minúsculas> down`).
 4. **No crear `.env`** (decisión abierta 2).
 5. **Finales de línea:** `.gitattributes` con `*.sh text eol=lf` y `*.bat text eol=crlf`.
+8. **Runner unificado de pruebas (`test-runner` con `profiles: ["test"]`) y scripts `test.sh` / `test.bat`:** para ejecutar el 100% de la suite localmente sin engordar las imágenes de Gateway/Identity/Catalog ni instalar Python en el host, se agrega `docker/test-runner.Dockerfile` (dependencias de los 5 servicios backend + `ruff`, `import-linter`, `openapi-spec-validator`, `pytest`) y el servicio `test-runner` bajo `profiles: ["test"]` en `docker-compose.yml` conectado a `postgres`, `db-roles`, `redis` y `rabbitmq`. Los scripts `scripts/test.sh` y `scripts/test.bat` verifican `docker info`, levantan solo la infraestructura necesaria, ejecutan `docker compose -p byteticket-tp2 -f docker-compose.yml --profile test run --rm test-runner` y luego `docker compose -p byteticket-tp2 -f docker-compose.yml run --rm web pytest -q`. `scripts/e2e_checkout.sh` queda fuera del comando único porque vacía tablas de negocio (`TRUNCATE CASCADE`) y recrea contenedores en vivo.
 
 ## Flujo de arranque
 
@@ -42,6 +43,7 @@ sequenceDiagram
 
 ## Risks / Trade-offs
 
-- `setup.bat` y `reset.bat` no se pueden probar desde macOS → se documentan como **no probados** hasta que alguien los corra en Windows.
+- `setup.bat` y `reset.bat` ya fueron validados en Windows; `test.bat` debe verificarse igualmente en Windows tras su implementación.
+- El primer build de `test-runner` descarga dependencias de los 5 servicios backend (puede demorar unos minutos la primera vez, pero queda cacheado en capas de Docker).
 - Con varias réplicas, dos migraciones podrían competir → fuera de alcance: hay una réplica (`container_name` fijo).
 - El primer build necesita buena conexión → va en prerrequisitos; ningún script lo evita.

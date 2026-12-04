@@ -26,3 +26,11 @@
 
 - [x] 5.1 Servicio `db-roles` con test; verificar con volumen anterior a los roles, volumen nuevo y segunda ejecución.
 - [x] 5.2 Nombre de proyecto fijo y scripts acotados, con test; verificar setup y reset repetidos junto a otro proyecto.
+
+## 6. Suite unificada de pruebas (`scripts/test.sh` y `scripts/test.bat`)
+
+- [x] 6.1 Escribir en rojo en `src/backend/tests/test_local_environment.py`: existen `scripts/test.sh`, `scripts/test.bat`, `docker/test-runner.Dockerfile` y el servicio `test-runner` bajo `profiles: ["test"]` en `docker-compose.yml` (acotados a `-p byteticket-tp2`).
+- [x] 6.2 Crear `docker/test-runner.Dockerfile` y agregar el servicio `test-runner` (`profiles: ["test"]`) en `docker-compose.yml` replicando las validaciones del CI (`ruff check .`, `lint-imports`, `openapi-spec-validator` de los 4 contratos y `pytest` sobre `src/backend/tests`).
+- [x] 6.3 Crear `scripts/test.sh` y `scripts/test.bat` (chequeo de Docker, arranque de infraestructura `postgres`/`db-roles`/`redis`/`rabbitmq`, ejecución de `test-runner` y `web pytest -q`), dejando `scripts/e2e_checkout.sh` separado; verificar que `setup` no levanta `test-runner`.
+- [x] 6.4 Actualizar `README.md`, `CONTRIBUTE.md` y `docs/api/README.md` para documentar `bash scripts/test.sh` / `scripts\test.bat` como comando único local de pruebas.
+- [x] 6.5 Verificar la ejecución completa de `scripts/test.bat` (Windows) y/o `scripts/test.sh` (Linux/macOS), además de `ruff check .` y `lint-imports`.

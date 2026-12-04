@@ -102,7 +102,10 @@ Para garantizar la reproducibilidad entre Windows, Linux y macOS:
   # Ver estado de los contenedores
   docker compose ps
 
-  # Tests dentro de contenedores (la suite completa del backend corre en el CI)
+  # Ejecutar toda la suite local en Docker (linters, OpenAPI, backend completo y frontend)
+  bash scripts/test.sh           # Windows: scripts\test.bat
+
+  # Tests puntuales dentro de contenedores
   docker compose exec web pytest -q
   docker compose run --rm ticketing pytest tests/ticketing
   docker compose run --rm payments pytest tests/payments

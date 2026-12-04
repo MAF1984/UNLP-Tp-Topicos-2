@@ -47,7 +47,7 @@
                         │
                         ▼  (REST + X-Request-ID)
                  API Gateway (FastAPI, :8000)  ──▶ Bitácora HTTP JSON + RBAC (JWKS)
-                   ├──▶ Identity Service   (JWT RS256, Refresh Rotation, Roles)
+                   ├──▶ Identity Service   (JWT ES256, Refresh Rotation, Roles)
                    ├──▶ Catalog Service    (Eventos, Secciones Numeradas y Generales)
                    └──▶ Ticketing Service  (Holds con TTL, Locks, Idempotency-Key, Outbox)
                                 │
@@ -60,7 +60,7 @@
 | :--- | :--- | :---: | :--- |
 | `web` (ByteTicket) | Flask 3 · Jinja2 · HTMX | `8080` | BFF y demo web para Cliente y Organizador (cookie opaca `HttpOnly`, sin JWT en navegador) |
 | `gateway` | FastAPI | `8000` | Punto único de entrada, validación JWT/JWKS, RBAC, `GET /health` y bitácora HTTP |
-| `identity` | FastAPI · SQLAlchemy 2 | interno | Registro, login, emisión de tokens RS256, JWKS y gestión de roles |
+| `identity` | FastAPI · SQLAlchemy 2 | interno | Registro, login, emisión de tokens ES256, JWKS y gestión de roles |
 | `catalog` | FastAPI · SQLAlchemy 2 | interno | Ciclo de vida de eventos (`DRAFT` → `PUBLISHED` → `CANCELLED`), asientos y zonas |
 | `ticketing` | FastAPI · SQLAlchemy 2 | interno | Holds temporales (10 min), órdenes idempotentes, prevención de doble venta y Outbox |
 | `payments` | FastAPI · SQLAlchemy 2 | interno | Procesamiento asíncrono de pagos simulados (`MOCK_GATEWAY_BEHAVIOR`) y compensaciones |
@@ -83,7 +83,7 @@ bash scripts/setup.sh      # macOS y Linux
 ```
 
 ```bat
-rem Windows (todavía no probado en Windows)
+rem Windows
 scripts\setup.bat
 ```
 
@@ -106,29 +106,30 @@ Si ya tenías levantada una versión anterior y el arranque avisa que el nombre 
 
 ## 🧪 Tests, Linters y Verificación de Contratos
 
-El pipeline de CI (`.github/workflows/pr-pipeline.yml`) valida automáticamente cada Pull Request hacia `Development`. La suite
-completa del backend (incluidos Gateway, Identity y Catalog, cuyas imágenes no traen los tests) corre ahí.
+Para correr **toda la suite localmente en Docker** con un solo comando (linters `ruff` y `lint-imports`, validación de los 4 contratos OpenAPI, suite completa del backend —Gateway, Identity, Catalog, Ticketing, Payments y E2E Python— y suite del frontend ByteTicket), sin instalar Python en el host:
 
 ```bash
-# Linters y contratos de Arquitectura Hexagonal (los corre el CI)
-ruff check .
-lint-imports
+bash scripts/test.sh       # macOS y Linux
+```
 
-# Validación de contratos OpenAPI
-openapi-spec-validator docs/api/identity.openapi.yaml
-openapi-spec-validator docs/api/catalog.openapi.yaml
-openapi-spec-validator docs/api/ticketing.openapi.yaml
-openapi-spec-validator docs/api/payments.openapi.yaml
+```bat
+rem Windows
+scripts\test.bat
+```
 
-# Tests de la demo web ByteTicket (Gateway simulado), con el stack levantado
+El pipeline de CI (`.github/workflows/pr-pipeline.yml`) ejecuta exactamente estas mismas validaciones en cada Pull Request hacia `Development` junto con SonarCloud y la revisión automática de Gemini.
+
+### Comandos individuales y prueba E2E en vivo
+
+```bash
+# Tests individuales dentro de contenedores (con el stack levantado)
 docker compose exec web pytest -q
-
-# Tests de Ticketing y Payments
 docker compose run --rm ticketing pytest tests/ticketing
 docker compose run --rm payments pytest tests/payments
 
-# Flujo E2E de checkout (vacía las tablas de negocio de Ticketing y Payments)
-bash scripts/e2e_checkout.sh
+# Flujo E2E en vivo contra el stack real (vacía las tablas de negocio de Ticketing y Payments)
+bash scripts/e2e_checkout.sh            # macOS, Linux o WSL
+MSYS_NO_PATHCONV=1 bash scripts/e2e_checkout.sh   # Git Bash en Windows
 ```
 
 ---

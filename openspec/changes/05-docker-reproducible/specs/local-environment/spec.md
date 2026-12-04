@@ -63,3 +63,18 @@ Los scripts de arranque y reseteo SHALL operar solo sobre contenedores, volúmen
 #### Scenario: Otro proyecto en la misma máquina
 - **WHEN** se ejecutan el arranque y el reseteo, una o varias veces, habiendo otro proyecto Compose en una carpeta con el mismo nombre
 - **THEN** sus contenedores, volúmenes y redes se conservan
+
+### Requirement: Ejecución completa de pruebas con un solo comando
+El repositorio SHALL ofrecer un script de pruebas para macOS/Linux (`scripts/test.sh`) y otro para Windows (`scripts/test.bat`) que ejecuten en Docker, sin requerir Python instalado en el host y acotados al proyecto `byteticket-tp2`, los linters (`ruff`, `lint-imports`), la validación de los 4 contratos OpenAPI, la suite completa del backend y la suite del frontend (`web`), dejando `scripts/e2e_checkout.sh` como ejecución E2E separada.
+
+#### Scenario: Suite completa en verde
+- **WHEN** se ejecuta `scripts/test.sh` o `scripts/test.bat` con Docker en funcionamiento
+- **THEN** se asegura la infraestructura necesaria (`postgres`, `db-roles`, `redis`, `rabbitmq`), corren linters, validación de los 4 contratos OpenAPI, todos los tests de `src/backend/tests` y los tests de `src/frontend`, y el script termina con código 0
+
+#### Scenario: Docker apagado al correr pruebas
+- **WHEN** se ejecuta `scripts/test.sh` o `scripts/test.bat` sin Docker en funcionamiento
+- **THEN** termina con código distinto de 0 y un mensaje que indica abrir Docker
+
+#### Scenario: Aislamiento del runner en arranque normal
+- **WHEN** se ejecuta `scripts/setup.sh`, `scripts/setup.bat` o `docker compose up` sin perfil `test`
+- **THEN** el servicio `test-runner` SHALL NOT iniciarse ni construirse durante el arranque normal del stack
