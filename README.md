@@ -21,6 +21,16 @@
 | **Integrantes** | Mariano Fleming · Julián Gelvez |
 | **Etapa Actual** | **Etapa I — Core del Negocio** (Microservicios, Concurrencia/Idempotencia, Saga de Pagos y Demo Web) |
 
+### 👥 Entorno de Trabajo del Equipo y Herramientas de IA
+
+La heterogeneidad de sistemas operativos del equipo (**Windows + macOS**) motivó desde el inicio el enfoque **Docker-Only**, las reglas de finales de línea en `.gitattributes` y los scripts multiplataforma (`.sh` y `.bat`):
+
+| Integrante / Rol | Sistema Operativo y Entorno | Asistente / Modelos de IA |
+| :--- | :--- | :--- |
+| **Mariano Fleming** | **Windows** · Docker Desktop · PowerShell / Git Bash (`scripts\*.bat`) | **Google Antigravity** (modelos Gemini y Claude) + OpenSpec CLI |
+| **Julián Gelvez** | **macOS** · Docker Desktop · Bash / Zsh (`scripts/*.sh`) | **Claude Code** (modelos Claude) + OpenSpec CLI |
+| **Revisor Automático (CI)** | **GitHub Actions** (`ubuntu-latest`, `scripts/ci/gemini_pr_review.py`) | **Gemini API (`gemini-2.5-flash`)** sobre *diff* filtrado de `src/` |
+
 ---
 
 ## 📑 Índice Rápido
@@ -79,7 +89,8 @@
 
 ### 1. Levantar todo el ecosistema
 ```bash
-bash scripts/setup.sh      # macOS y Linux
+# macOS y Linux
+bash scripts/setup.sh      
 ```
 ```bat
 rem Windows
@@ -96,7 +107,8 @@ El script espera a que todos los servicios estén `healthy` y aplica automática
 Un único comando ejecuta localmente —sin instalar Python en el host— `ruff`, `lint-imports`, validación de los 4 contratos OpenAPI, toda la suite del backend (Gateway, Identity, Catalog, Ticketing, Payments y E2E Python) y la suite del frontend:
 
 ```bash
-bash scripts/test.sh       # macOS y Linux
+# macOS y Linux
+bash scripts/test.sh       
 ```
 ```bat
 rem Windows
@@ -106,8 +118,10 @@ scripts\test.bat
 ### 3. Prueba E2E en vivo y colecciones Bruno
 ```bash
 # Flujo E2E en vivo contra el stack real (vacía las tablas de negocio de Ticketing y Payments)
-bash scripts/e2e_checkout.sh                      # macOS, Linux o WSL
-MSYS_NO_PATHCONV=1 bash scripts/e2e_checkout.sh   # Git Bash en Windows
+# macOS, Linux o WSL
+bash scripts/e2e_checkout.sh                      
+# Git Bash en Windows
+MSYS_NO_PATHCONV=1 bash scripts/e2e_checkout.sh   
 ```
 Para explorar y probar las APIs de forma interactiva también se incluyen colecciones ejecutables en [`bruno/01-auth-gateway/`](./bruno/01-auth-gateway/) y [`bruno/02-catalog-events/`](./bruno/02-catalog-events/).
 
@@ -203,7 +217,6 @@ Todas las reglas de gobernanza están formalizadas en [`CONTRIBUTE.md`](./CONTRI
 
 ### 📓 Bitácora de Proyecto
 - **Documento en el repositorio:** [`docs/bitacora.md`](./docs/bitacora.md)
-- **Registro vivo colaborativo original:** [Google Docs — Bitácora de Proyecto](https://docs.google.com/document/d/15wMlWGQL7FmpNjioLAo_E7KmSwefXekEv4LDiIRxbq4/edit)
 
 Documenta el setup de OpenSpec, la configuración de protección de ramas y CI, la tabla de trazabilidad de los **12 ADRs** contra los desafíos del enunciado, la estrategia de trabajo en paralelo en **2 rondas** y la cronología detallada de los 6 hitos de la Etapa I.
 
