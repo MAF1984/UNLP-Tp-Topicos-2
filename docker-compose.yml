@@ -1,3 +1,5 @@
+name: byteticket-tp2
+
 services:
   # =========================================================================
   # Persistencia Relacional: PostgreSQL 16 (Esquemas lógicos por servicio)
@@ -20,6 +22,28 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    networks:
+      - ticketera-network
+
+  # =========================================================================
+  # Roles de Ticketing y Payments: tarea de un solo uso. init-db corre solo al crear el volumen;
+  # esto aplica el mismo SQL (idempotente) en cada arranque, también sobre volúmenes anteriores.
+  # =========================================================================
+  db-roles:
+    image: postgres:16-alpine
+    container_name: ticketera-db-roles
+    restart: on-failure
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-admin}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-secret_password}
+      PGDATABASE: ${POSTGRES_DB:-ticketera_db}
+    volumes:
+      - ./docker/init-db:/sql:ro
+    command: ["psql", "-v", "ON_ERROR_STOP=1", "-f", "/sql/02-service-roles.sql"]
+    depends_on:
+      postgres:
+        condition: service_healthy
     networks:
       - ticketera-network
 
@@ -215,6 +239,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      db-roles:
+        condition: service_completed_successfully
       rabbitmq:
         condition: service_healthy
       identity:
@@ -267,6 +293,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      db-roles:
+        condition: service_completed_successfully
       rabbitmq:
         condition: service_healthy
     healthcheck:
@@ -314,9 +342,48 @@ services:
     networks:
       - ticketera-network
 
+  # =========================================================================
+  # Runner unificado de pruebas y linters (solo bajo demanda con --profile test)
+  # Espeja el job Run Tests del CI sin engordar las imágenes de servicio.
+  # =========================================================================
+  test-runner:
+    profiles: ["test"]
+    build:
+      context: .
+      dockerfile: docker/test-runner.Dockerfile
+    environment:
+      REQUIRE_INTEGRATION: "1"
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-secret_password}
+      POSTGRES_DB: ${POSTGRES_DB:-ticketera_db}
+      DATABASE_MIGRATION_URL: postgresql+asyncpg://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-secret_password}@postgres:5432/${POSTGRES_DB:-ticketera_db}
+      DATABASE_URL: postgresql+asyncpg://identity_svc:${IDENTITY_DB_PASSWORD:-identity_svc_pass}@postgres:5432/${POSTGRES_DB:-ticketera_db}
+      CATALOG_DATABASE_MIGRATION_URL: postgresql+asyncpg://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-secret_password}@postgres:5432/${POSTGRES_DB:-ticketera_db}
+      CATALOG_DATABASE_URL: postgresql+asyncpg://catalog_svc:${CATALOG_DB_PASSWORD:-catalog_svc_pass}@postgres:5432/${POSTGRES_DB:-ticketera_db}
+      CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:-catalog_svc_pass}
+      TEST_ADMIN_URL: postgresql+asyncpg://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-secret_password}@postgres:5432/postgres
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+    volumes:
+      - .:/workspace
+    depends_on:
+      postgres:
+        condition: service_healthy
+      db-roles:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - ticketera-network
+
 networks:
   ticketera-network:
-    name: ticketera-network
     driver: bridge
 
 volumes:

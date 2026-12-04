@@ -21,11 +21,15 @@ def served(app) -> set[tuple[str, str]]:
 
 
 def spec_path(service: str) -> Path:
-    """En el repo cada contrato vive en src/backend/<servicio>/; dentro de la imagen del servicio, en la raíz (/app)."""
-    for candidate in (BACKEND / service / "openapi.yaml", BACKEND / "openapi.yaml"):
+    """En el repo cada contrato vive en docs/api/<servicio>.openapi.yaml; dentro de la imagen del servicio, en /app/openapi.yaml."""
+    candidates = (
+        BACKEND.parent.parent / "docs" / "api" / f"{service}.openapi.yaml",
+        BACKEND / "openapi.yaml",
+    )
+    for candidate in candidates:
         if candidate.exists():
             return candidate
-    raise FileNotFoundError(f"no se encontró el openapi.yaml de {service}")
+    raise FileNotFoundError(f"no se encontró el contrato OpenAPI de {service}")
 
 
 def documented(service: str) -> set[tuple[str, str]]:

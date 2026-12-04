@@ -84,8 +84,8 @@ jobs:
         run: |
           openapi-spec-validator docs/api/identity.openapi.yaml
           openapi-spec-validator docs/api/catalog.openapi.yaml
-          openapi-spec-validator src/backend/ticketing/openapi.yaml
-          openapi-spec-validator src/backend/payments/openapi.yaml
+          openapi-spec-validator docs/api/ticketing.openapi.yaml
+          openapi-spec-validator docs/api/payments.openapi.yaml
 
       - name: Run Pytest with Coverage
         env:

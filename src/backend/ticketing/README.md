@@ -54,7 +54,7 @@ lo entrega Catalog; mientras tanto el adaptador `catalog_seed_fake` carga este m
 
 ```bash
 docker compose up -d postgres rabbitmq
-docker compose run --rm ticketing alembic upgrade head          # migraciones (esquema ticketing)
+docker compose run --rm ticketing alembic upgrade head          # el servicio ya migra al arrancar; esto es para sembrar sin levantarlo
 docker compose run --rm ticketing python -m scripts.seed_catalog  # siembra el evento de ejemplo
 docker compose run --rm ticketing pytest tests/<archivo>         # tests (base ticketera_test)
 docker compose run --rm ticketing ruff check .

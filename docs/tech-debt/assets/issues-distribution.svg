@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 330" width="920" height="330" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif">
+  <rect x="1" y="1" width="918" height="328" rx="12" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>
+
+  <!-- Left Panel: Severity -->
+  <text x="230" y="38" fill="#f8fafc" font-size="16" font-weight="700" text-anchor="middle">Distribución de Issues por Severidad</text>
+  <text x="230" y="58" fill="#94a3b8" font-size="12" text-anchor="middle">Escala de severidad SonarCloud (Verde → Rojo)</text>
+  <path d="M 155.00 97.00 A 88 88 0 0 1 217.23 122.77 L 191.77 148.23 A 52 52 0 0 0 155.00 133.00 Z" fill="#dc2626" stroke="#0f172a" stroke-width="2.5"/>
+  <path d="M 217.23 122.77 A 88 88 0 0 1 242.73 191.90 L 206.84 189.08 A 52 52 0 0 0 191.77 148.23 Z" fill="#f97316" stroke="#0f172a" stroke-width="2.5"/>
+  <path d="M 242.73 191.90 A 88 88 0 0 1 79.97 230.98 L 110.66 212.17 A 52 52 0 0 0 206.84 189.08 Z" fill="#eab308" stroke="#0f172a" stroke-width="2.5"/>
+  <path d="M 79.97 230.98 A 88 88 0 0 1 155.00 97.00 L 155.00 133.00 A 52 52 0 0 0 110.66 212.17 Z" fill="#22c55e" stroke="#0f172a" stroke-width="2.5"/>
+  <text x="155" y="182" fill="#f8fafc" font-size="24" font-weight="700" text-anchor="middle">80</text>
+  <text x="155" y="202" fill="#94a3b8" font-size="11" text-anchor="middle">ISSUES</text>
+  <rect x="268" y="128" width="14" height="14" rx="3" fill="#dc2626"/><text x="290" y="140" fill="#f8fafc" font-size="13" font-weight="600">BLOCKER</text><text x="438" y="140" fill="#94a3b8" font-size="13" text-anchor="end">10 (12.5%)</text>
+  <rect x="268" y="162" width="14" height="14" rx="3" fill="#f97316"/><text x="290" y="174" fill="#f8fafc" font-size="13" font-weight="600">CRITICAL</text><text x="438" y="174" fill="#94a3b8" font-size="13" text-anchor="end">11 (13.8%)</text>
+  <rect x="268" y="196" width="14" height="14" rx="3" fill="#eab308"/><text x="290" y="208" fill="#f8fafc" font-size="13" font-weight="600">MAJOR</text><text x="438" y="208" fill="#94a3b8" font-size="13" text-anchor="end">32 (40.0%)</text>
+  <rect x="268" y="230" width="14" height="14" rx="3" fill="#22c55e"/><text x="290" y="242" fill="#f8fafc" font-size="13" font-weight="600">MINOR</text><text x="438" y="242" fill="#94a3b8" font-size="13" text-anchor="end">27 (33.8%)</text>
+
+  <!-- Divider -->
+  <line x1="460" y1="30" x2="460" y2="300" stroke="#334155" stroke-width="1" stroke-dasharray="4 4"/>
+
+  <!-- Right Panel: Type -->
+  <text x="690" y="38" fill="#f8fafc" font-size="16" font-weight="700" text-anchor="middle">Distribución de Issues por Tipo</text>
+  <text x="690" y="58" fill="#94a3b8" font-size="12" text-anchor="middle">Seguridad, Mantenibilidad y Confiabilidad</text>
+  <path d="M 615.00 97.00 A 88 88 0 1 1 594.46 270.57 L 602.86 235.56 A 52 52 0 1 0 615.00 133.00 Z" fill="#ef4444" stroke="#0f172a" stroke-width="2.5"/>
+  <path d="M 594.46 270.57 A 88 88 0 0 1 608.10 97.27 L 610.92 133.16 A 52 52 0 0 0 602.86 235.56 Z" fill="#f59e0b" stroke="#0f172a" stroke-width="2.5"/>
+  <path d="M 608.10 97.27 A 88 88 0 0 1 615.00 97.00 L 615.00 133.00 A 52 52 0 0 0 610.92 133.16 Z" fill="#a855f7" stroke="#0f172a" stroke-width="2.5"/>
+  <text x="615" y="182" fill="#f8fafc" font-size="24" font-weight="700" text-anchor="middle">80</text>
+  <text x="615" y="202" fill="#94a3b8" font-size="11" text-anchor="middle">TOTAL</text>
+  <rect x="728" y="143" width="14" height="14" rx="3" fill="#ef4444"/><text x="750" y="155" fill="#f8fafc" font-size="13" font-weight="600">Vulnerabilities</text><text x="898" y="155" fill="#94a3b8" font-size="13" text-anchor="end">43 (53.8%)</text>
+  <rect x="728" y="177" width="14" height="14" rx="3" fill="#f59e0b"/><text x="750" y="189" fill="#f8fafc" font-size="13" font-weight="600">Code Smells</text><text x="898" y="189" fill="#94a3b8" font-size="13" text-anchor="end">36 (45.0%)</text>
+  <rect x="728" y="211" width="14" height="14" rx="3" fill="#a855f7"/><text x="750" y="223" fill="#f8fafc" font-size="13" font-weight="600">Bugs</text><text x="898" y="223" fill="#94a3b8" font-size="13" text-anchor="end">1 (1.2%)</text>
+</svg>

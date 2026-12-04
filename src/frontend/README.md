@@ -21,21 +21,13 @@ Change de OpenSpec: `04-web` (proposal, specs `web-*`, design y tasks en `opensp
 ## Levantarla
 
 ```bash
-docker compose up -d
-docker compose ps
+bash scripts/setup.sh        # Windows: scripts\setup.bat
 ```
 
 La web queda en <http://localhost:8080> (puerto configurable con `WEB_PORT`). El Gateway queda en <http://localhost:8000>.
 Para bajar todo: `docker compose down`. Bitácora de la web (una línea JSON por request): `docker compose logs -f web`.
 
-> **Base vacía (primera vez o tras un reseteo):** Identity y Catalog migran solos al arrancar, pero **Ticketing y Payments no**.
-> Hay que migrarlos una vez, o fallan en segundo plano con `relation "orders" does not exist`:
->
-> ```bash
-> docker compose run --rm ticketing alembic upgrade head
-> docker compose run --rm payments alembic upgrade head
-> docker compose restart ticketing payments
-> ```
+Las migraciones de todos los servicios se aplican solas al arrancar.
 
 ## Variables de entorno
 
@@ -128,14 +120,11 @@ Los usuarios, eventos, órdenes y sesiones de los recorridos persisten en los vo
 Para empezar de cero:
 
 ```bash
-docker compose down -v
-docker compose up -d
-docker compose run --rm ticketing alembic upgrade head
-docker compose run --rm payments alembic upgrade head
-docker compose restart ticketing payments
+bash scripts/reset.sh        # Windows: scripts\reset.bat
+bash scripts/setup.sh        # Windows: scripts\setup.bat
 ```
 
-`down -v` **borra todo**: cuentas, eventos, órdenes, sesiones y colas. Después hay que volver a registrar las cuentas, crear el evento
+El reseteo pide confirmación y **borra todo**: cuentas, eventos, órdenes, sesiones y colas. Después hay que volver a registrar las cuentas, crear el evento
 y sembrarlo (guion de arriba). Para comprobar que quedó limpio, el listado de eventos (`http://localhost:8080`) debe mostrar solo el
 evento de la demo.
 
