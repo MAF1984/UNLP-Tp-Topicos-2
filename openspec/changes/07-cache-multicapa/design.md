@@ -37,7 +37,7 @@ Catalog cachea sus lecturas y Ticketing su disponibilidad. La lógica look-aside
 
 ### D2. Redis de caché dedicado: servicio `redis-cache`
 
-`redis:7-alpine` con `--maxmemory ${CACHE_MAXMEMORY:-128mb} --maxmemory-policy allkeys-lru --save "" --appendonly no`, healthcheck y sin puerto publicado en el host. Catalog y Ticketing comparten la instancia con prefijos de clave por servicio (`catalog:` y `ticketing:`); cada uno solo lee y escribe sus claves. Variables: `CACHE_ENABLED`, `CACHE_REDIS_URL` (`redis://redis-cache:6379/0`). Con `CACHE_ENABLED` distinto de `true` el servicio usa un adaptador nulo (siempre `BYPASS`) y no abre conexión.
+`redis:7-alpine` con `--maxmemory ${CACHE_MAXMEMORY:-128mb} --maxmemory-policy allkeys-lru --save "" --appendonly no`, healthcheck y sin puerto publicado en el host. Catalog y Ticketing comparten esta única instancia con prefijos de clave por servicio (`catalog:` y `ticketing:`); cada uno solo lee y escribe sus claves (decisión confirmada). Variables: `CACHE_ENABLED`, `CACHE_REDIS_URL` (`redis://redis-cache:6379/0`). Con `CACHE_ENABLED` distinto de `true` el servicio usa un adaptador nulo (siempre `BYPASS`) y no abre conexión.
 
 ### D3. Qué se cachea, con qué clave y TTL
 
@@ -45,9 +45,10 @@ Catalog cachea sus lecturas y Ticketing su disponibilidad. La lógica look-aside
 |---|---|---|---|
 | Detalle de evento | `catalog:event:{event_id}` | 60 s + 30 s de gracia | solo si el evento está `PUBLISHED` |
 | Listado público | `catalog:list:{ns}:{category}:{city}:{page}:{page_size}` | 30 s + 30 s de gracia | siempre (es público) |
+| Grilla de asientos | `catalog:seats:{event_id}:{seats_gen}:{section_id}` | 600 s + 30 s de gracia | solo si el evento está `PUBLISHED` |
 | Disponibilidad | `ticketing:availability:{event_id}:{seats\|plain}` | 5 s, sin gracia | solo respuestas 200 |
 
-Se guarda el cuerpo JSON ya serializado de la respuesta junto con el vencimiento blando; el TTL real de Redis es el blando más la gracia. `GET /events/mine`, borradores, cancelados vistos por su owner, 404 y 422 no se guardan. El detalle de un `PUBLISHED` se sirve desde caché a cualquier solicitante sin cambiar el contenido; el flujo valida el token como hoy, pero no consulta la base.
+Se guarda el cuerpo JSON ya serializado de la respuesta junto con el vencimiento blando; el TTL real de Redis es el blando más la gracia. `GET /events/mine`, borradores y grillas de borradores, cancelados vistos por su owner, 404 y 422 no se guardan. La grilla de una sección `NUMBERED` puede pesar cientos de KB (hasta 5.000 asientos) y es inmutable una vez publicado el evento, por eso su TTL es de 10 min. El detalle de un `PUBLISHED` se sirve desde caché a cualquier solicitante sin cambiar el contenido; el flujo valida el token como hoy, pero no consulta la base.
 
 ### D4. Look-aside con single-flight, `stale-while-revalidate` y jitter
 
@@ -62,7 +63,7 @@ El single-flight es por instancia: con N instancias hay hasta N cargas simultán
 
 ### D5. Una lectura anterior a la invalidación no repone datos viejos (generación)
 
-Cada detalle tiene un contador `catalog:event:{id}:gen`. Antes de consultar PostgreSQL el `loader` lee la generación; al guardar, una escritura condicional (script Lua: `SET` solo si la generación sigue igual) descarta el resultado si hubo una invalidación en el medio. La invalidación hace `INCR gen` y `DEL` del valor en una sola transacción de Redis (`MULTI`). El contador tiene un TTL de 1 h; si se pierde, la comparación falla del lado seguro (no se guarda). Los listados no necesitan el contador: la versión del namespace ya forma parte de la clave, así que un resultado cargado bajo una versión vieja queda inalcanzable.
+Cada detalle tiene un contador `catalog:event:{id}:gen`. Antes de consultar PostgreSQL el `loader` lee la generación; al guardar, una escritura condicional (script Lua: `SET` solo si la generación sigue igual) descarta el resultado si hubo una invalidación en el medio. La invalidación hace `INCR gen` y `DEL` del valor en una sola transacción de Redis (`MULTI`). El contador tiene un TTL de 1 h; si se pierde, la comparación falla del lado seguro (no se guarda). Las grillas de asientos usan otro contador, `catalog:event:{id}:seats-gen`, que forma parte de su clave y **solo sube con `cancelled`**: así `updated`, `published` y `capacity_changed` no las tocan (el layout no cambia) y una cancelación deja inalcanzables todas las grillas del evento de una vez, sin tener que listar sus secciones. La escritura condicional compara ese contador. Los listados no necesitan el contador: la versión del namespace ya forma parte de la clave, así que un resultado cargado bajo una versión vieja queda inalcanzable.
 
 ### D6. Invalidación en Catalog: consumidor propio de sus eventos
 
@@ -70,6 +71,7 @@ Cola `catalog.cache-invalidation` (quorum, durable) enlazada a `ticketera.events
 
 - `published`, `updated`, `cancelled` → `INCR gen` + `DEL catalog:event:{id}` e `INCR catalog:list:ns`.
 - `capacity_changed` → solo `INCR gen` + `DEL` del detalle (el listado no incluye secciones).
+- `cancelled` → además `INCR seats-gen`, que deja inalcanzables las grillas del evento.
 - **Sin inbox**: borrar y subir un contador son idempotentes (una entrega repetida solo invalida de más). Evita una tabla nueva en Catalog.
 - Un tipo desconocido bajo `catalog.event.#` se ignora con `WARNING`; un payload sin `event_id` falla, se reintenta y termina en DLQ.
 - Consumir los eventos propios por el broker tiene una latencia de relay (≈ 1 s) más el consumo; cabe en el criterio de 5 s. No se invalida de forma síncrona en la ruta de escritura: la sesión se confirma después de la respuesta (`get_db_session`) y borrar antes de confirmar dejaría que un lector repoblara el valor viejo.
@@ -152,7 +154,7 @@ sequenceDiagram
     CAT-->>O: 200
     RL->>MQ: catalog.event.updated.v1
     MQ->>INV: mensaje
-    INV->>R: MULTI: INCR gen, DEL detalle, INCR namespace listados
+    INV->>R: MULTI: INCR gen, DEL detalle, INCR namespace listados (y seats-gen si es cancelled)
     INV-->>MQ: ack
     MQ->>TKT: mismo mensaje (cola ticketing.catalog-events)
     TKT->>TKT: proyecta y, tras el commit, DEL disponibilidad
@@ -183,6 +185,7 @@ sequenceDiagram
 
 - **[Invalidación perdida o tardía]** → TTL como red de seguridad (60 s detalle, 30 s listados, 5 s disponibilidad), reintento y DLQ en el consumidor, y la métrica de invalidaciones. El criterio de 5 s vale cuando el broker está sano.
 - **[Carrera lectura/invalidación repone un valor viejo]** → generación por detalle y escritura condicional (D5); en listados, la versión del namespace en la clave.
+- **[Tamaño de las grillas]** → una sección de 5.000 asientos serializa a cientos de KB y un evento puede tener varias. `maxmemory` de 128 MB y `allkeys-lru` acotan el uso; si la presión de memoria se vuelve un problema, se sube `CACHE_MAXMEMORY` o se baja el TTL de las grillas. La carga de una grilla ya es una consulta única gracias al single-flight.
 - **[Stampede entre instancias]** → el single-flight es por instancia: con N instancias hay hasta N cargas. Aceptado a esta escala; un lock distribuido queda como mejora.
 - **[Redis compartido entre Catalog y Ticketing]** → un solo punto de memoria: se acota con `maxmemory` y `allkeys-lru`; las claves van con prefijo por servicio. Si hiciera falta aislamiento, se separa en dos instancias sin cambiar el código (otra URL).
 - **[Duplicación del código de caché y del consumidor entre servicios]** → se mantiene el criterio de database-per-service sin librería compartida (ADR 001, change 06); se evalúa extraer cuando haya un tercer consumidor.
@@ -196,17 +199,17 @@ sequenceDiagram
 3. Activar `CACHE_ENABLED=true` en Catalog y luego en Ticketing; verificar `X-Cache` y las métricas.
 4. **Rollback**: `CACHE_ENABLED=false` (sin migraciones de base de datos). Vaciar la caché: `docker compose exec redis-cache redis-cli FLUSHALL` (solo afecta a la caché).
 
-## Open Questions
+## Decisiones confirmadas
 
-Decisiones que se asumieron con un valor por defecto y que conviene confirmar antes de implementar (las marcadas con ★ cambiarían las specs):
+Las decisiones que estaban abiertas se confirmaron con el equipo:
 
-1. ★ **Ubicación de la caché**: en cada servicio dueño (D1) y no en el Gateway.
-2. **Una instancia `redis-cache` compartida con prefijos** (D2) frente a una por servicio.
-3. ★ **Grilla de asientos de Catalog** (`GET /events/{id}/sections/{section_id}/seats`, hasta 5.000 filas por llamada, inmutable una vez publicado): fuera de alcance por ahora.
-4. ★ **`GET /events/{id}/sections`**: no se cachea por separado, porque el detalle ya incluye las secciones.
-5. ★ **Disponibilidad**: se invalida por la proyección de Catalog y por TTL; no hay push desde Ticketing en cada hold (el ADR 004 lo deja como opcional).
-6. **Capas de navegador y CDN**: fuera de alcance (la web es BFF server-side y no sirve assets con hash).
-7. **Parámetros por defecto**: TTL 60/30/5 s, gracia 30 s, jitter ±15 %, plazo de Redis 100 ms, breaker 5 fallos y 10 s, concurrencia directa 20 por instancia, `maxmemory` 128 MB.
+1. **Ubicación de la caché**: en cada servicio dueño (D1), no en el Gateway.
+2. **Una única instancia `redis-cache` compartida** por Catalog y Ticketing, con prefijos de clave por servicio (D2).
+3. **Grilla de asientos de Catalog**: **sí se cachea** (D3), con TTL de 10 min porque el layout es inmutable una vez publicado, e invalidación solo por `catalog.event.cancelled.v1` (D5, D6).
+4. **`GET /events/{id}/sections`**: no se cachea por separado; el detalle ya incluye las secciones.
+5. **Disponibilidad**: se invalida por la proyección de Catalog y por TTL; sin aviso desde Ticketing en cada hold.
+6. **Capas de navegador y CDN**: fuera de alcance (la web es BFF del lado del servidor).
+7. **Parámetros por defecto**: TTL 60 s (detalle), 30 s (listados), 600 s (grillas) y 5 s (disponibilidad), gracia 30 s, jitter ±15 %, plazo de Redis 100 ms, breaker 5 fallos y 10 s, concurrencia directa 20 por instancia y `maxmemory` 128 MB.
 8. **Single-flight por instancia**, sin lock distribuido.
 9. **ADR**: revisar el 004 (rev. 3) en lugar de crear un ADR 015.
 10. **Redis sin autenticación ni TLS** dentro de la red de Compose (desarrollo), con el riesgo de Sonar descrito arriba.

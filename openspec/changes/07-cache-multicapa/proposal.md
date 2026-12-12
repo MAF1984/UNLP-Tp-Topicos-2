@@ -9,20 +9,20 @@ El change 06 dejó lo que faltaba para invalidar: Catalog publica `catalog.event
 ## What Changes
 
 - **Redis de caché dedicado** en Compose (`redis-cache`, `maxmemory` y `allkeys-lru`, sin persistencia), distinto del Redis de sesiones y estado, con `CACHE_ENABLED` para apagarlo y volver a PostgreSQL sin tocar código.
-- **Caché look-aside en Catalog** para las lecturas públicas: detalle de evento `PUBLISHED` (TTL 60 s con jitter) y listados públicos (TTL 30 s, clave con versión de namespace). Solo se cachea lo que no depende de quién pregunta: borradores, `/events/mine` y errores no pasan por la caché compartida.
-- **Invalidación reactiva en Catalog**: consumidor con cola propia (`catalog.cache-invalidation`, bindings `catalog.event.#` y `catalog.section.#`, esperas por intento y DLQ como el patrón existente). `published`, `updated` y `cancelled` borran el detalle y suben la versión del namespace de listados; `capacity_changed` borra el detalle. Una lectura que empezó antes de la invalidación no puede dejar un valor viejo en caché.
+- **Caché look-aside en Catalog** para las lecturas públicas: detalle de evento `PUBLISHED` (TTL 60 s con jitter), listados públicos (TTL 30 s, clave con versión de namespace) y la grilla de asientos de cada sección de un evento `PUBLISHED` (TTL 10 min: el layout es inmutable una vez publicado). Solo se cachea lo que no depende de quién pregunta: borradores, `/events/mine` y errores no pasan por la caché compartida.
+- **Invalidación reactiva en Catalog**: consumidor con cola propia (`catalog.cache-invalidation`, bindings `catalog.event.#` y `catalog.section.#`, esperas por intento y DLQ como el patrón existente). `published`, `updated` y `cancelled` borran el detalle y suben la versión del namespace de listados; `capacity_changed` borra el detalle; solo `cancelled` invalida además las grillas de asientos del evento. Una lectura que empezó antes de la invalidación no puede dejar un valor viejo en caché.
 - **Caché de la disponibilidad informativa de Ticketing** (`GET /events/{id}/availability`, con y sin `include=seats`) con TTL de 5 s. La proyección de eventos de Catalog que Ticketing ya hace borra la entrada al aplicar `published`, `cancelled` y `capacity_changed`; los cambios por holds se reflejan por TTL.
 - **Protección contra stampede y degradación**: single-flight por clave, `stale-while-revalidate` con ventana de gracia y jitter de TTL; con Redis caído o lento las lecturas caen a PostgreSQL con circuit breaker y límite de concurrencia, sin errores 5xx.
 - **El camino de compra nunca lee de caché**: se verifica con tests y las respuestas de holds y órdenes llevan `Cache-Control: no-store` (el listado de órdenes ya lleva `private, no-store`).
 - **Observabilidad**: cabecera de diagnóstico `X-Cache` (`HIT`, `MISS`, `STALE`, `BYPASS`) y métricas Prometheus de aciertos, fallos, invalidaciones y estado del breaker en el stack del ADR 013.
 - **ADR**: se revisa el ADR 004 (rev. 3: dónde vive la caché, claves, invalidación y degradación) y se agrega una nota al ADR 014 (nuevo consumidor de los eventos de Catalog).
-- **Fuera de alcance** (ver `design.md`): CDN y purga por surrogate key, imágenes, SSE para eventos calientes, precalentamiento, caché in-process de datos de referencia, caché de la grilla de asientos de Catalog y búsqueda (ADR 006).
+- **Fuera de alcance** (ver `design.md`): CDN y purga por surrogate key, imágenes, SSE para eventos calientes, precalentamiento, caché in-process de datos de referencia y búsqueda (ADR 006).
 
 ## Capabilities
 
 ### New Capabilities
 - `cache-infrastructure`: instancia de caché dedicada y reglas transversales de las lecturas cacheadas (degradación sin 5xx, protección contra stampede, TTL con jitter, cabecera `X-Cache` y métricas).
-- `catalog-read-cache`: caché look-aside del detalle de evento `PUBLISHED` y de los listados públicos de Catalog, y qué lecturas no se cachean.
+- `catalog-read-cache`: caché look-aside del detalle de evento `PUBLISHED`, de los listados públicos y de la grilla de asientos de Catalog, y qué lecturas no se cachean.
 - `catalog-cache-invalidation`: consumo idempotente de los eventos de Catalog para invalidar el detalle y el namespace de listados, con reintento, DLQ y TTL como red de seguridad.
 
 ### Modified Capabilities

@@ -15,12 +15,22 @@ Catalog SHALL declarar la cola quorum durable `catalog.cache-invalidation`, enla
 - **THEN** existen `catalog.cache-invalidation`, sus colas de espera `.wait.1` a `.wait.4` y `catalog.cache-invalidation.dlq`, y un mensaje con routing key `catalog.section.capacity_changed.v1` llega a la cola principal
 
 ### Requirement: Efecto de cada evento sobre la caché
-Al procesar `catalog.event.published.v1`, `catalog.event.updated.v1` o `catalog.event.cancelled.v1`, Catalog SHALL borrar el detalle de ese evento e incrementar la versión del namespace de listados. Al procesar `catalog.section.capacity_changed.v1` SHALL borrar el detalle del evento y no tocar los listados.
+Al procesar `catalog.event.published.v1`, `catalog.event.updated.v1` o `catalog.event.cancelled.v1`, Catalog SHALL borrar el detalle de ese evento e incrementar la versión del namespace de listados. Al procesar `catalog.section.capacity_changed.v1` SHALL borrar el detalle y no tocar los listados. Solo `cancelled` SHALL invalidar las grillas de asientos del evento.
 
 #### Scenario: Título editado de un evento publicado
 - **GIVEN** el detalle de un evento `PUBLISHED` y un listado que lo incluye, ambos en caché
 - **WHEN** el owner cambia el título y se procesa `catalog.event.updated.v1`
 - **THEN** el siguiente `GET /events/{event_id}` y el siguiente `GET /events` son `MISS` y muestran el título nuevo en menos de 5 s
+
+#### Scenario: Cancelación invalida las grillas de asientos
+- **GIVEN** la grilla de una sección de un evento `PUBLISHED` en caché
+- **WHEN** se procesa `catalog.event.cancelled.v1` de ese evento
+- **THEN** el siguiente `GET /events/{event_id}/sections/{section_id}/seats` responde HTTP 404 al visitante anónimo
+
+#### Scenario: Otros eventos conservan las grillas
+- **GIVEN** la grilla de una sección de un evento `PUBLISHED` en caché
+- **WHEN** se procesan `catalog.event.updated.v1` y `catalog.section.capacity_changed.v1` de ese evento
+- **THEN** la siguiente consulta de la grilla es `HIT` con los mismos asientos
 
 #### Scenario: Cambio de capacidad de una zona
 - **GIVEN** el detalle de un evento y un listado en caché
