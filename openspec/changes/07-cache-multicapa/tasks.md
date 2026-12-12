@@ -24,11 +24,11 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose --profile test run 
 
 ## 4. Catalog: detalle y listados cacheados
 
-- [ ] 4.1 Tests de API en rojo del detalle (`MISS` y luego `HIT` con el mismo cuerpo para anónimo y cliente; borrador del owner `BYPASS` y 404 para el anónimo; 404 de evento inexistente no se guarda); implementar la lectura cacheada en `routes/events.py`, verificar en verde y documentar en el README cómo ver `X-Cache` con un `curl` que corra tal cual.
-- [ ] 4.2 Tests de API en rojo de los listados (una entrada por combinación de filtros y paginación, TTL base de 30 s, la versión de namespace en la clave deja obsoletas todas las páginas); implementar y verificar en verde.
-- [ ] 4.3 Test en rojo de la carrera lectura/invalidación (una invalidación entre la consulta a PostgreSQL y el guardado descarta el resultado y la lectura siguiente trae datos nuevos); verificar en verde con la generación de 2.3.
-- [ ] 4.4 Tests de API en rojo de la grilla de asientos (`MISS` y luego `HIT` con los mismos 5.000 asientos, una entrada por sección, TTL base de 600 s, la grilla de un borrador es `BYPASS`, 404 no se guarda, clave con `seats-gen`); implementar en `routes/events.py` y verificar en verde.
-- [ ] 4.5 Test de que `GET /events/mine`, los borradores y los errores no tocan la caché compartida, y de que el detalle y la grilla de un `PUBLISHED` son idénticos para cualquier actor; verificar en verde y actualizar `docs/api/catalog.openapi.yaml` con `X-Cache`.
+- [x] 4.1 Tests de API en rojo del detalle (`MISS` y luego `HIT` con el mismo cuerpo para anónimo y cliente; borrador del owner `BYPASS` y 404 para el anónimo; 404 de evento inexistente no se guarda); implementar la lectura cacheada en `routes/events.py`, verificar en verde y documentar en el README cómo ver `X-Cache` con un `curl` que corra tal cual.
+- [x] 4.2 Tests de API en rojo de los listados (una entrada por combinación de filtros y paginación, TTL base de 30 s, la versión de namespace en la clave deja obsoletas todas las páginas); implementar y verificar en verde.
+- [x] 4.3 Test en rojo de la carrera lectura/invalidación (una invalidación entre la consulta a PostgreSQL y el guardado descarta el resultado y la lectura siguiente trae datos nuevos); verificar en verde con la generación de 2.3.
+- [x] 4.4 Tests de API en rojo de la grilla de asientos (`MISS` y luego `HIT` con los mismos 5.000 asientos, una entrada por sección, TTL base de 600 s, la grilla de un borrador es `BYPASS`, 404 no se guarda, clave con `seats-gen`); implementar en `routes/events.py` y verificar en verde.
+- [x] 4.5 Test de que `GET /events/mine`, los borradores y los errores no tocan la caché compartida, y de que el detalle y la grilla de un `PUBLISHED` son idénticos para cualquier actor; verificar en verde y actualizar `docs/api/catalog.openapi.yaml` con `X-Cache`.
 
 ## 5. Catalog: invalidación por eventos
 

@@ -122,3 +122,34 @@ async def test_si_la_renovacion_falla_se_sigue_sirviendo_el_valor_anterior_sin_e
     await rt.drain()  # no debe lanzar
 
     assert (result.outcome, result.value) == (CacheOutcome.STALE, "v1")
+
+
+@pytest.mark.asyncio
+async def test_una_lectura_que_vio_ausente_la_clave_no_repite_la_carga_si_otra_ya_la_guardo():
+    """Ventana entre «la clave no estaba» y «entro a la carga»: la carga ya terminó y la entrada ya está guardada."""
+
+    class SlowFirstGet(InMemoryCache):
+        def __init__(self):
+            super().__init__()
+            self.delay_next_get = 0.0
+
+        async def get(self, key):
+            snapshot = await super().get(key)  # lo que vio al empezar
+            delay, self.delay_next_get = self.delay_next_get, 0.0
+            if delay:
+                await asyncio.sleep(delay)
+            return snapshot
+
+    cache = SlowFirstGet()
+    rt = ReadThrough(cache, jitter=0.0, clock=cache.clock, rng=random.Random(1))
+    source = SlowSource()
+    source.release.set()
+
+    cache.delay_next_get = 0.05
+    late = asyncio.create_task(rt.get(KEY, source, ttl_s=60, grace_s=30))  # ve «ausente» y se demora
+    await asyncio.sleep(0.01)
+    first = await rt.get(KEY, source, ttl_s=60, grace_s=30)  # carga y guarda mientras la otra todavía espera
+    second = await late
+
+    assert first.outcome == CacheOutcome.MISS and second.value == first.value
+    assert source.calls == 1  # la segunda reutiliza lo guardado en lugar de volver a cargar

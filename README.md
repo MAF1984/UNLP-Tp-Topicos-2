@@ -171,6 +171,10 @@ envía a RabbitMQ; Ticketing lo proyecta y queda vendible en segundos (contrato 
 | `CACHE_REDIS_URL` | `catalog`, `ticketing` | `redis://redis-cache:6379/0` | Instancia de caché |
 | `CACHE_MAXMEMORY` | `redis-cache` | `128mb` | Memoria máxima antes de expulsar entradas (LRU) |
 
+- **Ver si una respuesta salió de la caché:** la cabecera `X-Cache` vale `HIT`, `MISS`, `STALE` o `BYPASS`; por ejemplo,
+  `curl -si http://localhost:8000/events | grep -i x-cache` (la primera vez `MISS`, después `HIT`). El detalle de un evento, el
+  listado y la grilla de asientos de una sección publicada se sirven desde la caché; borradores, `GET /events/mine` y errores no.
+- **Métricas:** `cache_requests_total`, `cache_invalidations_total` y `cache_breaker_state` en `GET /metrics` de cada servicio.
 - **Vaciar la caché** (solo afecta a la caché, no a sesiones ni a datos): `docker compose exec redis-cache redis-cli FLUSHALL`.
 - **Inspeccionarla:** `docker compose exec redis-cache redis-cli --scan --pattern 'catalog:*'`.
 - **Redis caído:** las lecturas responden desde PostgreSQL, sin errores 5xx.

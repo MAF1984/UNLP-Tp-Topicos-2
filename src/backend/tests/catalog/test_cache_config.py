@@ -17,6 +17,7 @@ def test_valores_por_defecto_del_design():
     assert (settings.grace_s, settings.jitter) == (30, 0.15)
     assert settings.op_timeout_ms == 100
     assert (settings.breaker_failures, settings.breaker_reset_s, settings.fallback_concurrency) == (5, 10, 20)
+    assert settings.max_concurrent_ops == 64
 
 
 def test_se_puede_configurar_por_variables_de_entorno():

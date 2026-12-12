@@ -26,12 +26,14 @@ class InMemoryCache(CachePort):
         self.sets: list[dict] = []  # historial de escrituras (clave, ttl_s, grace_s, guardada)
         self.unavailable = False
         self.set_unavailable = False
+        self.get_calls = 0
 
     def _check(self) -> None:
         if self.unavailable:
             raise CacheUnavailable("caché caída")
 
     async def get(self, key: str) -> CacheEntry | None:
+        self.get_calls += 1
         self._check()
         item = self.data.get(key)
         if item is None or item[2] <= self.clock():

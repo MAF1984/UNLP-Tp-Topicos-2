@@ -80,6 +80,13 @@ class ReadThrough:
             return ReadResult(entry.value, CacheOutcome.STALE)
         return await self._flight(key, lambda: self._fetch_and_store(key, loader, ttl_s, grace_s, guard_key))
 
+    async def bypass(self, loader: Loader, *, name: str = "default") -> ReadResult:
+        """Lectura directa de la fuente sin consultar la caché (p. ej. si no se pudo armar la clave)."""
+        loaded = await self._load_limited(loader)
+        result = ReadResult(loaded.value, CacheOutcome.BYPASS)
+        self._observer.read(name, result.outcome)
+        return result
+
     @property
     def cache(self) -> CachePort:
         return self._cache
@@ -111,6 +118,11 @@ class ReadThrough:
         self, key: str, loader: Loader, ttl_s: float, grace_s: float, guard_key: str | None
     ) -> ReadResult:
         try:
+            # Relectura al entrar a la carga: otra lectura pudo guardar la entrada entre el «ausente» de quien llega
+            # y el momento en que su carga empieza (double-checked); así no se repite la consulta a la base.
+            current = await self._cache.get(key)
+            if current is not None and current.soft_expires_at > self._clock():
+                return ReadResult(current.value, CacheOutcome.HIT)
             generation = await self._cache.counter(guard_key) if guard_key else None
         except CacheUnavailable:
             loaded = await self._load_limited(loader)

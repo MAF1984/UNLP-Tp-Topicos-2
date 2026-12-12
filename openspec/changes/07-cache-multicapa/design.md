@@ -82,7 +82,7 @@ Cola `catalog.cache-invalidation` (quorum, durable) enlazada a `ticketera.events
 
 ### D8. Degradación: timeouts, circuit breaker y límite de concurrencia
 
-El adaptador Redis aplica un plazo corto a cada operación (`CACHE_OP_TIMEOUT_MS`, 100 por defecto). Un breaker (patrón de `circuit_breaker.py` de Ticketing, copiado) abre tras `CACHE_BREAKER_FAILURES` (5) fallos consecutivos y prueba de nuevo a los `CACHE_BREAKER_RESET_S` (10). Con la caché no disponible las lecturas pasan por un semáforo (`CACHE_FALLBACK_CONCURRENCY`, 20 por instancia): las que exceden esperan su turno en lugar de fallar, de modo que la base no recibe una avalancha. Las invalidaciones no se omiten: si Redis falla, el mensaje se reintenta (D6).
+El adaptador Redis aplica un plazo corto a cada operación (`CACHE_OP_TIMEOUT_MS`, 100 por defecto). Un breaker (patrón de `circuit_breaker.py` de Ticketing, copiado) abre tras `CACHE_BREAKER_FAILURES` (5) fallos consecutivos y prueba de nuevo a los `CACHE_BREAKER_RESET_S` (10). Con la caché no disponible las lecturas pasan por un semáforo (`CACHE_FALLBACK_CONCURRENCY`, 20 por instancia): las que exceden esperan su turno en lugar de fallar, de modo que la base no recibe una avalancha. Un tope de operaciones simultáneas contra Redis (`CACHE_MAX_CONCURRENT_OPS`, 64 por instancia, con un pool de conexiones del mismo tamaño) hace que una ráfaga haga cola en la instancia en lugar de abrir cientos de conexiones; el plazo de 100 ms se mide sobre la operación y no sobre la espera de su turno (se midió que sin el tope una ráfaga de 1.000 lecturas simultáneas vencía el plazo y degradaba a lecturas directas). Las invalidaciones no se omiten: si Redis falla, el mensaje se reintenta (D6).
 
 ### D9. Camino de compra sin caché y `Cache-Control`
 

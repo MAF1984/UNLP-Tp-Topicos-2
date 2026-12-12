@@ -16,8 +16,11 @@ def build_cache(settings: CacheSettings) -> CachePort:
     op_timeout_s = settings.op_timeout_ms / 1000
     breaker = CacheCircuitBreaker(failures=settings.breaker_failures, reset_s=settings.breaker_reset_s)
     bind_breaker(breaker)
+    redis_cache = RedisCache.from_url(
+        settings.redis_url, op_timeout_s=op_timeout_s, max_connections=settings.max_concurrent_ops
+    )
     return ResilientCache(
-        RedisCache.from_url(settings.redis_url, op_timeout_s=op_timeout_s), breaker, op_timeout_s=op_timeout_s
+        redis_cache, breaker, op_timeout_s=op_timeout_s, max_concurrent_ops=settings.max_concurrent_ops
     )
 
 

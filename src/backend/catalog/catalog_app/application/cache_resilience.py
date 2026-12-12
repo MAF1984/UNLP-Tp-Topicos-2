@@ -62,12 +62,23 @@ class CacheCircuitBreaker:
 
 
 class ResilientCache(CachePort):
-    """Decora un `CachePort` con un plazo por operación y el circuit breaker."""
+    """Decora un `CachePort` con un plazo por operación, el circuit breaker y un tope de operaciones simultáneas.
 
-    def __init__(self, inner: CachePort, breaker: CacheCircuitBreaker, *, op_timeout_s: float = 0.1):
+    El tope (un mamparo) hace que una ráfaga de lecturas haga cola en la instancia en lugar de abrir cientos de
+    conexiones; el plazo se mide solo sobre la operación, no sobre la espera de su turno."""
+
+    def __init__(
+        self,
+        inner: CachePort,
+        breaker: CacheCircuitBreaker,
+        *,
+        op_timeout_s: float = 0.1,
+        max_concurrent_ops: int = 64,
+    ):
         self._inner = inner
         self.breaker = breaker
         self._timeout = op_timeout_s
+        self._gate = asyncio.Semaphore(max_concurrent_ops)
 
     @property
     def enabled(self) -> bool:  # type: ignore[override]
@@ -76,7 +87,8 @@ class ResilientCache(CachePort):
     async def _call(self, operation: Callable[[], Awaitable]):
         self.breaker.before_call()
         try:
-            result = await asyncio.wait_for(operation(), self._timeout)
+            async with self._gate:
+                result = await asyncio.wait_for(operation(), self._timeout)
         except (CacheUnavailable, TimeoutError) as error:
             self.breaker.record_failure()
             raise CacheUnavailable(str(error) or "la caché no respondió a tiempo") from error

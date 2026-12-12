@@ -178,3 +178,29 @@ async def test_con_la_cache_desactivada_no_se_limita_la_concurrencia():
     await asyncio.gather(*[rt.get(f"catalog:event:{n}", source, ttl_s=60, grace_s=30) for n in range(50)])
 
     assert source.peak > 5
+
+
+@pytest.mark.asyncio
+async def test_una_rafaga_no_supera_el_tope_de_operaciones_simultaneas_ni_se_cuenta_como_falla():
+    """Una ráfaga (p. ej. 1.000 lecturas) hace cola en la instancia: la espera no cuenta contra el plazo de Redis."""
+
+    class Peak(CountingCache):
+        def __init__(self):
+            super().__init__()
+            self.running = self.peak = 0
+
+        async def get(self, key):
+            self.running += 1
+            self.peak = max(self.peak, self.running)
+            await asyncio.sleep(0.02)
+            self.running -= 1
+            return await InMemoryCache.get(self, key)
+
+    inner = Peak()
+    breaker = CacheCircuitBreaker(failures=5, reset_s=10, clock=inner.clock)
+    cache = ResilientCache(inner, breaker, op_timeout_s=0.1, max_concurrent_ops=10)
+
+    results = await asyncio.gather(*[cache.get(f"k{n}") for n in range(200)], return_exceptions=True)
+
+    assert all(r is None for r in results)  # 200 operaciones × 20 ms ≫ 100 ms, y ninguna falló por plazo
+    assert inner.peak <= 10 and breaker.state == BreakerState.CLOSED and breaker.consecutive_failures == 0

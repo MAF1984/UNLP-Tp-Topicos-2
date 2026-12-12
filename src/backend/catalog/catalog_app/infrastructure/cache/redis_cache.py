@@ -34,9 +34,15 @@ class RedisCache(CachePort):
         self._set_if_generation = client.register_script(_SET_IF_GENERATION)
 
     @classmethod
-    def from_url(cls, url: str, *, op_timeout_s: float | None = None) -> "RedisCache":
+    def from_url(
+        cls, url: str, *, op_timeout_s: float | None = None, max_connections: int | None = None
+    ) -> "RedisCache":
         client = redis.from_url(
-            url, decode_responses=True, socket_timeout=op_timeout_s, socket_connect_timeout=op_timeout_s
+            url,
+            decode_responses=True,
+            socket_timeout=op_timeout_s,
+            socket_connect_timeout=op_timeout_s,
+            max_connections=max_connections,
         )
         return cls(client)
 

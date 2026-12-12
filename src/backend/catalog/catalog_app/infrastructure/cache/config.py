@@ -19,6 +19,7 @@ class CacheSettings:
     breaker_failures: int = 5
     breaker_reset_s: float = 10
     fallback_concurrency: int = 20
+    max_concurrent_ops: int = 64
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "CacheSettings":
@@ -38,4 +39,5 @@ class CacheSettings:
             breaker_failures=number("CACHE_BREAKER_FAILURES", cls.breaker_failures, int),
             breaker_reset_s=number("CACHE_BREAKER_RESET_S", cls.breaker_reset_s),
             fallback_concurrency=number("CACHE_FALLBACK_CONCURRENCY", cls.fallback_concurrency, int),
+            max_concurrent_ops=number("CACHE_MAX_CONCURRENT_OPS", cls.max_concurrent_ops, int),
         )
