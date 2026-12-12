@@ -8,15 +8,12 @@ Change de OpenSpec: `04-web` (proposal, specs `web-*`, design y tasks en `opensp
 
 ## Alcance de la demo (leer primero)
 
-- **Catalog no alimenta a Ticketing.** Catalog guarda `catalog.event.published.v1` en su outbox, pero todavía no hay relay ni
-  consumidor hacia Ticketing; el inventario comprable de Ticketing se carga con `seed_catalog.py`.
-- Por eso:
-  - el **flujo cliente** (retener, confirmar, pagar) funciona sobre **eventos sembrados** en Ticketing. Un evento publicado que
-    no fue sembrado se ve en el catálogo, pero al retener la web avisa que "todavía no está habilitada" la venta;
-  - el **flujo owner** muestra creación, secciones y publicación **en Catalog, sin compra**.
-- Para que un evento nuevo sea comprable hay que sembrarlo (sección [Sembrar un evento](#sembrar-un-evento-para-poder-comprarlo)).
+- **Publicar en Catalog habilita la venta.** El relay de Catalog publica `catalog.event.published.v1` en RabbitMQ y Ticketing
+  proyecta el inventario (secciones, asientos y cupos de zona) en pocos segundos; no hay que sembrar nada a mano.
+  Mientras la proyección no llegó, al retener la web avisa que la venta "todavía no está habilitada".
+- El flujo **owner** crea el evento, sus secciones y lo publica en Catalog; el flujo **cliente** (retener, confirmar, pagar)
+  funciona sobre los eventos ya proyectados en Ticketing.
 - Roles soportados: **cliente** y **organizador (event_owner)**. El rol admin no está soportado en la web.
-- El relay de Catalog a Ticketing está en el backlog de la Etapa II.
 
 ## Levantarla
 
@@ -51,10 +48,9 @@ Todas tienen un valor por defecto para desarrollo (ver `.env.example`).
 3. En la página del evento agregar una sección **numerada** (por ejemplo `Platea`, precio `15000`, filas `A:5` y `B:5`) y una
    zona **general** (por ejemplo `Campo`, precio `5000`, capacidad `100`). El precio se ingresa sin separador de miles (`15000` o
    `15000,50`).
-4. *Publicar evento*. La web avisa que el evento quedó publicado pero que **la venta requiere sembrar el inventario** en Ticketing.
-   Sin el paso siguiente, un cliente no puede retener entradas.
-5. [Sembrar el evento](#sembrar-un-evento-para-poder-comprarlo).
-6. **Cliente.** Registrar una cuenta de tipo *Cliente*, abrir el evento, elegir asientos y una cantidad de la zona y *Retener
+4. *Publicar evento*. El inventario se proyecta en Ticketing solo (la web lo avisa y se puede verificar con
+   `GET /events/<event_id>/availability`); pasan unos segundos hasta que la venta queda habilitada.
+5. **Cliente.** Registrar una cuenta de tipo *Cliente*, abrir el evento, elegir asientos y una cantidad de la zona y *Retener
    entradas*. Aparece la reserva con **cuenta regresiva de 10 minutos**.
 7. *Confirmar compra*: la página de la orden consulta el pago cada 2 s ("Pago en proceso") hasta `PAID` y muestra los tickets.
    *Mis tickets* los lista (solo las compras hechas en la sesión actual).
@@ -69,29 +65,6 @@ Tras un reseteo hay que volver a crearlas desde *Registrarse*. Las que se usaron
 |---|---|---|
 | Organizador | `owner@byteticket.demo` | `ByteTicket-Demo-2026` |
 | Cliente | `cliente@byteticket.demo` | `ByteTicket-Demo-2026` |
-
-## Sembrar un evento para poder comprarlo
-
-`catalog_to_seed.py` lee el evento **publicado** por el Gateway (rutas públicas, sin credenciales) y escribe en stdout el mensaje
-`catalog.event.published.v1` con los mismos ids que Catalog; `seed_catalog.py` (de Ticketing, sin modificar) lo carga. La siembra es
-idempotente (sembrar dos veces no duplica filas). El `<event_id>` es el último tramo de la URL del evento.
-
-```bash
-# 1) generar el mensaje (stdout: un JSON de una línea; los avisos de Compose van por stderr)
-docker compose run --rm -T web python -m scripts.catalog_to_seed <event_id> > seed.json
-# 2) sembrar Ticketing
-docker compose run --rm -T -v "$PWD/seed.json:/tmp/seed.json:ro" ticketing python -m scripts.seed_catalog /tmp/seed.json
-```
-
-O, sin archivo intermedio:
-
-```bash
-docker compose run --rm -T web python -m scripts.catalog_to_seed <event_id> \
-  | docker compose run --rm -T ticketing sh -c 'cat > /tmp/seed.json && python -m scripts.seed_catalog /tmp/seed.json'
-```
-
-Códigos de salida de `catalog_to_seed`: `0` éxito, `1` error (evento inexistente o no publicado, sin secciones, monedas mezcladas,
-Gateway inalcanzable) y `2` uso incorrecto. Se retira cuando exista el relay de Catalog a Ticketing.
 
 ## Pago simulado: `MOCK_GATEWAY_BEHAVIOR`
 
@@ -125,7 +98,7 @@ bash scripts/setup.sh        # Windows: scripts\setup.bat
 ```
 
 El reseteo pide confirmación y **borra todo**: cuentas, eventos, órdenes, sesiones y colas. Después hay que volver a registrar las cuentas, crear el evento
-y sembrarlo (guion de arriba). Para comprobar que quedó limpio, el listado de eventos (`http://localhost:8080`) debe mostrar solo el
+y publicarlo (el inventario se proyecta solo en Ticketing). Para comprobar que quedó limpio, el listado de eventos (`http://localhost:8080`) debe mostrar solo el
 evento de la demo.
 
 ## Tests y calidad
@@ -134,9 +107,6 @@ evento de la demo.
 docker compose exec web pytest -q          # tests de la web (Gateway simulado), dentro del contenedor
 docker compose exec web ruff check .       # lint
 ```
-
-Dentro del contenedor se saltea 1 test: el de contrato que compara el mensaje de `catalog_to_seed` con el JSON de ejemplo de
-Ticketing, que solo existe en el repo completo (en el CI sí corre).
 
 El CI los corre en el job `Run Tests`, junto con `ruff check .` y `lint-imports` (contrato: `web_app` no importa paquetes del
 backend). Los tests no necesitan el stack levantado: el Gateway se sustituye por un fake que implementa `GatewayPort`.
@@ -171,7 +141,6 @@ Backlog completo de huecos del backend y mejoras para E2/E3: tabla "Backlog para
 src/frontend/
   web_app/            app Flask: blueprints (auth, events, purchase, owner, health), GatewayPort + cliente httpx,
                       sesión en Redis y almacén de tokens, plantillas Jinja2
-  scripts/            catalog_to_seed.py (herramienta de demo)
   tests/              pytest con FakeGateway (no necesitan el stack)
   Dockerfile          gunicorn -w 1 --threads 4
 ```

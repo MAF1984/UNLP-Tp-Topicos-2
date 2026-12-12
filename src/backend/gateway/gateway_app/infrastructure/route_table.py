@@ -46,7 +46,11 @@ ROUTE_TABLE: tuple[RoutePolicy, ...] = (
     RoutePolicy(method="POST", template="/holds", allowed_roles=CLIENT_ONLY, upstream="ticketing"),
     RoutePolicy(method="DELETE", template="/holds/{hold_id}", allowed_roles=CLIENT_ONLY, upstream="ticketing"),
     RoutePolicy(method="POST", template="/orders", allowed_roles=CLIENT_ONLY, upstream="ticketing"),
+    RoutePolicy(method="GET", template="/orders", allowed_roles=CLIENT_ONLY, upstream="ticketing"),
     RoutePolicy(method="GET", template="/orders/{order_id}", allowed_roles=CLIENT_ONLY, upstream="ticketing"),
+    # Disponibilidad informativa (06-catalog-ticketing-relay): pública y de Ticketing. El matcheo es por segmentos, así
+    # que no choca con /events/{event_id} ni /events/{event_id}/sections, que siguen en Catalog.
+    RoutePolicy(method="GET", template="/events/{event_id}/availability", public=True, upstream="ticketing"),
     RoutePolicy(
         method="GET",
         template="/admin/ping",

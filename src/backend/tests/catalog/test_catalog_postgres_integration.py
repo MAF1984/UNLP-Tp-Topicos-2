@@ -259,3 +259,119 @@ async def test_postgres_mixed_inventory_constraints_outbox_and_concurrency():
             assert "catalog.event.published.v1" in rows
     finally:
         await engine.dispose()
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_alembic_0002_outbox_relay_columns_marks_previous_rows_and_reverts():
+    """D4: la migración 0002 agrega seq/trace_id/attempts/last_error, el índice parcial y marca las filas previas."""
+    res = await asyncio.to_thread(_run_alembic, "downgrade", "base")
+    assert res.returncode == 0, res.stderr
+    res = await asyncio.to_thread(_run_alembic, "upgrade", "0001_initial_catalog")
+    assert res.returncode == 0, res.stderr
+
+    admin = create_async_engine(_migration_url())
+    legacy_id = uuid4()
+    try:
+        async with admin.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO catalog.outbox (id, event_type, aggregate_id, payload) "
+                    "VALUES (:id, 'catalog.event.published.v1', :agg, '{}'::jsonb)"
+                ),
+                {"id": legacy_id, "agg": uuid4()},
+            )
+
+        res = await asyncio.to_thread(_run_alembic, "upgrade", "head")
+        assert res.returncode == 0, res.stderr
+
+        async with admin.connect() as conn:
+            columns = {
+                r[0]
+                for r in await conn.execute(
+                    text(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_schema = 'catalog' AND table_name = 'outbox'"
+                    )
+                )
+            }
+            assert {"seq", "trace_id", "attempts", "last_error"} <= columns
+            index_def = (
+                await conn.execute(
+                    text(
+                        "SELECT indexdef FROM pg_indexes "
+                        "WHERE schemaname = 'catalog' AND indexname = 'ix_catalog_outbox_unpublished'"
+                    )
+                )
+            ).scalar_one()
+            assert "(seq)" in index_def and "published_at IS NULL" in index_def
+            legacy = (
+                await conn.execute(
+                    text("SELECT published_at, last_error, attempts FROM catalog.outbox WHERE id = :id"),
+                    {"id": legacy_id},
+                )
+            ).one()
+            assert legacy.published_at is not None
+            assert legacy.last_error == "pre-relay"
+            assert legacy.attempts == 0
+
+        res = await asyncio.to_thread(_run_alembic, "downgrade", "0001_initial_catalog")
+        assert res.returncode == 0, res.stderr
+        async with admin.connect() as conn:
+            columns = {
+                r[0]
+                for r in await conn.execute(
+                    text(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_schema = 'catalog' AND table_name = 'outbox'"
+                    )
+                )
+            }
+            assert columns.isdisjoint({"seq", "trace_id", "attempts", "last_error"})
+
+        res = await asyncio.to_thread(_run_alembic, "upgrade", "head")
+        assert res.returncode == 0, res.stderr
+    finally:
+        await admin.dispose()
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_postgres_outbox_enqueue_persists_trace_id_attempts_and_seq():
+    res_up = await asyncio.to_thread(_run_alembic, "upgrade", "head")
+    assert res_up.returncode == 0, res_up.stderr
+
+    engine = create_async_engine(_catalog_svc_url())
+    session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    aggregate_id = uuid4()
+    try:
+        async with session_factory() as session:
+            outbox = PostgresOutboxRepository(session)
+            await outbox.enqueue(
+                event_type="catalog.event.updated.v1",
+                aggregate_id=aggregate_id,
+                payload={"k": 1},
+                trace_id="trace-xyz",
+            )
+            await outbox.enqueue(
+                event_type="catalog.event.updated.v1",
+                aggregate_id=aggregate_id,
+                payload={"k": 2},
+            )
+            await session.commit()
+
+        async with session_factory() as session:
+            rows = (
+                await session.execute(
+                    text(
+                        "SELECT seq, trace_id, attempts, last_error, published_at "
+                        "FROM catalog.outbox WHERE aggregate_id = :a ORDER BY seq"
+                    ),
+                    {"a": aggregate_id},
+                )
+            ).all()
+        assert [r.trace_id for r in rows] == ["trace-xyz", None]
+        assert all(r.attempts == 0 and r.last_error is None and r.published_at is None for r in rows)
+        assert rows[0].seq < rows[1].seq
+    finally:
+        await engine.dispose()

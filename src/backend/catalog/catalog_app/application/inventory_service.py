@@ -241,6 +241,7 @@ class InventoryService:
                     "previous_capacity": prev_capacity,
                     "new_capacity": updated.capacity,
                 },
+                trace_id=trace_id,
             )
             return updated
 

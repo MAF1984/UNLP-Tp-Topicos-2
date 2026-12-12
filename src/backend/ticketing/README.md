@@ -22,40 +22,28 @@ falta y se devuelve. El verificador es `ticketing_app/infrastructure/adapters/jw
 Gateway: cada servicio tiene la suya) y se inyecta con `create_app(token_verifier=...)`; en los tests se usa con el JWKS
 de `TestJWTFactory`.
 
-## Contrato de `catalog.event.published.v1` (D3)
+## Proyección de Catalog (06-catalog-ticketing-relay)
 
-Ticketing mantiene una proyección local del catálogo (`inventory_section`, `seat`, `zone_inventory`). El consumidor real
-lo entrega Catalog; mientras tanto el adaptador `catalog_seed_fake` carga este mismo mensaje:
+Ticketing mantiene una proyección local del catálogo (`event_sale`, `inventory_section`, `seat`, `zone_inventory`) que
+construye `CatalogEventsHandler` al consumir la cola `ticketing.catalog-events` (bindings `catalog.event.#` y
+`catalog.section.#`), con inbox idempotente, esperas por intento y DLQ. El contrato de los payloads (`published`,
+`cancelled`, `updated`, `capacity_changed`) está en `docs/adr/014-Contrato de eventos de Catalog y su consumo.md` y la capa
+anticorrupción en `ticketing_app/application/catalog_contract.py`.
 
-```json
-{
-  "message_id": "uuid", "type": "catalog.event.published.v1", "version": 1,
-  "occurred_at": "2026-11-22T12:00:00Z", "trace_id": "uuid",
-  "payload": {
-    "event_id": "uuid", "owner_id": "uuid", "currency": "ARS",
-    "limits": {"max_seats_per_order": 6, "max_zone_qty_per_order": 8},
-    "hold_ttl_seconds": 600,
-    "sections": [
-      {"section_id": "uuid", "type": "NUMBERED", "price_minor": 150000,
-       "seats": [{"seat_id": "uuid", "row": "A", "number": 1}]},
-      {"section_id": "uuid", "type": "GENERAL", "price_minor": 80000, "capacity": 500}
-    ]
-  }
-}
-```
-
-- El `section_id` de una sección `GENERAL` es el `zone_id` de `zone_inventory` (y el `section_id` que el cliente envía en
-  `zones[]`).
-- `price_minor` está en unidades menores (centavos). Al crear un hold se guarda una **copia** del precio unitario y la
-  moneda; el total de la orden sale de esa copia, no del catálogo vigente (D4).
-- El mensaje de ejemplo está en `scripts/catalog_event_sample.json`. La siembra es idempotente.
+- `published` → `event_sale` `ON_SALE`, una `inventory_section` por sección, un `seat` por asiento `NUMBERED` y un
+  `zone_inventory` (`capacity = available`) por sección `GENERAL`; el `section_id` de una `GENERAL` es el `zone_id`.
+- `cancelled` → `event_sale` `CANCELLED`: `POST /holds` responde 409 `EVENT_NOT_ON_SALE`; no se borra nada.
+- `capacity_changed` → ajusta la zona preservando `capacity = available + held + sold` (nunca por debajo de lo retenido).
+- Un evento más viejo que el ya aplicado (`occurred_at`) se ignora. `GET /events/{event_id}/availability` y `GET /orders`
+  leen de este esquema.
+- `price_minor` está en centavos. Al crear un hold se guarda una **copia** del precio unitario y la moneda; el total de la
+  orden sale de esa copia, no del catálogo vigente (D4).
 
 ## Comandos (todo en Docker)
 
 ```bash
 docker compose up -d postgres rabbitmq
-docker compose run --rm ticketing alembic upgrade head          # el servicio ya migra al arrancar; esto es para sembrar sin levantarlo
-docker compose run --rm ticketing python -m scripts.seed_catalog  # siembra el evento de ejemplo
+docker compose run --rm ticketing alembic upgrade head          # el servicio ya migra al arrancar
 docker compose run --rm ticketing pytest tests/<archivo>         # tests (base ticketera_test)
 docker compose run --rm ticketing ruff check .
 ```

@@ -132,7 +132,9 @@ scripts\test.bat
 ### 3. Prueba E2E en vivo y colecciones Bruno
 
 ```bash
-# Flujo E2E en vivo contra el stack real (vacía las tablas de negocio de Ticketing y Payments)
+# Flujo E2E en vivo contra el stack real (vacía las tablas de negocio de Ticketing y Payments).
+# No siembra inventario: crea un owner, un evento y sus secciones, lo publica por el Gateway y espera a que
+# Catalog -> RabbitMQ -> Ticketing lo proyecten (GET /events/{id}/availability) antes de comprar.
 
 # macOS, Linux o WSL
 bash scripts/e2e_checkout.sh
@@ -140,6 +142,25 @@ bash scripts/e2e_checkout.sh
 # Git Bash en Windows
 MSYS_NO_PATHCONV=1 bash scripts/e2e_checkout.sh
 ```
+
+**Eventos de Catalog hacia Ticketing (operación).** Al publicar un evento, Catalog lo registra en `catalog.outbox` y su relay lo
+envía a RabbitMQ; Ticketing lo proyecta y queda vendible en segundos (contrato en el [ADR 014](./docs/adr/014-Contrato%20de%20eventos%20de%20Catalog%20y%20su%20consumo.md)).
+
+| Variable | Servicio | Por defecto | Efecto |
+| :--- | :--- | :--- | :--- |
+| `CATALOG_BACKGROUND_ENABLED` | `catalog` | `true` en Compose (ausente = `false`) | Activa el relay del outbox; sin ella Catalog no abre conexión con RabbitMQ y los eventos quedan en el outbox |
+| `RABBITMQ_HOST` / `_PORT` / `_USER` / `_PASSWORD` | `catalog` | `rabbitmq` / `5672` / `guest` / `guest` | Conexión al broker (se reintenta cada 5 s si no está disponible) |
+| `EVENTS_EXCHANGE` | `catalog`, `ticketing`, `payments` | `ticketera.events` | Exchange `topic` compartido |
+| `OUTBOX_RELAY_INTERVAL_S` | `catalog`, `ticketing`, `payments` | `1` | Cadencia del relay |
+
+- **RabbitMQ caído:** publicar, cancelar o editar un evento sigue respondiendo 200 y `/health` de Catalog no cambia; las filas quedan
+  pendientes y se publican en orden al volver el broker.
+- **Mensaje no ruteable:** Catalog publica con `mandatory=True`. Si ninguna cola está enlazada a la routing key (por ejemplo, Ticketing
+  todavía no declaró `ticketing.catalog-events`), la fila **no** se marca como publicada: suma `attempts`, guarda
+  `last_error = 'UNROUTABLE: <routing key>'` y se reintenta cada segundo con un `WARNING`; los eventos siguientes esperan para conservar el
+  orden. Se resuelve solo al declararse la cola. Para inspeccionarlo:
+  `docker compose exec postgres psql -U admin -d ticketera_db -c "SELECT seq, event_type, attempts, last_error FROM catalog.outbox WHERE published_at IS NULL ORDER BY seq"`.
+- Un mensaje inválido para Ticketing se reintenta 5 veces y termina en `ticketing.catalog-events.dlq` (consola de RabbitMQ en `:15672`).
 
 Para explorar y probar las APIs de forma interactiva también se incluyen colecciones ejecutables en [`bruno/01-auth-gateway/`](./bruno/01-auth-gateway/) y [`bruno/02-catalog-events/`](./bruno/02-catalog-events/).
 
@@ -158,7 +179,7 @@ Para explorar y probar las APIs de forma interactiva también se incluyen colecc
 | `web` (ByteTicket) | Flask 3 · Jinja2 · HTMX | `8080` | BFF y demo web para Cliente y Organizador (cookie opaca `HttpOnly`, sin JWT en navegador) |
 | `gateway` | FastAPI | `8000` | Punto único de entrada, validación JWT ES256/JWKS, RBAC, `GET /health` y bitácora HTTP |
 | `identity` | FastAPI · SQLAlchemy 2 | interno (`8001`) | Registro, login, emisión de tokens ES256, JWKS y gestión de roles |
-| `catalog` | FastAPI · SQLAlchemy 2 | interno (`8002`) | Ciclo de vida de eventos (`DRAFT` → `PUBLISHED` → `CANCELLED`), asientos y zonas |
+| `catalog` | FastAPI · SQLAlchemy 2 | interno (`8002`) | Ciclo de vida de eventos (`DRAFT` → `PUBLISHED` → `CANCELLED`), asientos y zonas; publica sus eventos en RabbitMQ (relay del outbox) |
 | `ticketing` | FastAPI · SQLAlchemy 2 | interno (`8000`) | Holds temporales (10 min), órdenes idempotentes, prevención de doble venta y Outbox |
 | `payments` | FastAPI · SQLAlchemy 2 | interno (`8000`) | Procesamiento asíncrono de pagos simulados (`MOCK_GATEWAY_BEHAVIOR`) y compensaciones |
 | `db-roles` | PostgreSQL 16 (one-shot) | — | Aplica de forma idempotente los roles aislados por esquema en cada arranque |
@@ -203,7 +224,7 @@ Para explorar y probar las APIs de forma interactiva también se incluyen colecc
 | **Bitácora de documentación** | [`docs/bitacora.md`](./docs/bitacora.md) | Registro cronológico completo de decisiones, setup, trazabilidad de ADRs, rondas de desarrollo e hitos de la Etapa I. |
 | **Changes archivados (OpenSpec)** | [`openspec/changes/archive/`](./openspec/changes/archive/) | Los 6 *changes* cerrados con `proposal.md`, `design.md`, `tasks.md` y `specs/`: `00-project-bootstrap`, `01-auth-gateway`, `02-catalog-events`, `03-ticketing-checkout`, `04-web` y `05-docker-reproducible`. |
 | **Especificaciones vigentes** | [`openspec/specs/`](./openspec/specs/) | 17 capacidades (*capabilities*) consolidadas en sintaxis EARS y escenarios Given-When-Then. |
-| **Decisiones de Arquitectura (ADRs)** | [`docs/adr/`](./docs/adr/) | 12 ADRs cubriendo microservicios, prevención de doble venta, cola virtual, caché, observabilidad, búsqueda, recomendación, devoluciones, pagos/saga, auth, inventario y RNFs. |
+| **Decisiones de Arquitectura (ADRs)** | [`docs/adr/`](./docs/adr/) | 14 ADRs cubriendo microservicios, prevención de doble venta, cola virtual, caché, observabilidad, búsqueda, recomendación, devoluciones, pagos/saga, auth, inventario, RNFs, stack de observabilidad y contrato de eventos de Catalog. |
 | **APIs y Contratos OpenAPI** | [`docs/api/README.md`](./docs/api/README.md) · [`bruno/`](./bruno/) | Los 4 contratos OpenAPI centralizados (`identity`, `catalog`, `ticketing`, `payments`) validados en CI + colecciones ejecutables de Bruno y script E2E. |
 | **Mockups y Demo Web funcional** | [`docs/mockups/E1-byteticket-mockups.md`](./docs/mockups/E1-byteticket-mockups.md) · [`src/frontend/`](./src/frontend/) | Wireframes, mapa de pantallas/rutas y app BFF **ByteTicket** (Flask 3 + Jinja2 + HTMX + Pico.css) operando contra el Gateway real. |
 | **Calidad y Deuda Técnica** | [`docs/tech-debt/E1-Sonar-tech-debt.md`](./docs/tech-debt/E1-Sonar-tech-debt.md) | Relevamiento histórico de SonarCloud (PR #1 a PR #8) con tablero, gráficos SVG y ejes de remediación. |
@@ -376,7 +397,7 @@ UNLP-Tp-Topicos-2/
 | **Calidad y Deuda Técnica** | [`docs/tech-debt/E1-Sonar-tech-debt.md`](./docs/tech-debt/E1-Sonar-tech-debt.md) · [`sonar-project.properties`](./sonar-project.properties) |
 | **Contratos API y Pruebas** | [`docs/api/README.md`](./docs/api/README.md) · [`identity.openapi.yaml`](./docs/api/identity.openapi.yaml) · [`catalog.openapi.yaml`](./docs/api/catalog.openapi.yaml) · [`ticketing.openapi.yaml`](./docs/api/ticketing.openapi.yaml) · [`payments.openapi.yaml`](./docs/api/payments.openapi.yaml) · [`bruno/`](./bruno/) |
 | **Mockups y Guías de Servicios** | [`docs/mockups/E1-byteticket-mockups.md`](./docs/mockups/E1-byteticket-mockups.md) · [`src/frontend/README.md`](./src/frontend/README.md) · [`src/backend/gateway/README.md`](./src/backend/gateway/README.md) · [`src/backend/ticketing/README.md`](./src/backend/ticketing/README.md) · [`src/backend/payments/README.md`](./src/backend/payments/README.md) |
-| **ADRs — Etapa I (Core)** | [`001 Microservicios`](./docs/adr/001-Arquitectura%20base%20de%20microservicios.md) · [`002 Doble venta`](./docs/adr/002-Prevención%20de%20doble%20venta%20%28idempotencia%20y%20concurrencia%29.md) · [`005 Observabilidad`](./docs/adr/005-Observabilidad,%20bitácora%20de%20solicitudes%20HTTP%20y%20auditoría.md) · [`009 Pagos/Saga/Outbox`](./docs/adr/009-Pagos,%20Saga%20y%20Outbox.md) · [`010 Auth y RBAC`](./docs/adr/010-Autenticación%20y%20autorización.md) · [`011 Inventario`](./docs/adr/011-Modelo%20de%20inventario%20numerado%20y%20no%20numerado.md) |
+| **ADRs — Etapa I (Core)** | [`001 Microservicios`](./docs/adr/001-Arquitectura%20base%20de%20microservicios.md) · [`002 Doble venta`](./docs/adr/002-Prevención%20de%20doble%20venta%20%28idempotencia%20y%20concurrencia%29.md) · [`005 Observabilidad`](./docs/adr/005-Observabilidad,%20bitácora%20de%20solicitudes%20HTTP%20y%20auditoría.md) · [`009 Pagos/Saga/Outbox`](./docs/adr/009-Pagos,%20Saga%20y%20Outbox.md) · [`010 Auth y RBAC`](./docs/adr/010-Autenticación%20y%20autorización.md) · [`011 Inventario`](./docs/adr/011-Modelo%20de%20inventario%20numerado%20y%20no%20numerado.md) · [`014 Eventos de Catalog`](./docs/adr/014-Contrato%20de%20eventos%20de%20Catalog%20y%20su%20consumo.md) |
 | **ADRs — Etapas II y III** | [`003 Sala virtual`](./docs/adr/003-Sala%20de%20espera%20virtual%20para%20eventos%20masivos.md) · [`004 Caché multicapa`](./docs/adr/004-Estrategia%20de%20caché%20multicapa.md) · [`006 Búsqueda FTS`](./docs/adr/006-Búsqueda%20multicriterio.md) · [`007 Recomendaciones`](./docs/adr/007-Sistema%20de%20recomendaciones.md) · [`008 Devoluciones`](./docs/adr/008-Devoluciones.md) · [`012 RNFs y Stress`](./docs/adr/012-Requisitos%20no%20funcionales%20cuantificados.md) · [`013 Observabilidad`](./docs/adr/013-Stack%20de%20agregación%20de%20logs,%20métricas%20y%20dashboard%20de%20observabilidad.md) |
 
 ---
@@ -384,7 +405,7 @@ UNLP-Tp-Topicos-2/
 ## 🎯 Roadmap del Proyecto
 
 - ✅ **Etapa I — Core del Negocio:** Microservicios base, Auth ES256/RBAC, Catálogo numerado/general, Checkout con holds/locks/idempotencia, Saga de pagos vía RabbitMQ + Outbox, Bitácora HTTP, Demo Web ByteTicket y entorno Docker 100% reproducible.
-- 🔜 **Etapa II — Caché e Inteligencia:** Estrategia de caché multicapa Look-Aside en Redis con invalidación reactiva (ADR 004), relay de eventos de Catalog a Ticketing y motor de recomendaciones (ADR 007).
+- 🔜 **Etapa II — Caché e Inteligencia:** Estrategia de caché multicapa Look-Aside en Redis con invalidación reactiva (ADR 004) y motor de recomendaciones (ADR 007). El relay de eventos de Catalog a Ticketing ya está activo (ADR 014).
 - 🔜 **Etapa III — Escalabilidad y Resiliencia:** Sala de espera virtual FIFO (ADR 003), devoluciones con saga (ADR 008), búsqueda multicriterio FTS (ADR 006), frontend definitivo y stress test (ADR 012).
 
 ---

@@ -26,3 +26,5 @@
 - Negativas / riesgos: calidad limitada frente a un modelo de ML; cold start; las recomendaciones pueden quedar levemente desactualizadas.
 
 **Criterio de verificación:** (1) un usuario con compras de un mismo tipo recibe mayoría de ese tipo; (2) un usuario sin historial recibe los populares; (3) con Recommendation detenido, la home sigue cargando; (4) procesar dos veces un mismo evento no altera los puntajes; (5) un usuario con la personalización desactivada recibe solo populares; (6) nunca se recomiendan eventos pasados, cancelados o ya comprados.
+
+**Nota (06-catalog-ticketing-relay):** el contrato de `catalog.event.published.v1` y `catalog.event.cancelled.v1` queda confirmado en el ADR 014 (snapshot del evento con `title`, `category`, `owner_id`, `participants`, `starts_at` y `status`, más `sections` en `published`); `catalog.event.updated.v1` mantiene al día categoría y participantes. Recommendation debe tomar su propia cola enlazada a `catalog.event.#`; los eventos anteriores a que exista esa cola no se reenvían (replay fuera de alcance).

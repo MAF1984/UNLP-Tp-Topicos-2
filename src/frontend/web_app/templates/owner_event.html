@@ -45,7 +45,7 @@
   <button type="submit">Publicar evento</button>
 </form>
 {% elif event.status == "PUBLISHED" %}
-<p role="status">El evento está publicado en el catálogo. La venta de entradas todavía no está habilitada: requiere sembrar el inventario en Ticketing (limitación de esta demo, ver el README).</p>
+<p role="status">El evento está publicado en el catálogo. Catalog lo envía a Ticketing y la venta de entradas se habilita en unos segundos, sin pasos manuales.</p>
 {% else %}
 <p>El evento está cancelado.</p>
 {% endif %}

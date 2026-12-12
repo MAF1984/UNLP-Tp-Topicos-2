@@ -1,5 +1,5 @@
 """Tareas de fondo de Ticketing (D7, D9, D10, D12): relay del Outbox, reintento acotado del pago, job de expiración y
-consumidor de los eventos de Payments. Se activan con TICKETING_BACKGROUND_ENABLED=true (alias heredado:
+consumidores de los eventos de Payments y de Catalog. Se activan con TICKETING_BACKGROUND_ENABLED=true (alias heredado:
 OUTBOX_RELAY_ENABLED)."""
 
 import asyncio
@@ -9,9 +9,10 @@ import os
 
 import aio_pika
 
+from ticketing_app.application.catalog_events_handler import CONSUMER as CATALOG_CONSUMER
 from ticketing_app.application.event_consumer import RetryPolicy
 from ticketing_app.application.outbox_relay import OutboxRelay
-from ticketing_app.application.payment_events_handler import CONSUMER
+from ticketing_app.application.payment_events_handler import CONSUMER as PAYMENTS_CONSUMER
 from ticketing_app.infrastructure.adapters.rabbitmq_consumer import RabbitMQConsumer
 from ticketing_app.infrastructure.adapters.rabbitmq_publisher import RabbitMQPublisher
 from ticketing_app.infrastructure.adapters.rabbitmq_topology import (
@@ -38,12 +39,13 @@ def background_enabled() -> bool:
 class BackgroundTasks:
     """Supervisa las tareas de fondo: si RabbitMQ no está disponible reintenta la conexión sin tumbar el servicio."""
 
-    def __init__(self, uow_factory, clock, retry_service, expiration_service, events_handler):
+    def __init__(self, uow_factory, clock, retry_service, expiration_service, events_handler, catalog_handler):
         self._uow_factory = uow_factory
         self._clock = clock
         self._retry = retry_service
         self._expiration = expiration_service
         self._events = events_handler
+        self._catalog = catalog_handler
         self._stop = asyncio.Event()
         self._task: asyncio.Task | None = None
 
@@ -64,10 +66,17 @@ class BackgroundTasks:
                     channel = await connection.channel(publisher_confirms=True)
                     exchange = os.getenv("EVENTS_EXCHANGE", DEFAULT_EXCHANGE)
                     await declare_topology(channel, exchange, TICKETING_CONSUMERS)
-                    consumer = RabbitMQConsumer(
-                        channel, TICKETING_CONSUMERS[0], CONSUMER, self._uow_factory, self._events.handle, RetryPolicy()
-                    )
-                    await consumer.start()
+                    handlers = {  # inbox del consumidor -> handler
+                        PAYMENTS_CONSUMER: self._events.handle,
+                        CATALOG_CONSUMER: self._catalog.handle,
+                    }
+                    consumers = []
+                    for spec in TICKETING_CONSUMERS:
+                        consumer = RabbitMQConsumer(
+                            channel, spec, spec.inbox, self._uow_factory, handlers[spec.inbox], RetryPolicy()
+                        )
+                        await consumer.start()
+                        consumers.append(consumer)
                     relay = OutboxRelay(self._uow_factory, RabbitMQPublisher(channel, exchange), self._clock)
                     logger.info("Ticketing: relay, reintento de pagos, expiración y consumidor activos (%s)", exchange)
                     await asyncio.gather(
@@ -77,7 +86,8 @@ class BackgroundTasks:
                             self._stop, interval=float(os.getenv("EXPIRATION_INTERVAL_S", "30"))
                         ),
                     )
-                    await consumer.stop()
+                    for consumer in consumers:
+                        await consumer.stop()
             except Exception:  # noqa: BLE001 - se reintenta la conexión
                 logger.exception("Relay del Outbox sin conexión a RabbitMQ; reintento en 5 s")
                 with contextlib.suppress(TimeoutError):

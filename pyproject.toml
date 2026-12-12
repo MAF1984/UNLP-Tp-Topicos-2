@@ -61,7 +61,6 @@ known-third-party = ["alembic"]
 "**/tests/**" = ["E501"]
 # Adaptadores con SQL embebido: las sentencias largas se leen mejor en una sola línea
 "**/adapters/postgres/**" = ["E501"]
-"**/adapters/catalog_seed_fake.py" = ["E501"]
 
 [tool.importlinter]
 root_packages = ["gateway_app", "identity_app", "catalog_app", "ticketing_app", "payments_app", "web_app"]
@@ -106,13 +105,13 @@ forbidden_modules = ["identity_app.infrastructure", "fastapi", "starlette", "sql
 name = "Catalog domain sin dependencias de frameworks"
 type = "forbidden"
 source_modules = ["catalog_app.domain"]
-forbidden_modules = ["fastapi", "starlette", "sqlalchemy", "sqlmodel", "httpx", "jwt", "argon2"]
+forbidden_modules = ["fastapi", "starlette", "sqlalchemy", "sqlmodel", "httpx", "jwt", "argon2", "asyncpg", "aio_pika"]
 
 [[tool.importlinter.contracts]]
 name = "Catalog application sin dependencias de infrastructure"
 type = "forbidden"
 source_modules = ["catalog_app.application"]
-forbidden_modules = ["catalog_app.infrastructure", "fastapi", "starlette", "sqlalchemy", "sqlmodel"]
+forbidden_modules = ["catalog_app.infrastructure", "fastapi", "starlette", "sqlalchemy", "sqlmodel", "asyncpg", "aio_pika"]
 
 [[tool.importlinter.contracts]]
 name = "Ticketing domain sin dependencias de frameworks"

@@ -146,8 +146,16 @@ services:
       IDENTITY_SERVICE_URL: ${IDENTITY_SERVICE_URL:-http://identity:8001}
       JWT_ISSUER: ${JWT_ISSUER:-ticketera-identity}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-ticketera-api}
+      CATALOG_BACKGROUND_ENABLED: "true"
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
+      EVENTS_EXCHANGE: ${EVENTS_EXCHANGE:-ticketera.events}
     depends_on:
       postgres:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8002/health"]

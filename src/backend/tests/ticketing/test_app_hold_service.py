@@ -303,3 +303,64 @@ async def test_un_hold_sin_orden_se_sigue_pudiendo_liberar(service, db):
     hold = await service.create_hold(ALICE, event_id=EVENT, seat_ids=db.seats[:1], zones=())
     released = await service.release_hold(ALICE, hold.hold_id, expected_version=1)
     assert released.status == HoldStatus.RELEASED
+
+
+# --------------------------------------------------------------------------- eventos cancelados (design D9)
+def _set_sale(db, status, event_id=EVENT):
+    from datetime import UTC, datetime
+
+    from ticketing_app.application.ports import EventSale, EventSaleStatus
+
+    db.event_sales[event_id] = EventSale(event_id, EventSaleStatus(status), datetime(2026, 12, 1, tzinfo=UTC))
+
+
+@pytest.mark.asyncio
+async def test_un_evento_cancelado_rechaza_holds_sin_tocar_el_inventario(service, db):
+    """
+    GIVEN un evento con event_sale CANCELLED y un asiento y una zona libres
+    WHEN un cliente intenta crear un hold
+    THEN lanza EventNotOnSale, no crea hold ni consume inventario
+    """
+    from ticketing_app.domain.errors import EventNotOnSale
+
+    _set_sale(db, "CANCELLED")
+    with pytest.raises(EventNotOnSale):
+        await service.create_hold(ALICE, event_id=EVENT, seat_ids=db.seats[:1], zones=[(db.zone, 2)])
+
+    assert db.holds == {} and db.seat_active == {} and db.zone_available[db.zone] == 10
+
+
+@pytest.mark.asyncio
+async def test_un_evento_en_venta_o_sin_event_sale_admite_holds(service, db):
+    """
+    GIVEN un evento ON_SALE y otro sin fila de event_sale (inventario sembrado a mano)
+    WHEN se crea un hold en cada uno
+    THEN ambos se crean (sin event_sale el comportamiento anterior no cambia)
+    """
+    _set_sale(db, "ON_SALE")
+    assert (await service.create_hold(ALICE, event_id=EVENT, seat_ids=db.seats[:1], zones=())).status == HoldStatus.HELD
+
+    other_event, other_seat = uuid.uuid4(), SeatId.new()
+    db.add_seat(other_event, other_seat, 1500)
+    assert (await service.create_hold(ALICE, event_id=other_event, seat_ids=[other_seat], zones=())).status == HoldStatus.HELD
+
+
+@pytest.mark.asyncio
+async def test_un_hold_previo_a_la_cancelacion_sigue_su_curso_y_crea_la_orden(service, db, clock):
+    """
+    GIVEN un hold HELD vigente y el evento cancelado después
+    WHEN el cliente crea la orden con ese hold
+    THEN la orden se crea con el flujo normal de pago y el hold sigue HELD
+    """
+    from tests.ticketing.fakes_ticketing import FakePaymentsClient
+    from ticketing_app.application.order_service import OrderService
+
+    hold = await service.create_hold(ALICE, event_id=EVENT, seat_ids=db.seats[:1], zones=())
+    _set_sale(db, "CANCELLED")
+    payments = FakePaymentsClient(db)
+    payments.script.append({"payment_id": "pay-1", "status": "UNKNOWN"})
+
+    result = await OrderService(lambda: FakeUnitOfWork(db, clock), payments, clock).create_order(ALICE, hold.hold_id)
+
+    assert result.body["order_id"]
+    assert db.holds[hold.hold_id].status == HoldStatus.HELD

@@ -156,3 +156,33 @@ async def test_cuerpo_invalido_y_hold_vacio_responden_422_con_envelope(client):
     """
     assert_error(await post_hold(client, {"seat_ids": [str(uuid.uuid4())]}), 422, "VALIDATION_ERROR")
     assert_error(await post_hold(client, {"event_id": str(uuid.uuid4())}), 422, "VALIDATION_ERROR")
+
+
+@pytest.mark.asyncio
+async def test_post_holds_sobre_un_evento_cancelado_responde_409_event_not_on_sale(make_app, engine):
+    """
+    GIVEN un evento con un asiento libre y event_sale CANCELLED
+    WHEN un cliente envía POST /holds sobre ese asiento
+    THEN responde 409 EVENT_NOT_ON_SALE y el asiento sigue sin asignación
+    """
+    from sqlalchemy import text
+
+    event = await seed_event(engine, make_event(seats=("A1",)))
+    async with engine.begin() as conn:  # la proyección ya dejó el evento ON_SALE: lo cancela Catalog
+        await conn.execute(text("UPDATE event_sale SET status = 'CANCELLED' WHERE event_id = :e"), {"e": event.event_id})
+    async with open_client(make_app()) as client:
+        resp = await post_hold(client, hold_payload(event, seats=("A1",)))
+
+    assert_error(resp, 409, "EVENT_NOT_ON_SALE")
+    assert await scalar(engine, "SELECT count(*) FROM hold") == 0
+    assert await scalar(engine, "SELECT count(*) FROM seat_allocation") == 0
+
+
+@pytest.mark.asyncio
+async def test_post_holds_sobre_un_evento_en_venta_responde_201(make_app, engine):
+    event = await seed_event(engine, make_event(seats=("A1",)))
+    assert await scalar(engine, "SELECT status FROM event_sale WHERE event_id = :e", e=event.event_id) == "ON_SALE"
+    async with open_client(make_app()) as client:
+        resp = await post_hold(client, hold_payload(event, seats=("A1",)))
+
+    assert resp.status_code == 201, resp.text

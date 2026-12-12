@@ -15,6 +15,7 @@ from catalog_app.domain.entities import (
     EventStatus,
     ParticipantData,
     Role,
+    RowSpec,
     SectionType,
     VenueData,
 )
@@ -252,3 +253,194 @@ async def test_visibility_rules_public_vs_owner():
 
     assert (await event_svc.get_event(event_id=draft.id, actor=owner)).id == draft.id
     assert (await event_svc.get_event(event_id=draft.id, actor=admin)).id == draft.id
+
+
+# --- catalog-event-relay: payloads enriquecidos, trace_id y catalog.event.updated.v1 -----------------------------
+
+
+async def _mixed_published_event(event_svc, inv_svc, owner, *, trace_id="t-pub"):
+    starts, ends = _future_dates()
+    event = await event_svc.create_event(
+        actor=owner,
+        title="Rock Fest",
+        description="Desc",
+        category="MUSIC",
+        starts_at=starts,
+        ends_at=ends,
+        venue=_sample_venue(),
+        participants=[ParticipantData(name="Los Rockeros", role="ARTIST")],
+    )
+    numbered = await inv_svc.add_section(
+        actor=owner,
+        event_id=event.id,
+        name="Platea",
+        section_type=SectionType.NUMBERED,
+        price_cents=150000,
+        rows=[RowSpec(row_label="A", count=3)],
+    )
+    general = await inv_svc.add_section(
+        actor=owner,
+        event_id=event.id,
+        name="Campo",
+        section_type=SectionType.GENERAL,
+        price_cents=80000,
+        capacity=500,
+    )
+    await event_svc.publish_event(actor=owner, event_id=event.id, trace_id=trace_id)
+    return event, numbered, general
+
+
+def _only(outbox, event_type):
+    return [e for e in outbox.events if e["event_type"] == event_type]
+
+
+@pytest.mark.asyncio
+async def test_publish_enqueues_full_contract_payload_with_seats_and_trace_id():
+    from tests.shared.catalog_event_contract import PUBLISHED, assert_valid_catalog_payload
+
+    event_svc, inv_svc, _, outbox = _build_services()
+    owner = Actor(user_id=uuid4(), role=Role.EVENT_OWNER)
+
+    event, numbered, general = await _mixed_published_event(event_svc, inv_svc, owner)
+
+    (entry,) = _only(outbox, PUBLISHED)
+    payload = entry["payload"]
+    assert_valid_catalog_payload(PUBLISHED, payload)
+    assert entry["trace_id"] == "t-pub"
+    assert payload["status"] == "PUBLISHED"
+    assert payload["owner_id"] == str(owner.user_id)
+    assert payload["participants"] == [{"name": "Los Rockeros", "role": "ARTIST"}]
+    assert payload["description"] == "Desc" and payload["venue_city"] == "La Plata"
+    by_id = {s["section_id"]: s for s in payload["sections"]}
+    assert [s["number"] for s in by_id[str(numbered.id)]["seats"]] == [1, 2, 3]
+    assert {s["row"] for s in by_id[str(numbered.id)]["seats"]} == {"A"}
+    assert "seats" not in by_id[str(general.id)]
+
+
+@pytest.mark.asyncio
+async def test_cancel_enqueues_snapshot_payload_with_trace_id():
+    from tests.shared.catalog_event_contract import CANCELLED, assert_valid_catalog_payload
+
+    event_svc, inv_svc, _, outbox = _build_services()
+    owner = Actor(user_id=uuid4(), role=Role.EVENT_OWNER)
+    event, _, _ = await _mixed_published_event(event_svc, inv_svc, owner)
+
+    await event_svc.cancel_event(actor=owner, event_id=event.id, trace_id="t-can")
+
+    (entry,) = _only(outbox, CANCELLED)
+    assert_valid_catalog_payload(CANCELLED, entry["payload"])
+    assert entry["trace_id"] == "t-can"
+    assert entry["payload"]["status"] == "CANCELLED"
+    assert entry["payload"]["previous_status"] == "PUBLISHED"
+
+
+@pytest.mark.asyncio
+async def test_update_published_event_enqueues_updated_with_changed_fields():
+    from tests.shared.catalog_event_contract import UPDATED, assert_valid_catalog_payload
+
+    event_svc, inv_svc, _, outbox = _build_services()
+    owner = Actor(user_id=uuid4(), role=Role.EVENT_OWNER)
+    event, _, _ = await _mixed_published_event(event_svc, inv_svc, owner)
+
+    await event_svc.update_event(
+        actor=owner, event_id=event.id, title="Rock Fest 2027", category="MUSIC", trace_id="t-upd"
+    )
+
+    (entry,) = _only(outbox, UPDATED)
+    assert_valid_catalog_payload(UPDATED, entry["payload"])
+    assert entry["payload"]["title"] == "Rock Fest 2027"
+    assert entry["payload"]["changed_fields"] == ["title"]
+    assert entry["payload"]["status"] == "PUBLISHED"
+    assert (entry["payload"]["description"], entry["payload"]["venue_city"]) == ("Desc", "La Plata")
+    assert entry["trace_id"] == "t-upd"
+
+
+@pytest.mark.asyncio
+async def test_update_published_event_reports_every_changed_field():
+    from tests.shared.catalog_event_contract import UPDATED
+
+    event_svc, inv_svc, _, outbox = _build_services()
+    owner = Actor(user_id=uuid4(), role=Role.EVENT_OWNER)
+    event, _, _ = await _mixed_published_event(event_svc, inv_svc, owner)
+
+    await event_svc.update_event(
+        actor=owner,
+        event_id=event.id,
+        description="Nueva",
+        category="THEATER",
+        participants=[ParticipantData(name="Otro", role="ARTIST")],
+    )
+
+    (entry,) = _only(outbox, UPDATED)
+    assert sorted(entry["payload"]["changed_fields"]) == ["category", "description", "participants"]
+
+
+@pytest.mark.asyncio
+async def test_update_draft_event_enqueues_nothing():
+    event_svc, _, _, outbox = _build_services()
+    owner = Actor(user_id=uuid4(), role=Role.EVENT_OWNER)
+    starts, ends = _future_dates()
+    event = await event_svc.create_event(
+        actor=owner, title="Borrador", description="", category="MUSIC",
+        starts_at=starts, ends_at=ends, venue=_sample_venue(),
+    )
+
+    await event_svc.update_event(actor=owner, event_id=event.id, title="Borrador 2")
+
+    assert outbox.events == []
+
+
+@pytest.mark.asyncio
+async def test_update_published_event_without_changes_enqueues_no_updated():
+    from tests.shared.catalog_event_contract import UPDATED
+
+    event_svc, inv_svc, _, outbox = _build_services()
+    owner = Actor(user_id=uuid4(), role=Role.EVENT_OWNER)
+    event, _, _ = await _mixed_published_event(event_svc, inv_svc, owner)
+
+    await event_svc.update_event(actor=owner, event_id=event.id, title="Rock Fest", category="MUSIC")
+
+    assert _only(outbox, UPDATED) == []
+
+
+@pytest.mark.asyncio
+async def test_capacity_changed_carries_trace_id():
+    event_svc, inv_svc, _, outbox = _build_services()
+    owner = Actor(user_id=uuid4(), role=Role.EVENT_OWNER)
+    event, _, general = await _mixed_published_event(event_svc, inv_svc, owner)
+
+    await inv_svc.update_section(
+        actor=owner, event_id=event.id, section_id=general.id, capacity=650, trace_id="t-cap"
+    )
+
+    (entry,) = _only(outbox, "catalog.section.capacity_changed.v1")
+    assert entry["trace_id"] == "t-cap"
+
+
+@pytest.mark.asyncio
+async def test_updated_reports_the_new_description_in_the_payload():
+    from tests.shared.catalog_event_contract import UPDATED
+
+    event_svc, inv_svc, _, outbox = _build_services()
+    owner = Actor(user_id=uuid4(), role=Role.EVENT_OWNER)
+    event, _, _ = await _mixed_published_event(event_svc, inv_svc, owner)
+
+    await event_svc.update_event(actor=owner, event_id=event.id, description="Nueva descripción")
+
+    (entry,) = _only(outbox, UPDATED)
+    assert entry["payload"]["changed_fields"] == ["description"]
+    assert entry["payload"]["description"] == "Nueva descripción"
+
+
+@pytest.mark.asyncio
+async def test_cancelled_payload_keeps_the_previous_shape():
+    from tests.shared.catalog_event_contract import CANCELLED
+
+    event_svc, inv_svc, _, outbox = _build_services()
+    owner = Actor(user_id=uuid4(), role=Role.EVENT_OWNER)
+    event, _, _ = await _mixed_published_event(event_svc, inv_svc, owner)
+
+    await event_svc.cancel_event(actor=owner, event_id=event.id)
+
+    (entry,) = _only(outbox, CANCELLED)
+    assert "description" not in entry["payload"] and "venue_city" not in entry["payload"]

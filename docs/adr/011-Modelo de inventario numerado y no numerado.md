@@ -1,6 +1,6 @@
 ## ADR 011: Modelo de inventario numerado y no numerado
 
-**Estado:** Aceptado (rev. 2 — alineado con `02-catalog-events`) · **Fecha:** 23/11/2026 · **Etapa:** I
+**Estado:** Aceptado (rev. 3 — alineado con `06-catalog-ticketing-relay`; rev. 2 con `02-catalog-events`) · **Fecha:** 23/11/2026 · **Etapa:** I
 
 **Drivers:** el enunciado exige dos modalidades de ticket (con asiento específico y por zona) con reglas de negocio distintas; el mecanismo de unicidad del ADR 002 depende de este modelo.
 
@@ -17,7 +17,7 @@
 1. **Límite entre Catalog y Ticketing (rev. 2):**
    - **En Catalog (`schema="catalog"`):** fuente de verdad de la definición del evento y su inventario base: `inventory_sections` (tipo `NUMBERED` o `GENERAL`, precio en centavos, moneda ISO-4217, `capacity`, `max_per_order`) y `seats` (solo `NUMBERED`: sección, fila, número y coordenadas `coord_x`/`coord_y`, generados por definición de filas hasta 5000 asientos por sección). Al publicar el evento (`DRAFT -> PUBLISHED`), el layout numerado queda inmutable (`LAYOUT_IMMUTABLE`) y Catalog registra `catalog.event.published.v1` en `catalog.outbox`.
    - **En Ticketing (`schema="ticketing"`, `03-ticketing`):** fuente de verdad del estado transaccional de ventas: `seat_allocation`, `zone_inventory` (disponibilidad vendible sincronizada desde Catalog), `zone_hold`, órdenes y tickets. Ningún servicio accede al esquema del otro (ADR 001).
-   - **Limitación temporal de Etapa I (`02-catalog-events`):** antes de integrar `03-ticketing`, Catalog valida `capacity >= max(1, min_required_capacity)` con `min_required_capacity = 0` y emite `catalog.section.capacity_changed.v1` en `catalog.outbox`; una vez integrado Ticketing, la validación contra `held + sold` se coordina con el estado transaccional.
+   - **Sincronización (rev. 3):** Catalog publica el inventario por eventos (`catalog.event.published.v1` incluye las secciones y los asientos; `catalog.section.capacity_changed.v1` los cambios de capacidad; ver ADR 014) y Ticketing lo proyecta en su esquema. Se retira la limitación temporal de la rev. 2: Catalog sigue validando solo `capacity >= max(1, min_required_capacity)` con `min_required_capacity = 0`, porque no conoce el estado transaccional, y es Ticketing quien aplica el cambio respetando lo retenido y vendido.
 2. **Reglas por modalidad:**
 
 | Aspecto | Numerada | No numerada (zona) |
@@ -37,7 +37,7 @@ Se aplican límites por orden y por usuario y evento (configurables) como medida
    - Orden: `PENDING_PAYMENT` → `PAID`, `FAILED`, `EXPIRED` o `FAILED_LATE_PAYMENT`.
    - Ticket: `ISSUED` → `USED` o `REFUND_IN_PROGRESS` → `REFUNDED`.
 4. **Interfaz común:** Ticketing expone `reserve`, `confirm` y `release`, y resuelve la modalidad mediante una estrategia por tipo de sección. La UI y las demás capas no conocen la diferencia.
-5. **Capacidad:** el owner puede cambiar la capacidad de una zona durante la venta, pero nunca por debajo de lo retenido y vendido. Invariante: `capacity = available + held + sold`.
+5. **Capacidad:** el owner puede cambiar la capacidad de una zona durante la venta. Invariante: `capacity = available + held + sold`. Como el evento llega después de que Catalog aceptó el cambio, Ticketing no puede rechazarlo: aplica `capacity = max(new_capacity, held + sold)` y `available = capacity - (held + sold)` en una sola sentencia, de modo que **nunca queda por debajo de lo retenido y vendido** (si el pedido es menor, `capacity = held + sold`, `available = 0` y se registra un `WARNING`). Validar el rechazo de forma síncrona o compensar hacia Catalog queda como mejora futura.
 
 **Implicancias:**
 
