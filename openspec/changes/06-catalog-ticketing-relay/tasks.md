@@ -49,7 +49,7 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose run --rm <servicio>
 
 ## 8. Gateway
 
-- [ ] 8.1 Tests en rojo de la tabla de rutas (`tests/gateway`): `GET /events/{event_id}/availability` público a `ticketing`, `GET /orders` solo `client`, `GET /events/{event_id}` y `/events/{event_id}/sections` siguen en `catalog`; agregar las dos filas en `route_table.py` y verificar en verde junto con la suite del Gateway.
+- [x] 8.1 Tests en rojo de la tabla de rutas (`tests/gateway`): `GET /events/{event_id}/availability` público a `ticketing`, `GET /orders` solo `client`, `GET /events/{event_id}` y `/events/{event_id}/sections` siguen en `catalog`; agregar las dos filas en `route_table.py` y verificar en verde junto con la suite del Gateway.
 
 ## 9. Retiro de la siembra manual y e2e
 

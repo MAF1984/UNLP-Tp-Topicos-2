@@ -19,6 +19,7 @@ PURCHASE_ROUTES = [
     ("DELETE", f"/holds/{HOLD_ID}"),
     ("POST", "/orders"),
     ("GET", f"/orders/{ORDER_ID}"),
+    ("GET", "/orders"),
 ]
 
 
@@ -51,16 +52,21 @@ def test_la_tabla_de_rutas_declara_las_compras_solo_para_client_hacia_ticketing(
     """
     GIVEN la tabla de rutas del Gateway
     WHEN se buscan las rutas de Ticketing
-    THEN son exactamente POST /holds, DELETE /holds/{hold_id}, POST /orders y GET /orders/{order_id},
-         privadas, solo para el rol client y con destino ticketing; no hay rutas de Payments
+    THEN son las de compra y lectura propias: POST /holds, DELETE /holds/{hold_id}, POST /orders, GET /orders y
+         GET /orders/{order_id}, privadas y solo para el rol client, más la lectura pública
+         GET /events/{event_id}/availability; todas con destino ticketing y sin rutas de Payments
     """
     rows = {(p.method, p.template): p for p in ROUTE_TABLE if p.upstream == "ticketing"}
     assert set(rows) == {
         ("POST", "/holds"),
         ("DELETE", "/holds/{hold_id}"),
         ("POST", "/orders"),
+        ("GET", "/orders"),
         ("GET", "/orders/{order_id}"),
+        ("GET", "/events/{event_id}/availability"),
     }
+    availability = rows.pop(("GET", "/events/{event_id}/availability"))
+    assert availability.public and availability.allowed_roles == frozenset()
     assert all(not p.public and p.allowed_roles == frozenset({"client"}) for p in rows.values())
     assert not [p for p in ROUTE_TABLE if p.upstream == "payments" or "/payments" in p.template or "webhook" in p.template]
 
@@ -156,3 +162,63 @@ def test_ticketing_tiene_un_timeout_mayor_que_el_de_identity():
     """
     proxy = HttpxUpstreamProxy()
     assert proxy.timeout_for("ticketing") == 10.0 and proxy.timeout_for("identity") == 5.0
+
+
+@pytest.mark.asyncio
+async def test_la_disponibilidad_es_publica_y_va_a_ticketing_sin_jwt():
+    """
+    GIVEN un visitante anónimo
+    WHEN invoca GET /events/{event_id}/availability?include=seats
+    THEN el Gateway lo reenvía a ticketing sin exigir JWT, con el mismo path y query
+    """
+    factory, proxy = TestJWTFactory(), RecordingProxy(status_code=200)
+    event_id = str(uuid.uuid4())
+    async with gateway_client(make_app(factory, proxy)) as client:
+        resp = await client.get(f"/events/{event_id}/availability?include=seats", headers={"X-User-Id": "falso"})
+
+    assert resp.status_code == 200
+    call = proxy.calls[0]
+    assert (call["upstream"], call["method"], call["path"], call["query"]) == (
+        "ticketing", "GET", f"/events/{event_id}/availability", "include=seats")
+    assert not [k for k in call["headers"] if k.lower().startswith("x-user-")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("path", "upstream"),
+    [("", "catalog"), ("/sections", "catalog"), ("/sections/" + str(uuid.uuid4()) + "/seats", "catalog")],
+)
+async def test_las_rutas_de_catalog_con_el_mismo_prefijo_siguen_en_catalog(path, upstream):
+    """
+    GIVEN el prefijo /events/{event_id} que comparten Catalog y la disponibilidad de Ticketing
+    WHEN un visitante pide el detalle, las secciones o los asientos del evento
+    THEN el Gateway las reenvía a catalog, no a ticketing
+    """
+    factory, proxy = TestJWTFactory(), RecordingProxy(status_code=200)
+    event_id = str(uuid.uuid4())
+    async with gateway_client(make_app(factory, proxy)) as client:
+        await client.get(f"/events/{event_id}{path}")
+
+    assert [c["upstream"] for c in proxy.calls] == [upstream]
+
+
+@pytest.mark.asyncio
+async def test_el_listado_de_ordenes_solo_llega_a_ticketing_con_rol_client():
+    """
+    GIVEN GET /orders
+    WHEN lo invoca un event_owner y luego un client
+    THEN el primero recibe 403 sin contactar a Ticketing; el segundo se reenvía con su Authorization y sin X-User-*
+    """
+    factory, proxy = TestJWTFactory(), RecordingProxy(status_code=200)
+    async with gateway_client(make_app(factory, proxy)) as client:
+        owner = await client.get("/orders", headers={"Authorization": f"Bearer {factory.mint(role='event_owner')}"})
+        assert owner.status_code == 403 and proxy.calls == []
+        token = factory.mint(role="client")
+        ok = await client.get("/orders?page=2&status=PAID",
+                              headers={"Authorization": f"Bearer {token}", "X-User-Role": "admin"})
+
+    assert ok.status_code == 200
+    call = proxy.calls[0]
+    assert (call["upstream"], call["path"], call["query"]) == ("ticketing", "/orders", "page=2&status=PAID")
+    sent = {k.lower(): v for k, v in call["headers"].items()}
+    assert sent["authorization"] == f"Bearer {token}" and not [k for k in sent if k.startswith("x-user-")]
