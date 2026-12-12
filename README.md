@@ -212,7 +212,7 @@ Para explorar y probar las APIs de forma interactiva también se incluyen colecc
 | # | Requisito | Estado | Evidencia |
 | :-: | :--- | :-: | :--- |
 | 1 | `CONTRIBUTE.md` con flujo de trabajo (feature branch, tests, CI) | ✅ | [`CONTRIBUTE.md`](./CONTRIBUTE.md) · [`.github/workflows/pr-pipeline.yml`](./.github/workflows/pr-pipeline.yml) |
-| 2 | Changes archivados con specs, design y tasks | ✅ | 6 changes en [`openspec/changes/archive/`](./openspec/changes/archive/), cada uno con `proposal.md`, `specs/`, `design.md` y `tasks.md` |
+| 2 | Changes archivados con specs, design y tasks | ✅ | 8 changes en [`openspec/changes/archive/`](./openspec/changes/archive/), cada uno con `proposal.md`, `specs/`, `design.md` y `tasks.md` |
 | 3 | Mockups, APIs funcionales y tests de unidad | ✅ | Mockups: [`docs/mockups/`](./docs/mockups/E1-byteticket-mockups.md) · APIs: [`docs/api/`](./docs/api/README.md), [`bruno/`](./bruno/) y `scripts/e2e_checkout.sh` · Demo: [`src/frontend/`](./src/frontend/) · Tests: `src/backend/tests/` y `src/frontend/tests/` (se corren con `scripts/test.sh` o `scripts\test.bat`) |
 | 4 | Bitácora de documentación | ✅ | [`docs/bitacora.md`](./docs/bitacora.md) |
 
@@ -222,7 +222,7 @@ Para explorar y probar las APIs de forma interactiva también se incluyen colecc
 | :--- | :--- | :--- |
 | **Flujo de trabajo y CI** | [`CONTRIBUTE.md`](./CONTRIBUTE.md) | Metodología SDD, ramas protegidas, sistema de carriles (*Lanes*), Conventional Commits, política de IA y pipeline CI/CD. |
 | **Bitácora de documentación** | [`docs/bitacora.md`](./docs/bitacora.md) | Registro cronológico completo de decisiones, setup, trazabilidad de ADRs, rondas de desarrollo e hitos de la Etapa I. |
-| **Changes archivados (OpenSpec)** | [`openspec/changes/archive/`](./openspec/changes/archive/) | Los 6 *changes* cerrados con `proposal.md`, `design.md`, `tasks.md` y `specs/`: `00-project-bootstrap`, `01-auth-gateway`, `02-catalog-events`, `03-ticketing-checkout`, `04-web` y `05-docker-reproducible`. |
+| **Changes archivados (OpenSpec)** | [`openspec/changes/archive/`](./openspec/changes/archive/) | Los 8 *changes* cerrados con `proposal.md`, `design.md`, `tasks.md` y `specs/`: `00-project-bootstrap`, `01-auth-gateway`, `02-catalog-events`, `03-ticketing-checkout`, `04-web`, `05-docker-reproducible`, `06-catalog-ticketing-relay` y `09-observability-logs-dashboard`. |
 | **Especificaciones vigentes** | [`openspec/specs/`](./openspec/specs/) | 17 capacidades (*capabilities*) consolidadas en sintaxis EARS y escenarios Given-When-Then. |
 | **Decisiones de Arquitectura (ADRs)** | [`docs/adr/`](./docs/adr/) | 14 ADRs cubriendo microservicios, prevención de doble venta, cola virtual, caché, observabilidad, búsqueda, recomendación, devoluciones, pagos/saga, auth, inventario, RNFs, stack de observabilidad y contrato de eventos de Catalog. |
 | **APIs y Contratos OpenAPI** | [`docs/api/README.md`](./docs/api/README.md) · [`bruno/`](./bruno/) | Los 4 contratos OpenAPI centralizados (`identity`, `catalog`, `ticketing`, `payments`) validados en CI + colecciones ejecutables de Bruno y script E2E. |
@@ -270,7 +270,7 @@ El desarrollo se rige por **Spec-Driven Development (SDD)** con [OpenSpec](https
   7. Archive & Sync   ──▶ Sincronización a openspec/specs/ y archivo en openspec/changes/archive/
 ```
 
-### Changes completados y archivados en Etapa I
+### Changes completados y archivados
 
 | # | Change Archivado | Capacidades Sincronizadas |
 | :-: | :--- | :--- |
@@ -280,6 +280,8 @@ El desarrollo se rige por **Spec-Driven Development (SDD)** con [OpenSpec](https
 | 03 | [`2026-11-23-03-ticketing-checkout`](./openspec/changes/archive/2026-11-23-03-ticketing-checkout/) | `ticketing-holds`, `ticketing-orders-idempotency`, `ticketing-checkout-saga`, `payments-gateway` |
 | 04 | [`2026-11-25-04-web`](./openspec/changes/archive/2026-11-25-04-web/) | `web-app-runtime`, `web-event-browsing`, `web-gateway-client`, `web-owner-events`, `web-session-auth`, `web-ticket-purchase` |
 | 05 | [`2026-12-04-05-docker-reproducible`](./openspec/changes/archive/2026-12-04-05-docker-reproducible/) | `local-environment` |
+| 06 | [`2026-12-12-06-catalog-ticketing-relay`](./openspec/changes/archive/2026-12-12-06-catalog-ticketing-relay/) | `catalog-event-relay`, `ticketing-catalog-sync`, `ticketing-availability` (nuevas); `catalog-events`, `gateway-rbac`, `ticketing-holds`, `ticketing-orders-idempotency` (ampliadas) |
+| 09 | [`2026-12-12-09-observability-logs-dashboard`](./openspec/changes/archive/2026-12-12-09-observability-logs-dashboard/) | `observability-stack` (nueva); `local-environment` (ampliada) |
 
 ---
 
@@ -374,7 +376,7 @@ UNLP-Tp-Topicos-2/
 │   └── bitacora.md                # Bitácora de la Etapa I
 ├── openspec/
 │   ├── config.yaml                # Contexto y reglas SDD
-│   ├── changes/archive/           # 6 changes archivados
+│   ├── changes/archive/           # 8 changes archivados
 │   └── specs/                     # 17 specs vigentes
 ├── scripts/                       # setup, test y reset (.sh/.bat), e2e_checkout.sh, ci/
 ├── src/
