@@ -10,10 +10,10 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose run --rm <servicio>
 
 ## 2. Catalog: outbox, payloads enriquecidos y `catalog.event.updated.v1`
 
-- [ ] 2.1 Test en rojo de migración (`test_catalog_postgres_integration.py`): `upgrade head` crea `seq`, `trace_id`, `attempts`, `last_error` e `ix_catalog_outbox_unpublished`, marca las filas previas como publicadas (`last_error = 'pre-relay'`) y `downgrade` revierte; luego escribir `alembic/versions/0002_outbox_relay_columns.py` y verificar el test en verde (D4).
-- [ ] 2.2 Tests unitarios en rojo (`test_catalog_events_unit.py`) de que `publish_event` y `cancel_event` encolan el payload completo de `catalog-event-relay` (incluidos `seats` de las secciones numeradas) y pasan el `trace_id`; implementar el snapshot único de evento en `event_service.py` y los `seats` en el payload de publicación (consulta de asientos por sección en el puerto `SectionRepositoryPort`); verificar en verde y contra `tests/shared/catalog_event_contract.py`.
-- [ ] 2.3 Tests unitarios en rojo de `catalog.event.updated.v1` (cambio de título en `PUBLISHED`, edición de `DRAFT` sin evento, edición sin cambios sin evento, `changed_fields`); implementar la comparación de snapshots en `update_event` y verificar en verde.
-- [ ] 2.4 Extender `OutboxPort.enqueue` y `PostgresOutboxRepository` con `trace_id` opcional y `OutboxModel` con las columnas nuevas; verificar con el test de integración de PostgreSQL (fila con `trace_id` y `attempts = 0`).
+- [x] 2.1 Test en rojo de migración (`test_catalog_postgres_integration.py`): `upgrade head` crea `seq`, `trace_id`, `attempts`, `last_error` e `ix_catalog_outbox_unpublished`, marca las filas previas como publicadas (`last_error = 'pre-relay'`) y `downgrade` revierte; luego escribir `alembic/versions/0002_outbox_relay_columns.py` y verificar el test en verde (D4).
+- [x] 2.2 Tests unitarios en rojo (`test_catalog_events_unit.py`) de que `publish_event` y `cancel_event` encolan el payload completo de `catalog-event-relay` (incluidos `seats` de las secciones numeradas) y pasan el `trace_id`; implementar el snapshot único de evento en `event_service.py` y los `seats` en el payload de publicación (consulta de asientos por sección en el puerto `SectionRepositoryPort`); verificar en verde y contra `tests/shared/catalog_event_contract.py`.
+- [x] 2.3 Tests unitarios en rojo de `catalog.event.updated.v1` (cambio de título en `PUBLISHED`, edición de `DRAFT` sin evento, edición sin cambios sin evento, `changed_fields`); implementar la comparación de snapshots en `update_event` y verificar en verde.
+- [x] 2.4 Extender `OutboxPort.enqueue` y `PostgresOutboxRepository` con `trace_id` opcional y `OutboxModel` con las columnas nuevas; verificar con el test de integración de PostgreSQL (fila con `trace_id` y `attempts = 0`).
 
 ## 3. Catalog: relay a RabbitMQ y degradación
 

@@ -102,6 +102,7 @@ class OutboxPort(ABC):
         event_type: str,
         aggregate_id: UUID,
         payload: dict,
+        trace_id: str | None = None,
     ) -> None: ...
 
 

@@ -174,10 +174,12 @@ class InMemoryOutbox(OutboxPort):
         event_type: str,
         aggregate_id: UUID,
         payload: dict,
+        trace_id: str | None = None,
     ) -> None:
         self.events.append(
             {
                 "id": uuid4(),
+                "trace_id": trace_id,
                 "event_type": event_type,
                 "aggregate_id": aggregate_id,
                 "payload": payload,
