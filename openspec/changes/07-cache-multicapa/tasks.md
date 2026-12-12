@@ -40,11 +40,11 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose --profile test run 
 
 ## 6. Ticketing: disponibilidad cacheada y compra sin caché
 
-- [ ] 6.1 Replicar en Ticketing el puerto, `ReadThrough` y el adaptador Redis con su breaker y su semáforo; verificar con los mismos tests unitarios y de integración que en los grupos 2 y 3 (adaptados) y con `lint-imports`.
-- [ ] 6.2 Tests de API en rojo de `GET /events/{id}/availability` cacheada (`MISS` y `HIT`, variante con y sin `include=seats` por separado, 404 y 422 no se guardan, un hold nuevo se refleja pasados 5 s); implementar en `AvailabilityService` y verificar en verde.
-- [ ] 6.3 Tests en rojo del `after_commit` del `UnitOfWork` (fake y PostgreSQL: la acción corre solo si se confirmó y no corre ante un rollback) y de la invalidación de disponibilidad al aplicar `published`, `cancelled` y `capacity_changed` (un evento obsoleto no la dispara); implementar en `CatalogEventsHandler` y verificar en verde.
-- [ ] 6.4 Tests en rojo de que la compra no lee de caché (una disponibilidad cacheada que muestra libre un asiento ya vendido no evita el 409 de `POST /holds`) y de `Cache-Control: no-store` en `POST /holds` y `DELETE /holds/{hold_id}` y `private, no-store` en `POST /orders` y `GET /orders/{order_id}`; implementar y verificar en verde.
-- [ ] 6.5 Actualizar `docs/api/ticketing.openapi.yaml` (`X-Cache` en disponibilidad y `Cache-Control` en las rutas de compra); verificar con `test_openapi_contract.py` y `test_contract_routes.py`.
+- [x] 6.1 Replicar en Ticketing el puerto, `ReadThrough` y el adaptador Redis con su breaker y su semáforo; verificar con los mismos tests unitarios y de integración que en los grupos 2 y 3 (adaptados) y con `lint-imports`.
+- [x] 6.2 Tests de API en rojo de `GET /events/{id}/availability` cacheada (`MISS` y `HIT`, variante con y sin `include=seats` por separado, 404 y 422 no se guardan, un hold nuevo se refleja pasados 5 s); implementar en `AvailabilityService` y verificar en verde.
+- [x] 6.3 Tests en rojo del `after_commit` del `UnitOfWork` (fake y PostgreSQL: la acción corre solo si se confirmó y no corre ante un rollback) y de la invalidación de disponibilidad al aplicar `published`, `cancelled` y `capacity_changed` (un evento obsoleto no la dispara); implementar en `CatalogEventsHandler` y verificar en verde.
+- [x] 6.4 Tests en rojo de que la compra no lee de caché (una disponibilidad cacheada que muestra libre un asiento ya vendido no evita el 409 de `POST /holds`) y de `Cache-Control: no-store` en `POST /holds` y `DELETE /holds/{hold_id}` y `private, no-store` en `POST /orders` y `GET /orders/{order_id}`; implementar y verificar en verde.
+- [x] 6.5 Actualizar `docs/api/ticketing.openapi.yaml` (`X-Cache` en disponibilidad y `Cache-Control` en las rutas de compra); verificar con `test_openapi_contract.py` y `test_contract_routes.py`.
 
 ## 7. Verificación de integración
 

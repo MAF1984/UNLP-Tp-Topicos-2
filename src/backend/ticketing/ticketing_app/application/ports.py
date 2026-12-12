@@ -1,6 +1,7 @@
+import logging
 import uuid
 from abc import ABC, abstractmethod
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -13,6 +14,8 @@ from ticketing_app.domain.models import ComponentStatus
 from ticketing_app.domain.order import Order, OrderStatus
 from ticketing_app.domain.refund import Refund
 from ticketing_app.domain.ticket import Ticket
+
+logger = logging.getLogger("ticketing.uow")
 
 
 class InfrastructureHealthPort(ABC):
@@ -426,11 +429,26 @@ class UnitOfWork(ABC):
     async def try_advisory_lock(self, key: int) -> bool:
         """Bloqueo consultivo de transacción (pg_try_advisory_xact_lock): True si esta instancia lo obtuvo."""
 
+    def after_commit(self, action: Callable[[], Awaitable[None]]) -> None:
+        """Registra una acción que corre solo si la transacción se confirma (p. ej. invalidar una caché: hacerlo antes
+        dejaría que un lector repoblara el valor anterior con la transacción todavía abierta). Si una acción falla se
+        registra: no deshace la transacción ni corta a las demás."""
+        self.__dict__.setdefault("_after_commit_actions", []).append(action)
+
     async def __aexit__(self, exc_type, exc, tb) -> None:
         if exc_type is None:
             await self.commit()
+            await self._run_after_commit()
         else:
             await self.rollback()
+            self.__dict__.pop("_after_commit_actions", None)
+
+    async def _run_after_commit(self) -> None:
+        for action in self.__dict__.pop("_after_commit_actions", []):
+            try:
+                await action()
+            except Exception:  # noqa: BLE001 - la transacción ya está confirmada: no se deshace por una acción posterior
+                logger.warning("Falló una acción after_commit; la transacción ya estaba confirmada", exc_info=True)
 
     @abstractmethod
     async def commit(self) -> None: ...
