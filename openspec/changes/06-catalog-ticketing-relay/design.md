@@ -82,7 +82,7 @@ Un asiento serializado `{"seat_id":"<uuid>","row":"A","number":1}` ocupa ≈ 66 
 | Evento | Asientos | Tamaño aprox. |
 |---|---|---|
 | 1 sección `NUMBERED` al máximo | 5.000 | ≈ 330 KB |
-| 4 secciones al máximo | 20.000 | ≈ 1,3 MB |
+| 4 secciones al máximo | 20.000 | ≈ 1,5 MB (medido: 1.495.731 B) |
 
 Está muy por debajo del máximo por defecto de RabbitMQ (`max_message_size` = 128 MiB). Decisiones: (1) el relay serializa con `separators=(",", ":")`; (2) un test fija un techo de 2 MiB para 4 secciones de 5.000 asientos (spec `catalog-event-relay`) y falla si el contrato crece; (3) Catalog registra un log `WARNING` si un payload supera 1 MiB; (4) el consumidor inserta los asientos con `unnest` por lotes de 5.000 filas dentro de **una** transacción (los ≈ 20.000 inserts caben en una sola sentencia por sección, sin N+1).
 
@@ -257,7 +257,7 @@ sequenceDiagram
 - **[Un evento no ruteable bloquea el outbox (cabeza de línea) y reintenta cada 1 s con `WARNING`]** → Es transitorio mientras Ticketing declara su cola; `attempts` y `last_error = 'UNROUTABLE'` lo hacen visible; un test de topología exige que los cuatro eventos de Catalog tengan binding. Un evento sin binding permanente es un error de diseño que debe corregirse, no descartarse.
 - **[`mandatory` depende del comportamiento de `aio-pika` con confirms]** → Test de integración 3.3 contra el broker real.
 - **[Consumidores que se suman tarde no reciben el histórico]** → Fuera de alcance; replay como follow-up (Preguntas abiertas).
-- **[Payload de `published` de hasta ≈ 1,3 MB]** → D3: techo con test, `WARNING` por encima de 1 MiB, inserción por lotes con `unnest`.
+- **[Payload de `published` de hasta ≈ 1,5 MB]** → D3: techo con test, `WARNING` por encima de 1 MiB, inserción por lotes con `unnest`.
 - **[Triplicación del código del relay]** → Se mantiene el criterio de `03` (database-per-service, sin librería compartida); se evalúa extraer cuando Recommendation sea el cuarto consumidor. Los tests de contrato del outbox (`contract_outbox.py`) se reutilizan.
 - **[Reducción de capacidad acotada silenciosamente]** → `WARNING` con `held+sold` y spec explícita; la validación síncrona queda como pregunta abierta.
 - **[`published` reordenado tras `cancelled`]** → D7: `last_event_at` ignora lo más viejo.

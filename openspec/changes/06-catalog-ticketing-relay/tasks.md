@@ -4,9 +4,9 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose run --rm <servicio>
 
 ## 1. Contrato de eventos de Catalog (tests compartidos)
 
-- [ ] 1.1 Escribir `tests/shared/catalog_event_contract.py` (validador de los payloads de `published`, `cancelled`, `updated` y `capacity_changed`, y del envelope, junto a `envelope_contract.py`) y `tests/shared/test_catalog_event_contract.py` con casos válidos, campo faltante y campo extra ignorado; verificar con `pytest tests/shared/test_catalog_event_contract.py`.
-- [ ] 1.2 Agregar al validador la verificación de tamaño (4 secciones × 5.000 asientos < 2 MiB serializado en JSON compacto) y cubrirla con un test; verificar que el test pasa y que falla si se agrega un campo de 1 MiB al payload de ejemplo.
-- [ ] 1.3 Crear los payloads de ejemplo (`tests/shared/catalog_event_samples.py`) usados por productor y consumidor; verificar que todos pasan 1.1.
+- [x] 1.1 Escribir `tests/shared/catalog_event_contract.py` (validador de los payloads de `published`, `cancelled`, `updated` y `capacity_changed`, y del envelope, junto a `envelope_contract.py`) y `tests/shared/test_catalog_event_contract.py` con casos válidos, campo faltante y campo extra ignorado; verificar con `pytest tests/shared/test_catalog_event_contract.py`.
+- [x] 1.2 Agregar al validador la verificación de tamaño (4 secciones × 5.000 asientos < 2 MiB serializado en JSON compacto) y cubrirla con un test; verificar que el test pasa y que falla si se agrega un campo de 1 MiB al payload de ejemplo.
+- [x] 1.3 Crear los payloads de ejemplo (`tests/shared/catalog_event_samples.py`) usados por productor y consumidor; verificar que todos pasan 1.1.
 
 ## 2. Catalog: outbox, payloads enriquecidos y `catalog.event.updated.v1`
 
