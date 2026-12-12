@@ -12,8 +12,10 @@ from catalog_app.domain.entities import (
     Actor,
     Event,
     EventStatus,
+    InventorySection,
     ParticipantData,
     Role,
+    SectionType,
     VenueData,
 )
 from catalog_app.domain.exceptions import (
@@ -68,6 +70,36 @@ def _require_manager_role(actor: Actor) -> None:
 def _require_ownership(actor: Actor, event: Event) -> None:
     if actor.role != Role.ADMIN and event.owner_id != actor.user_id:
         raise ForbiddenOwnershipError("No posee permisos sobre un evento de otro propietario.")
+
+
+def _event_snapshot(event: Event) -> dict:
+    """Campos del evento comunes a `published`, `cancelled` y `updated` (spec catalog-event-relay)."""
+    return {
+        "event_id": str(event.id),
+        "title": event.title,
+        "category": event.category,
+        "owner_id": str(event.owner_id),
+        "participants": [{"name": p.name, "role": p.role} for p in event.participants],
+        "starts_at": event.starts_at.isoformat(),
+        "status": event.status.value,
+    }
+
+
+def _event_detail(event: Event) -> dict:
+    """Campos de detalle de `published` y `updated` (aditivos en v1): descripción y ciudad de la sede."""
+    return {"description": event.description, "venue_city": event.venue.city}
+
+
+_UPDATABLE_FIELDS = ("title", "description", "category", "participants")
+
+
+def _editable_values(event: Event) -> dict:
+    return {
+        "title": event.title,
+        "description": event.description,
+        "category": event.category,
+        "participants": [(p.name, p.role) for p in event.participants],
+    }
 
 
 class EventService:
@@ -163,6 +195,7 @@ class EventService:
                 "No se pueden modificar fechas ni venue de un evento publicado."
             )
 
+        previous_values = _editable_values(event)
         previous_snapshot = {
             "title": event.title,
             "description": event.description,
@@ -201,6 +234,17 @@ class EventService:
 
         event.updated_at = now
         updated = await self._event_repo.update(event)
+
+        if updated.status == EventStatus.PUBLISHED:
+            new_values = _editable_values(updated)
+            changed_fields = [f for f in _UPDATABLE_FIELDS if new_values[f] != previous_values[f]]
+            if changed_fields:
+                await self._outbox.enqueue(
+                    event_type="catalog.event.updated.v1",
+                    aggregate_id=event.id,
+                    payload={**_event_snapshot(updated), **_event_detail(updated), "changed_fields": changed_fields},
+                    trace_id=trace_id,
+                )
 
         if actor.role == Role.ADMIN and actor.user_id != event.owner_id:
             await self._audit_log.record(
@@ -262,28 +306,37 @@ class EventService:
             new_state={"status": updated.status.value, "published_at": now.isoformat()},
             trace_id=trace_id,
         )
+        sections_payload = [await self._section_payload(s) for s in sections]
         await self._outbox.enqueue(
             event_type="catalog.event.published.v1",
             aggregate_id=event.id,
             payload={
-                "event_id": str(event.id),
-                "owner_id": str(event.owner_id),
+                **_event_snapshot(updated),
+                **_event_detail(updated),
                 "published_at": now.isoformat(),
-                "sections": [
-                    {
-                        "section_id": str(s.id),
-                        "name": s.name,
-                        "section_type": s.section_type.value,
-                        "price_cents": s.price_cents,
-                        "currency": s.currency,
-                        "capacity": s.capacity,
-                        "max_per_order": s.max_per_order,
-                    }
-                    for s in sections
-                ],
+                "sections": sections_payload,
             },
+            trace_id=trace_id,
         )
         return updated
+
+    async def _section_payload(self, section: InventorySection) -> dict:
+        payload = {
+            "section_id": str(section.id),
+            "name": section.name,
+            "section_type": section.section_type.value,
+            "price_cents": section.price_cents,
+            "currency": section.currency,
+            "capacity": section.capacity,
+            "max_per_order": section.max_per_order,
+        }
+        if section.section_type == SectionType.NUMBERED:
+            seats = await self._section_repo.list_seats(section.id)
+            payload["seats"] = [
+                {"seat_id": str(seat.id), "row": seat.row_label, "number": seat.seat_number}
+                for seat in seats
+            ]
+        return payload
 
     async def cancel_event(
         self,
@@ -323,10 +376,11 @@ class EventService:
             event_type="catalog.event.cancelled.v1",
             aggregate_id=event.id,
             payload={
-                "event_id": str(event.id),
+                **_event_snapshot(updated),
                 "previous_status": prev_status,
                 "cancelled_at": now.isoformat(),
             },
+            trace_id=trace_id,
         )
         return updated
 

@@ -1,6 +1,6 @@
 """Soporte de los tests de Ticketing: eventos D3, atajos HTTP, SQL de verificación.
 
-IMPORTANTE: nada de lo que todavía no existe (catalog_seed_fake, PaymentsClient, expiration_service)
+IMPORTANTE: nada de lo que todavía no existe (PaymentsClient, expiration_service)
 se importa al nivel del módulo: se importa dentro de las funciones, para que el rojo sea un FAILED
 legible en el test y no un error de colección que aborte el archivo.
 """
@@ -31,7 +31,7 @@ class SeededEvent:
 
 
 def make_event(seats: tuple[str, ...] = (), zones: dict[str, int] | None = None) -> SeededEvent:
-    """Arma el mensaje `catalog.event.published.v1` (D3) con asientos numerados y/o zonas generales."""
+    """Arma el envelope `catalog.event.published.v1` (contrato de Catalog) con asientos numerados y/o zonas generales."""
     event_id = str(uuid.uuid4())
     sections = []
     seat_ids: dict[str, str] = {}
@@ -40,27 +40,33 @@ def make_event(seats: tuple[str, ...] = (), zones: dict[str, int] | None = None)
         for label in seats:
             seat_ids[label] = str(uuid.uuid4())
             seat_rows.append({"seat_id": seat_ids[label], "row": label[0], "number": int(label[1:])})
-        sections.append(
-            {"section_id": str(uuid.uuid4()), "type": "NUMBERED", "price_minor": 150000, "seats": seat_rows}
-        )
+        sections.append({
+            "section_id": str(uuid.uuid4()), "name": "Platea", "section_type": "NUMBERED", "price_cents": 150000,
+            "currency": "ARS", "capacity": len(seat_rows), "max_per_order": 6, "seats": seat_rows,
+        })
     zone_ids: dict[str, str] = {}
     for name, capacity in (zones or {}).items():
         zone_ids[name] = str(uuid.uuid4())
-        sections.append(
-            {"section_id": zone_ids[name], "type": "GENERAL", "price_minor": 80000, "capacity": capacity}
-        )
+        sections.append({
+            "section_id": zone_ids[name], "name": name, "section_type": "GENERAL", "price_cents": 80000,
+            "currency": "ARS", "capacity": capacity, "max_per_order": 8,
+        })
     message = {
         "message_id": str(uuid.uuid4()),
         "type": "catalog.event.published.v1",
         "version": 1,
-        "occurred_at": "2026-11-23T12:00:00Z",
+        "occurred_at": "2026-11-23T12:00:00+00:00",
         "trace_id": str(uuid.uuid4()),
+        "aggregate_id": event_id,
         "payload": {
             "event_id": event_id,
+            "title": "Evento de prueba",
+            "category": "MUSIC",
             "owner_id": str(uuid.uuid4()),
-            "currency": "ARS",
-            "limits": {"max_seats_per_order": 6, "max_zone_qty_per_order": 8},
-            "hold_ttl_seconds": 600,
+            "participants": [],
+            "starts_at": "2027-03-20T22:00:00+00:00",
+            "status": "PUBLISHED",
+            "published_at": "2026-11-23T12:00:00+00:00",
             "sections": sections,
         },
     }
@@ -68,10 +74,12 @@ def make_event(seats: tuple[str, ...] = (), zones: dict[str, int] | None = None)
 
 
 async def seed_event(engine, event: SeededEvent) -> SeededEvent:
-    """Siembra el inventario con el adaptador fake de Catalog (tarea 5.6)."""
-    from ticketing_app.infrastructure.adapters.catalog_seed_fake import seed_catalog_event
+    """Proyecta el inventario con el CatalogEventsHandler real (el mismo camino que en producción)."""
+    from ticketing_app.application.catalog_events_handler import CONSUMER, CatalogEventsHandler
+    from ticketing_app.application.event_consumer import process_event
+    from ticketing_app.infrastructure.adapters.postgres.uow import PostgresUnitOfWork
 
-    await seed_catalog_event(engine, event.message)
+    await process_event(lambda: PostgresUnitOfWork(engine), event.message, CONSUMER, CatalogEventsHandler().handle)
     return event
 
 

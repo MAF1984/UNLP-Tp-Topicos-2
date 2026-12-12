@@ -184,12 +184,12 @@ def test_la_pagina_del_evento_muestra_secciones_y_formularios_para_un_borrador(o
     assert 'name="seat"' not in html and "idempotency_key" not in html
 
 
-def test_un_evento_publicado_avisa_que_la_venta_requiere_sembrar_ticketing(owner, fake_gateway):
-    """GIVEN un evento recién publicado WHEN se muestra THEN avisa que la venta requiere sembrar Ticketing y no hay compra."""
+def test_un_evento_publicado_avisa_que_la_venta_se_habilita_sola(owner, fake_gateway):
+    """GIVEN un evento recién publicado WHEN se muestra THEN avisa que Ticketing habilita la venta sin pasos manuales."""
     fake_gateway.responses["get_event"] = event_payload(status="PUBLISHED")
     html = _html(owner.get(PAGE))
     assert "Publicado" in html
-    assert "sembrar el inventario en Ticketing" in html
+    assert "se habilita en unos segundos" in html and "sembrar" not in html
     assert "Publicar evento" not in html and 'name="section_type"' not in html
     assert 'name="seat"' not in html and "idempotency_key" not in html and "Retener" not in html
 
@@ -311,14 +311,15 @@ def test_una_fila_mal_formada_se_senala_por_su_texto(owner, fake_gateway):
 
 
 def test_publicar_llama_al_gateway_y_muestra_el_evento_publicado(owner, fake_gateway):
-    """GIVEN un borrador con secciones WHEN el Gateway responde 200 THEN el evento queda PUBLISHED con el aviso de siembra."""
+    """GIVEN un borrador con secciones WHEN el Gateway responde 200 THEN el evento queda PUBLISHED con el aviso de habilitación automática."""
     fake_gateway.responses["publish_event"] = event_payload(status="PUBLISHED")
     fake_gateway.responses["get_event"] = event_payload(status="PUBLISHED")
     resp = owner.post(PUBLISH)
     assert resp.status_code == 302 and urlsplit(resp.headers["Location"]).path == PAGE
     assert fake_gateway.calls_to("publish_event") == [{"event_id": EVENT_ID}]
     html = _html(owner.get(PAGE))
-    assert "Evento publicado" in html and "Publicado" in html and "sembrar el inventario en Ticketing" in html
+    assert "Evento publicado" in html and "Publicado" in html
+    assert "se habilita en unos segundos" in html and "sembrar" not in html
 
 
 def test_el_owner_no_ve_controles_de_compra_en_el_evento_publicado(owner, fake_gateway):

@@ -5,6 +5,11 @@ from datetime import timedelta
 
 import pytest
 
+from tests.ticketing.contract_catalog_projection import (
+    check_capacity_change,
+    check_event_sale_ordering,
+    check_project_sections_is_idempotent,
+)
 from tests.ticketing.contract_idempotency import check_branches, check_lock_and_retention, check_purge
 from tests.ticketing.fakes_ticketing import (
     FakeClock,
@@ -283,3 +288,18 @@ async def test_zone_inventory_decrementa_y_restituye_el_cupo(db, clock):
     assert (await zones.quote(EVENT, [SeatId.new()], ())).unit_prices == {}  # no atiende asientos
     with pytest.raises(ZoneNotFound):
         await zones.quote(EVENT, (), [(ZoneId.new(), 1)])
+
+
+# --------------------------------------------------------------------------- proyección de Catalog (design D6-D9)
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "check", [check_event_sale_ordering, check_project_sections_is_idempotent, check_capacity_change],
+)
+async def test_el_fake_de_catalog_projection_cumple_el_contrato(check):
+    """
+    GIVEN el fake en memoria de CatalogProjection
+    WHEN se ejecuta el contrato compartido con la implementación PostgreSQL
+    THEN lo cumple
+    """
+    db = InMemoryDb()
+    await check(lambda: FakeUnitOfWork(db))

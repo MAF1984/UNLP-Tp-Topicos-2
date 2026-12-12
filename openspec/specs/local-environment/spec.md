@@ -22,11 +22,11 @@ Cuando Ticketing o Payments arrancan, el sistema SHALL aplicar las migraciones p
 - **THEN** el servicio SHALL NOT atender solicitudes ni figurar `healthy`
 
 ### Requirement: Arranque con un solo comando
-El repositorio SHALL ofrecer un script de arranque para macOS/Linux y otro para Windows que levanten el stack, esperen a que esté sano e informen las URLs.
+El repositorio SHALL ofrecer un script de arranque para macOS/Linux y otro para Windows que levanten el stack (incluyendo el stack de observabilidad), esperen a que esté sano e informen las URLs de la demo web, el Gateway y Grafana.
 
 #### Scenario: Arranque correcto
 - **WHEN** se ejecuta el script con Docker en funcionamiento
-- **THEN** termina con código 0 e informa `http://localhost:8080` y `http://localhost:8000/health`, que responden 200
+- **THEN** termina con código 0 e informa `http://localhost:8080`, `http://localhost:8000/health` y `http://localhost:3000`, que responden 200
 
 #### Scenario: Docker apagado
 - **WHEN** se ejecuta el script sin Docker en funcionamiento

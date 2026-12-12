@@ -34,7 +34,7 @@ El servicio Catalog SHALL gobernar el estado del evento con la máquina `DRAFT -
 #### Scenario: Publicación exitosa con outbox y auditoría
 - **GIVEN** un evento en estado `DRAFT` con `starts_at > now()` y al menos una sección válida
 - **WHEN** su `owner` o un `admin` invoca `POST /events/{event_id}/publish`
-- **THEN** el evento pasa a `PUBLISHED` con `published_at`, persiste `catalog.event.published.v1` en `catalog.outbox` y un registro en `catalog.audit_log`, respondiendo HTTP 200
+- **THEN** el evento pasa a `PUBLISHED` con `published_at`, persiste `catalog.event.published.v1` en `catalog.outbox` con `title`, `category`, `owner_id`, `participants`, `starts_at`, `status = "PUBLISHED"` y `sections`, y un registro en `catalog.audit_log`, respondiendo HTTP 200
 
 #### Scenario: Publicación rechazada sin inventario o con fecha vencida
 - **GIVEN** un evento en estado `DRAFT` sin secciones definidas o con `starts_at <= now()`
@@ -49,7 +49,7 @@ El servicio Catalog SHALL gobernar el estado del evento con la máquina `DRAFT -
 #### Scenario: Cancelación de evento publicado y auditoría de override admin
 - **GIVEN** un evento en estado `PUBLISHED` cuyo `owner_id` es `"owner-1"`
 - **WHEN** un `admin` edita su descripción y luego invoca `POST /events/{event_id}/cancel`
-- **THEN** ambas acciones quedan registradas en `catalog.audit_log` (con `previous_state`, `new_state`, `actor_id`, `trace_id`), el evento pasa a `CANCELLED`, se persiste `catalog.event.cancelled.v1` en `catalog.outbox` y responde HTTP 200
+- **THEN** ambas acciones quedan registradas en `catalog.audit_log` (con `previous_state`, `new_state`, `actor_id`, `trace_id`), el evento pasa a `CANCELLED`, se persiste `catalog.event.cancelled.v1` en `catalog.outbox` con `title`, `category`, `owner_id`, `participants`, `starts_at` y `status = "CANCELLED"`, y responde HTTP 200
 
 ### Requirement: Consulta pública y autenticada de eventos con paginación y visibilidad
 El servicio Catalog SHALL exponer `GET /events` paginado y filtrado mostrando solo eventos `PUBLISHED` vigentes (`ends_at >= now()`), `GET /events/{event_id}` con autenticación opcional (mostrando borradores y cancelados solo a `owner` o `admin`), y `GET /events/mine` paginado y filtrable por estado para gestión por rol.
@@ -84,3 +84,34 @@ El servicio Catalog SHALL validar localmente JWT ES256 vía JWKS en rutas proteg
 #### Scenario: Health check interno
 - **WHEN** se invoca `GET /health` en Catalog
 - **THEN** responde HTTP 200 con `{"status": "ok", "service": "catalog"}`
+
+### Requirement: Payload enriquecido y trazabilidad de los eventos del outbox
+Catalog SHALL registrar `catalog.event.published.v1` y `catalog.event.cancelled.v1` con el payload definido en `catalog-event-relay` (incluidos `title`, `category`, `owner_id`, `participants`, `starts_at` y `status`) y SHALL guardar en cada fila de `catalog.outbox` el `trace_id` de la solicitud que la originó.
+
+#### Scenario: Trazabilidad de la solicitud
+- **GIVEN** una solicitud `POST /events/{event_id}/publish` con cabecera `traceparent`
+- **WHEN** Catalog registra el evento en el outbox
+- **THEN** la fila queda con el `trace_id` derivado de esa solicitud
+
+#### Scenario: Solicitud sin cabecera de traza
+- **GIVEN** una solicitud sin `traceparent`
+- **WHEN** Catalog registra el evento en el outbox
+- **THEN** la fila queda con `trace_id` nulo y el relay generará uno al publicar
+
+### Requirement: Notificación de cambios de metadatos de un evento publicado
+Cuando el `owner` o un `admin` modifica `title`, `description`, `category` o `participants` de un evento `PUBLISHED`, el servicio Catalog SHALL registrar atómicamente `catalog.event.updated.v1` en `catalog.outbox`, con el snapshot vigente del evento y la lista `changed_fields` con los campos que efectivamente cambiaron. Catalog SHALL no registrar este evento para eventos `DRAFT`, ni cuando la edición no cambia ningún valor.
+
+#### Scenario: Cambio de título de un evento publicado
+- **GIVEN** un evento `PUBLISHED` titulado "Rock Fest"
+- **WHEN** su `owner` invoca `PATCH /events/{event_id}` con `title = "Rock Fest 2027"`
+- **THEN** responde HTTP 200 y persiste `catalog.event.updated.v1` en `catalog.outbox` con `title = "Rock Fest 2027"` y `changed_fields = ["title"]`
+
+#### Scenario: Edición de un borrador
+- **GIVEN** un evento en estado `DRAFT`
+- **WHEN** su `owner` modifica el título
+- **THEN** responde HTTP 200 y no se registra ningún evento en `catalog.outbox`
+
+#### Scenario: Edición sin cambios
+- **GIVEN** un evento `PUBLISHED` titulado "Rock Fest"
+- **WHEN** su `owner` invoca `PATCH /events/{event_id}` con `title = "Rock Fest"`
+- **THEN** responde HTTP 200 y no se registra `catalog.event.updated.v1`

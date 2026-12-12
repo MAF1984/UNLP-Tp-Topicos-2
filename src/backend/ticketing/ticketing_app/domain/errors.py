@@ -151,3 +151,21 @@ class AuthUnavailable(DomainError):
 
     code = "IDENTITY_UNAVAILABLE"
     default_message = "No se pudo validar el token porque Identity no está disponible"
+
+
+class SectionNotProjected(DomainError):
+    """Un evento de Catalog se refiere a una sección que todavía no se proyectó (llegó antes que la publicación).
+    Es transitoria: el consumidor la reintenta con backoff."""
+
+    code = "SECTION_NOT_PROJECTED"
+    default_message = "La sección todavía no está proyectada"
+
+
+class EventNotOnSale(DomainError):
+    code = "EVENT_NOT_ON_SALE"
+    default_message = "El evento fue cancelado y ya no admite ventas"
+
+
+class EventNotFound(DomainError):
+    code = "EVENT_NOT_FOUND"
+    default_message = "El evento no existe en Ticketing"

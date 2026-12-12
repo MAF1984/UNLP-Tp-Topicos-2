@@ -12,6 +12,7 @@ echo.
 echo Listo.
 echo   Demo web:  http://localhost:8080
 echo   Gateway:   http://localhost:8000/health
+echo   Dashboard: http://localhost:3000
 pause
 exit /b 0
 

@@ -23,14 +23,21 @@ class ConsumerSpec:
     bindings: list[str]
     base_delay_s: float = 1.0
     max_attempts: int = 5
+    inbox: str = ""  # nombre del consumidor en el inbox; identifica además a su handler
 
 
-# Colas que consume Ticketing (D9). Los handlers se agregan en las tareas 10.x.
+PAYMENTS_QUEUE = "ticketing.payments-events"
+CATALOG_QUEUE = "ticketing.catalog-events"
+
+# Colas que consume Ticketing (D9). `catalog.section.#` hace falta además de `catalog.event.#`: capacity_changed
+# empieza con `catalog.section.` (design D6). Todo evento nuevo de Catalog debe matchear alguno de estos bindings.
 TICKETING_CONSUMERS = [
     ConsumerSpec(
-        queue="ticketing.payments-events",
+        queue=PAYMENTS_QUEUE,
         bindings=["payments.payment.#", "payments.refund.completed.v1", "payments.refund.failed.v1"],
-    )
+        inbox="ticketing",
+    ),
+    ConsumerSpec(queue=CATALOG_QUEUE, bindings=["catalog.event.#", "catalog.section.#"], inbox=CATALOG_QUEUE),
 ]
 
 

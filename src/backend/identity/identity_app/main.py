@@ -7,6 +7,10 @@ from fastapi import FastAPI
 from identity_app.application.bootstrap import bootstrap_initial_admin
 from identity_app.infrastructure.api.dependencies import set_key_manager
 from identity_app.infrastructure.api.errors import register_exception_handlers
+from identity_app.infrastructure.api.middlewares.request_logging import (
+    RequestLoggingMiddleware,
+    metrics_response,
+)
 from identity_app.infrastructure.api.routes import admin, auth
 from identity_app.infrastructure.db.repositories import PostgresUserRepository
 from identity_app.infrastructure.db.session import get_session_factory
@@ -43,7 +47,9 @@ def create_app(
         description="Microservicio de identidad, autenticación JWT ES256 y administración de roles.",
         lifespan=lifespan if enable_lifespan else None,
     )
+    application.add_middleware(RequestLoggingMiddleware)
     register_exception_handlers(application)
+    application.add_api_route("/metrics", metrics_response, methods=["GET"], include_in_schema=False)
     application.include_router(auth.router)
     application.include_router(admin.router)
     return application

@@ -1,6 +1,6 @@
 """Panel básico del event_owner: eventos propios, creación, secciones y publicación (spec web-owner-events).
 
-Solo cubre Catalog: la venta de un evento publicado requiere sembrar su inventario en Ticketing (design, decisión 14).
+Solo cubre Catalog: al publicar, Catalog envía el evento a Ticketing y la venta se habilita sola (relay de Catalog).
 """
 
 import uuid

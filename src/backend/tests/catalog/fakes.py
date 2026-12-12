@@ -174,10 +174,12 @@ class InMemoryOutbox(OutboxPort):
         event_type: str,
         aggregate_id: UUID,
         payload: dict,
+        trace_id: str | None = None,
     ) -> None:
         self.events.append(
             {
                 "id": uuid4(),
+                "trace_id": trace_id,
                 "event_type": event_type,
                 "aggregate_id": aggregate_id,
                 "payload": payload,
@@ -185,3 +187,92 @@ class InMemoryOutbox(OutboxPort):
                 "created_at": datetime.now(UTC),
             }
         )
+
+
+# --- relay del outbox -------------------------------------------------------------------------------------------
+
+
+class FakeRelayStore:
+    """Outbox en memoria con la semántica del relay: orden por seq, published_at, attempts y last_error."""
+
+    def __init__(self) -> None:
+        self.rows: list[dict] = []
+        self._seq = 0
+
+    def add(self, event_type: str, payload: dict | None = None, *, trace_id: str | None = None, aggregate_id=None):
+        self._seq += 1
+        row = {
+            "id": uuid4(),
+            "seq": self._seq,
+            "event_type": event_type,
+            "aggregate_id": aggregate_id or uuid4(),
+            "payload": payload if payload is not None else {"n": self._seq},
+            "trace_id": trace_id,
+            "created_at": datetime.now(UTC),
+            "published_at": None,
+            "attempts": 0,
+            "last_error": None,
+        }
+        self.rows.append(row)
+        return row
+
+    def row(self, seq: int) -> dict:
+        return next(r for r in self.rows if r["seq"] == seq)
+
+    async def claim_pending(self, limit: int):
+        from catalog_app.application.ports import PendingOutboxMessage
+
+        pending = sorted((r for r in self.rows if r["published_at"] is None), key=lambda r: r["seq"])[:limit]
+        return [
+            PendingOutboxMessage(
+                message_id=str(r["id"]),
+                event_type=r["event_type"],
+                aggregate_id=str(r["aggregate_id"]),
+                payload=r["payload"],
+                trace_id=r["trace_id"],
+                created_at=r["created_at"],
+                attempts=r["attempts"],
+            )
+            for r in pending
+        ]
+
+    def _by_message_id(self, message_id: str) -> dict:
+        return next(r for r in self.rows if str(r["id"]) == message_id)
+
+    async def mark_published(self, message_id: str, now: datetime) -> None:
+        self._by_message_id(message_id)["published_at"] = now
+
+    async def record_failure(self, message_id: str, error: str) -> None:
+        row = self._by_message_id(message_id)
+        row["attempts"] += 1
+        row["last_error"] = error
+
+
+class FakeRelayUnitOfWork:
+    def __init__(self, store: FakeRelayStore) -> None:
+        self.outbox = store
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc) -> None:
+        return None
+
+
+class FakePublisher:
+    """Publicador de prueba: guarda lo publicado y puede fallar o devolver no ruteable ciertos tipos."""
+
+    def __init__(self, *, fail_times: int = 0, unroutable_types: set[str] | None = None) -> None:
+        self.published: list = []
+        self._fail_times = fail_times
+        self.unroutable_types = unroutable_types or set()
+
+    async def publish(self, message) -> None:
+        from catalog_app.application.ports import EventPublishError, UnroutableEventError
+
+        if message.type in self.unroutable_types:
+            raise UnroutableEventError(f"UNROUTABLE: {message.type}")
+        if self._fail_times > 0:
+            self._fail_times -= 1
+            raise EventPublishError("broker caído")
+        self.published.append(message)

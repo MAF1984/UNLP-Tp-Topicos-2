@@ -5,7 +5,7 @@ import httpx
 
 from ticketing_app.application.ports import PaymentsClient
 from ticketing_app.domain.errors import PaymentsCallFailed, PaymentsRejected
-from ticketing_app.infrastructure.tracing import trace_id_var
+from ticketing_app.infrastructure.tracing import request_id_var, trace_id_var, traceparent_var
 
 # 408 y 429 son transitorios (Payments pidió esperar): se tratan como un fallo reintentable, no como un rechazo.
 TRANSIENT_4XX = {408, 429}
@@ -44,7 +44,13 @@ class PaymentsHttpClient(PaymentsClient):
         return None
 
     async def create_payment(self, *, order_id: str, amount_minor: int, currency: str) -> dict:
-        headers = {"Idempotency-Key": order_id, "X-Request-ID": trace_id_var.get() or str(uuid.uuid4())}
+        headers = {
+            "Idempotency-Key": order_id,
+            "X-Request-ID": request_id_var.get() or trace_id_var.get() or str(uuid.uuid4()),
+        }
+        traceparent = traceparent_var.get()
+        if traceparent:
+            headers["traceparent"] = traceparent
         body = {"order_id": order_id, "amount_minor": amount_minor, "currency": currency}
         try:
             async with self._semaphore:
