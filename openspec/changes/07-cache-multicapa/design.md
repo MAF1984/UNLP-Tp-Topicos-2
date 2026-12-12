@@ -194,8 +194,8 @@ sequenceDiagram
 
 ## Migration Plan
 
-1. Agregar `redis-cache` a Compose y las variables `CACHE_*` con `CACHE_ENABLED=false` por defecto en el primer despliegue.
-2. Desplegar Ticketing (cabeceras de compra, caché de disponibilidad y `after_commit`) y Catalog (caché y consumidor) con la caché apagada: sin cambios de comportamiento.
+1. Agregar `redis-cache` a Compose y las variables `CACHE_*`. En el entorno de desarrollo `CACHE_ENABLED` vale `true` por defecto; en un entorno existente conviene desplegar primero con `CACHE_ENABLED=false`, sin cambios de comportamiento.
+2. Desplegar Ticketing (cabeceras de compra, caché de disponibilidad y `after_commit`) y Catalog (caché y consumidor).
 3. Activar `CACHE_ENABLED=true` en Catalog y luego en Ticketing; verificar `X-Cache` y las métricas.
 4. **Rollback**: `CACHE_ENABLED=false` (sin migraciones de base de datos). Vaciar la caché: `docker compose exec redis-cache redis-cli FLUSHALL` (solo afecta a la caché).
 

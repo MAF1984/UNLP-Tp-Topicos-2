@@ -4,9 +4,9 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose --profile test run 
 
 ## 1. Infraestructura de caché y decisiones
 
-- [ ] 1.1 Agregar el servicio `redis-cache` a `docker-compose.yml` (`maxmemory`, `allkeys-lru`, sin persistencia, healthcheck, sin puerto publicado), las variables `CACHE_*` en `catalog`, `ticketing` y `test-runner`, y `depends_on`; verificar con `docker compose config` y un test de integración que lee `CONFIG GET maxmemory-policy` (`allkeys-lru`) y `appendonly` (`no`) y confirma que es una instancia distinta de `redis`.
-- [ ] 1.2 Agregar `redis>=5.1.0` a los `requirements.txt` de Catalog y Ticketing y `redis` a los módulos prohibidos de `catalog_app.domain/application` y `ticketing_app.domain/application` en `pyproject.toml`; verificar con `lint-imports` y construyendo las imágenes.
-- [ ] 1.3 Revisar el ADR 004 (rev. 3: caché en el servicio dueño, claves, generación, invalidación por eventos y degradación) y documentar en el README las variables `CACHE_*`, cómo ver `X-Cache` y cómo vaciar la caché; verificar que los comandos documentados corren tal cual y que el ADR enlaza D1, D3, D5 y D8 de este design.
+- [x] 1.1 Agregar el servicio `redis-cache` a `docker-compose.yml` (`maxmemory`, `allkeys-lru`, sin persistencia, healthcheck, sin puerto publicado), las variables `CACHE_*` en `catalog`, `ticketing` y `test-runner`, y `depends_on`; verificar con `docker compose config` y un test de integración que lee `CONFIG GET maxmemory-policy` (`allkeys-lru`) y `appendonly` (`no`) y confirma que es una instancia distinta de `redis`.
+- [x] 1.2 Agregar `redis>=5.1.0` a los `requirements.txt` de Catalog y Ticketing y `redis` a los módulos prohibidos de `catalog_app.domain/application` y `ticketing_app.domain/application` en `pyproject.toml`; verificar con `lint-imports` y construyendo las imágenes.
+- [x] 1.3 Revisar el ADR 004 (rev. 3: caché en el servicio dueño, claves, generación, invalidación por eventos y degradación) y documentar en el README las variables `CACHE_*`, cómo ver `X-Cache` y cómo vaciar la caché; verificar que los comandos documentados corren tal cual y que el ADR enlaza D1, D3, D5 y D8 de este design.
 
 ## 2. Núcleo de caché en Catalog
 
@@ -19,7 +19,7 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose --profile test run 
 
 - [ ] 3.1 Tests en rojo del plazo por operación, del circuit breaker (abre tras 5 fallos, no contacta a Redis mientras está abierto, medio abierto a los 10 s, cierra si responde) y del límite de concurrencia de lecturas directas; implementar el breaker y el semáforo y verificar en verde.
 - [ ] 3.2 Test de integración en rojo con `redis-cache` inaccesible (URL a un puerto cerrado): las lecturas responden desde PostgreSQL con `X-Cache: BYPASS` y sin 5xx; implementar la degradación en el adaptador y verificar en verde.
-- [ ] 3.3 Tests en rojo de las métricas (`cache_requests_total`, `cache_invalidations_total`, `cache_breaker_state`) en `GET /metrics` y de la cabecera `X-Cache`; implementar y verificar en verde.
+- [ ] 3.3 Tests en rojo de las métricas (`cache_requests_total`, `cache_invalidations_total`, `cache_breaker_state`) en `GET /metrics` y de la cabecera `X-Cache`; implementar y verificar en verde y documentar en el README cómo ver `X-Cache` (con un `curl` que corra tal cual).
 - [ ] 3.4 Test de Gateway en rojo que fija que una respuesta de `catalog` con `X-Cache` llega al cliente sin cambios; verificar en verde (el proxy ya copia las cabeceras no hop-by-hop) y documentar la cabecera en `docs/api/catalog.openapi.yaml`.
 
 ## 4. Catalog: detalle y listados cacheados
