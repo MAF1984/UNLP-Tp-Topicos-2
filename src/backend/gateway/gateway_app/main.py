@@ -1,4 +1,6 @@
 import os
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
@@ -7,10 +9,17 @@ from gateway_app.application.rbac_service import RBACService
 from gateway_app.domain.route_policy import RoutePolicy
 from gateway_app.infrastructure.adapters.identity_proxy import HttpxUpstreamProxy
 from gateway_app.infrastructure.adapters.jwks_verifier import JWKSVerifier
+from gateway_app.infrastructure.api.metrics import start_internal_metrics_server
 from gateway_app.infrastructure.api.middleware import GatewayMiddleware
 from gateway_app.infrastructure.api.routes import admin_ping, health
 from gateway_app.infrastructure.api.routes.proxy import build_proxy_router
 from gateway_app.infrastructure.route_table import ROUTE_TABLE
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
+    start_internal_metrics_server()
+    yield
 
 
 def create_gateway_app(
@@ -29,6 +38,7 @@ def create_gateway_app(
         title="Ticketera Virtual - API Gateway",
         version="1.0.0",
         description="Punto único de entrada, RBAC stateless y observabilidad de la plataforma.",
+        lifespan=_lifespan,
     )
     application.add_middleware(
         GatewayMiddleware,

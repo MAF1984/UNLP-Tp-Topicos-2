@@ -26,7 +26,7 @@ def _call_context() -> CallContext:
     # anónimo no toca Redis para ver páginas públicas.
     if session.get("role") or session.get("pending"):
         token = current_app.extensions["tokens"].access_token(current_sid())
-    return CallContext(getattr(g, "request_id", "-"), token)
+    return CallContext(getattr(g, "request_id", "-"), token, getattr(g, "traceparent", None))
 
 
 def create_app(overrides: dict | None = None) -> Flask:

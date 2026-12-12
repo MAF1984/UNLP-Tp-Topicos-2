@@ -3,6 +3,10 @@ from fastapi import FastAPI
 from catalog_app.application.ports import TokenVerifierPort
 from catalog_app.infrastructure.api.dependencies import set_token_verifier
 from catalog_app.infrastructure.api.errors import register_exception_handlers
+from catalog_app.infrastructure.api.middlewares.request_logging import (
+    RequestLoggingMiddleware,
+    metrics_response,
+)
 from catalog_app.infrastructure.api.routes import events, health
 from catalog_app.infrastructure.security.jwks_verifier import CatalogJWKSVerifier
 
@@ -17,7 +21,9 @@ def create_app(
         version="1.0.0",
         description="Microservicio de catálogo de eventos e inventario base (ADR 011 rev. 2).",
     )
+    application.add_middleware(RequestLoggingMiddleware)
     register_exception_handlers(application)
+    application.add_api_route("/metrics", metrics_response, methods=["GET"], include_in_schema=False)
     application.include_router(health.router)
     application.include_router(events.router)
     return application

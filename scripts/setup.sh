@@ -17,3 +17,4 @@ echo
 echo "Listo."
 echo "  Demo web:  http://localhost:${WEB_PORT:-8080}"
 echo "  Gateway:   http://localhost:${GATEWAY_PORT:-8000}/health"
+echo "  Dashboard: http://localhost:${GRAFANA_PORT:-3000}"

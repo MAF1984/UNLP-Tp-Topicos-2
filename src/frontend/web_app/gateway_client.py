@@ -13,10 +13,11 @@ from web_app.ports import GatewayPort
 
 @dataclass(frozen=True)
 class CallContext:
-    """Identidad de la llamada en curso: el request de la web y, si hay sesión, su access token."""
+    """Identidad de la llamada en curso: el request de la web, traceparent y, si hay sesión, su access token."""
 
     request_id: str
     access_token: str | None = None
+    traceparent: str | None = None
 
 
 def _seg(value: str) -> str:
@@ -53,6 +54,8 @@ class HttpxGatewayClient(GatewayPort):
     ) -> Any:
         context = self._context_provider()
         outgoing = {"X-Request-ID": context.request_id, **(headers or {})}
+        if context.traceparent:
+            outgoing["traceparent"] = context.traceparent
         if authenticated and context.access_token:
             outgoing["Authorization"] = f"Bearer {context.access_token}"
         query = {k: v for k, v in (params or {}).items() if v is not None}
