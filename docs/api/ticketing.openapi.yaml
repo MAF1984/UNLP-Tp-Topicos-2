@@ -210,7 +210,7 @@ components:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
     HoldConflict:
-      description: SEAT_UNAVAILABLE, ZONE_SOLD_OUT o IDEMPOTENCY_IN_PROGRESS (con Retry-After)
+      description: SEAT_UNAVAILABLE, ZONE_SOLD_OUT, EVENT_NOT_ON_SALE (evento cancelado) o IDEMPOTENCY_IN_PROGRESS (con Retry-After)
       headers:
         Retry-After: {$ref: "#/components/headers/RetryAfter"}
       content:
@@ -241,6 +241,7 @@ components:
             - ORDER_NOT_FOUND
             - SEAT_UNAVAILABLE
             - ZONE_SOLD_OUT
+            - EVENT_NOT_ON_SALE
             - STALE_VERSION
             - HOLD_EXPIRED
             - HOLD_ALREADY_EXTENDED
