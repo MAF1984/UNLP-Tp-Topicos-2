@@ -39,7 +39,7 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose run --rm <servicio>
 
 ## 6. Ticketing: ventas sobre eventos cancelados
 
-- [ ] 6.1 Tests en rojo (`test_app_hold_service.py`, `test_api_holds.py`): `create_hold` sobre un `event_sale` `CANCELLED` lanza `EventNotOnSale` y responde 409 `EVENT_NOT_ON_SALE` sin crear hold; sin fila de `event_sale` el comportamiento actual no cambia; con un hold previo la orden se crea normalmente; implementar el error de dominio, el mapeo en `api/errors.py` y la consulta en `HoldService.create_hold`; verificar que toda la suite de holds existente sigue en verde.
+- [x] 6.1 Tests en rojo (`test_app_hold_service.py`, `test_api_holds.py`): `create_hold` sobre un `event_sale` `CANCELLED` lanza `EventNotOnSale` y responde 409 `EVENT_NOT_ON_SALE` sin crear hold; sin fila de `event_sale` el comportamiento actual no cambia; con un hold previo la orden se crea normalmente; implementar el error de dominio, el mapeo en `api/errors.py` y la consulta en `HoldService.create_hold`; verificar que toda la suite de holds existente sigue en verde.
 
 ## 7. Ticketing: lecturas de disponibilidad y órdenes
 

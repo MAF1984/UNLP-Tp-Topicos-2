@@ -159,3 +159,8 @@ class SectionNotProjected(DomainError):
 
     code = "SECTION_NOT_PROJECTED"
     default_message = "La sección todavía no está proyectada"
+
+
+class EventNotOnSale(DomainError):
+    code = "EVENT_NOT_ON_SALE"
+    default_message = "El evento fue cancelado y ya no admite ventas"
