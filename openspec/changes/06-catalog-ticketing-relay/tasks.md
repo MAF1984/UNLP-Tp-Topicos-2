@@ -17,11 +17,11 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose run --rm <servicio>
 
 ## 3. Catalog: relay a RabbitMQ y degradación
 
-- [ ] 3.1 Tests unitarios en rojo del `OutboxRelay` de Catalog con `FakePublisher` y un `FakeRelayUnitOfWork` (orden por `seq`, marca `published_at` solo tras confirmar, corte en la primera falla con `attempts`/`last_error`, `trace_id` generado si es nulo, envelope y `version` desde el sufijo `.v<N>`); implementar `application/outbox_relay.py` y los puertos nuevos en `application/ports.py`; verificar en verde.
+- [ ] 3.1 Tests unitarios en rojo del `OutboxRelay` de Catalog con `FakePublisher` y un `FakeRelayUnitOfWork` (orden por `seq`, marca `published_at` solo tras confirmar, corte en la primera falla con `attempts`/`last_error`, `UnroutableEventError` del publicador deja `published_at` nulo y `last_error` con `UNROUTABLE`, no publica el seq siguiente mientras el anterior es no ruteable, `trace_id` generado si es nulo, envelope y `version` desde el sufijo `.v<N>`); implementar `application/outbox_relay.py` y los puertos nuevos en `application/ports.py`; verificar en verde.
 - [ ] 3.2 Test de integración en rojo de `PostgresOutboxRelayStore` (dos relays en paralelo no publican la misma fila: `FOR UPDATE SKIP LOCKED`; orden por `seq`); implementar el adaptador en `infrastructure/db/repositories.py` y verificar en verde.
-- [ ] 3.3 Agregar `aio-pika>=9.4.0` a `src/backend/catalog/requirements.txt`; implementar `rabbitmq_publisher.py` (publisher confirms, persistente, routing key = tipo, header `x-trace-id`) y `rabbitmq_topology.py` (solo `declare_exchange` idempotente); verificar con un test de integración contra el RabbitMQ de Compose que el mensaje llega a una cola temporal enlazada a `catalog.event.#`.
+- [ ] 3.3 Agregar `aio-pika>=9.4.0` a `src/backend/catalog/requirements.txt`; implementar `rabbitmq_publisher.py` (publisher confirms, persistente, routing key = tipo, header `x-trace-id`) y `rabbitmq_topology.py` (solo `declare_exchange` idempotente); verificar con tests de integración contra el RabbitMQ de Compose que (a) el mensaje llega a una cola temporal enlazada a `catalog.event.#`, (b) sin cola enlazada `publish(mandatory=True)` con confirms levanta `UnroutableEventError` y el relay deja la fila pendiente con `attempts = 1` y `last_error` `UNROUTABLE`, y (c) al enlazar la cola, la siguiente corrida publica y marca la fila (D14).
 - [ ] 3.4 Test en rojo y luego `infrastructure/background.py` + `lifespan` en `main.py`: con `CATALOG_BACKGROUND_ENABLED` distinto de `true` no hay conexión al broker; con `true` publica; con el broker caído la app responde `GET /health` y los `POST /events/{id}/publish` y reintenta cada 5 s; verificar con tests de API y con la prueba de parada/arranque de RabbitMQ (extender `test_rabbitmq_integration.py` o su equivalente de Catalog).
-- [ ] 3.5 Agregar `RABBITMQ_*`, `EVENTS_EXCHANGE`, `CATALOG_BACKGROUND_ENABLED` y `depends_on` (`rabbitmq` y `ticketing` en `service_healthy`) al servicio `catalog` de `docker-compose.yml`, y `aio_pika`/`asyncpg` a los contratos `import-linter` de `catalog_app.domain` y `catalog_app.application`; verificar con `docker compose config` y `lint-imports`.
+- [ ] 3.5 Agregar `RABBITMQ_*`, `EVENTS_EXCHANGE`, `CATALOG_BACKGROUND_ENABLED` y `depends_on` de `rabbitmq` en `service_healthy` (sin depender de `ticketing`: D14 evita la pérdida por orden de arranque) al servicio `catalog` de `docker-compose.yml`, y `aio_pika`/`asyncpg` a los contratos `import-linter` de `catalog_app.domain` y `catalog_app.application`; verificar con `docker compose config` y `lint-imports`.
 
 ## 4. Ticketing: esquema y proyección
 
@@ -35,6 +35,7 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose run --rm <servicio>
 - [ ] 5.2 Tests unitarios en rojo de `CatalogEventsHandler` con fakes: `published`, `cancelled` (con y sin `event_sale` previo), `capacity_changed` (incluida `SectionNotProjected`), `updated` (sin efecto), eventos obsoletos (D7); implementar el handler y verificar en verde.
 - [ ] 5.3 Test en rojo y luego implementar `ConsumerSpec("ticketing.catalog-events", ["catalog.event.#", "catalog.section.#"])` en `rabbitmq_topology.py` y generalizar `BackgroundTasks` para arrancar un consumidor por spec; verificar con un test de topología (colas, esperas `.wait.1`–`.wait.4` y DLQ declaradas; `capacity_changed` llega a la cola principal).
 - [ ] 5.4 Tests de integración en rojo con PostgreSQL y RabbitMQ: entrega triple de `published` produce un solo efecto, `capacity_changed` antes de `published` se reintenta y se aplica, payload inválido llega a `ticketing.catalog-events.dlq` con `x-attempt = 5` y log `ERROR`; verificar en verde (`test_event_consumer.py` y nuevo `test_catalog_events_pg.py`).
+- [ ] 5.5 Test de topología: cada tipo de evento de Catalog (`published`, `cancelled`, `updated`, `capacity_changed`) es ruteable a `ticketing.catalog-events` con sus bindings; verificar que agregar un tipo sin binding hace fallar el test (D14, cabeza de línea).
 
 ## 6. Ticketing: ventas sobre eventos cancelados
 
@@ -59,7 +60,7 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose run --rm <servicio>
 
 - [ ] 10.1 Redactar `docs/adr/014-Contrato de eventos de Catalog y su consumo.md` (payloads, versionado aditivo, `updated.v1`, orden por `occurred_at`, tamaño); verificar que enlaza D2, D3, D5 y D7 de este design y que figura en el índice del README.
 - [ ] 10.2 Actualizar ADR 009 (el relay de Catalog), ADR 011 rev. 3 (retiro de la limitación temporal y política de reducción de capacidad), y agregar notas en ADR 004 (`catalog.event.updated.v1` como `event.updated`) y ADR 007 (contrato confirmado de `published`/`cancelled`); verificar con una revisión cruzada de que ningún ADR contradice el design.
-- [ ] 10.3 Actualizar el README de operación (orden de arranque Ticketing → Catalog, variables nuevas, flujo e2e sin siembra) y el diagrama de arquitectura si cambia; verificar que los comandos documentados corren tal cual.
+- [ ] 10.3 Actualizar el README de operación (variables nuevas, comportamiento ante mensajes no ruteables y flujo e2e sin siembra) y el diagrama de arquitectura si cambia; verificar que los comandos documentados corren tal cual.
 
 ## 11. Verificación de integración
 

@@ -101,14 +101,28 @@ Los cambios del contrato dentro de `v1` SHALL ser solo aditivos (campos nuevos o
 - **THEN** lo ignora y procesa el resto del payload
 
 ### Requirement: Topología de Catalog en el broker
-El servicio Catalog SHALL declarar al arrancar, de forma idempotente, el exchange topic durable `ticketera.events` y SHALL publicar sin exigir colas enlazadas (sin `mandatory`): un evento sin consumidores todavía no es un error.
+El servicio Catalog SHALL declarar al arrancar, de forma idempotente, el exchange topic durable `ticketera.events` y SHALL publicar con `mandatory=True` (ver el requisito de mensajes no ruteables).
 
 #### Scenario: Arranque repetido
 - **GIVEN** el exchange `ticketera.events` ya declarado por Ticketing o Payments con los mismos argumentos
 - **WHEN** Catalog arranca
 - **THEN** la declaración no falla y no altera colas ni bindings existentes
 
-#### Scenario: Evento sin colas enlazadas
-- **GIVEN** ninguna cola enlazada a `catalog.event.published.v1`
-- **WHEN** el relay publica ese evento
-- **THEN** el broker confirma, la fila se marca como publicada y no se registra error
+### Requirement: Mensajes no ruteables no se marcan como publicados
+El relay de Catalog SHALL publicar con `mandatory=True` y publisher confirms; si el broker devuelve el mensaje como no ruteable (ninguna cola enlazada a la routing key), el relay SHALL tratarlo como una falla de publicación: no marcar `published_at`, incrementar `attempts`, guardar `last_error` con el motivo `UNROUTABLE`, conservar el orden y reintentar en la corrida siguiente con la misma cadencia que el resto de las fallas de publicación.
+
+#### Scenario: Ninguna cola enlazada
+- **GIVEN** ninguna cola enlazada a `catalog.event.published.v1` y una fila pendiente de ese tipo
+- **WHEN** el relay publica la fila
+- **THEN** el broker la devuelve como no ruteable, `published_at` sigue nulo, `attempts` aumenta en 1 y `last_error` contiene `UNROUTABLE`
+- **AND** se registra un log de nivel `WARNING` con el `message_id` y el tipo
+
+#### Scenario: La cola aparece después
+- **GIVEN** una fila pendiente con `attempts = 3` por no ruteable
+- **WHEN** Ticketing declara `ticketing.catalog-events` con su binding y corre el relay
+- **THEN** el relay la publica con confirmación, marca `published_at` y no pierde el evento
+
+#### Scenario: Un evento no ruteable bloquea a los siguientes
+- **GIVEN** una fila `catalog.event.published.v1` no ruteable (seq 7) y una `catalog.section.capacity_changed.v1` ruteable (seq 8)
+- **WHEN** corre el relay
+- **THEN** no publica el seq 8 antes que el 7 y ambos quedan pendientes hasta que el 7 sea ruteable

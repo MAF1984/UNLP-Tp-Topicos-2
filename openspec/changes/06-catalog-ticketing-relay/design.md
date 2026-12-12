@@ -43,6 +43,7 @@ catalog_app/
 ```
 
 - Catalog **no es consumidor**: solo declara el exchange (idempotente); no declara colas de nadie.
+- **Publica con `mandatory=True`** (a diferencia de Ticketing y Payments, que publican sin `mandatory`): el adaptador convierte el retorno `basic.return` del broker (en `aio-pika`, el `DeliveryError` que levantan los publisher confirms) en `UnroutableEventError`, subtipo del error de publicación del puerto. El relay lo trata como cualquier falla: `record_failure` con `last_error = 'UNROUTABLE: <routing key>'`, no marca `published_at` y corta la corrida. Ver D14.
 - El relay abre su propia sesión por corrida (no usa `get_db_session`, que es por request) y mantiene bloqueadas las filas reclamadas mientras publica. Ante la primera falla registra `attempts`/`last_error` y corta la corrida para conservar el orden.
 - `main.py` agrega un `lifespan` que arranca/detiene `BackgroundTasks` **solo** si `CATALOG_BACKGROUND_ENABLED=true`; los tests de API siguen sin broker.
 - `import-linter`: `catalog_app.domain` y `catalog_app.application` agregan `aio_pika` y `asyncpg` a sus módulos prohibidos.
@@ -85,7 +86,7 @@ Un asiento serializado `{"seat_id":"<uuid>","row":"A","number":1}` ocupa ≈ 66 
 
 Está muy por debajo del máximo por defecto de RabbitMQ (`max_message_size` = 128 MiB). Decisiones: (1) el relay serializa con `separators=(",", ":")`; (2) un test fija un techo de 2 MiB para 4 secciones de 5.000 asientos (spec `catalog-event-relay`) y falla si el contrato crece; (3) Catalog registra un log `WARNING` si un payload supera 1 MiB; (4) el consumidor inserta los asientos con `unnest` por lotes de 5.000 filas dentro de **una** transacción (los ≈ 20.000 inserts caben en una sola sentencia por sección, sin N+1).
 
-**Alternativas descartadas:** (a) partir el layout en un evento por sección (`catalog.section.layout_published.v1`): añade estados parciales de proyección y reordenamiento sin necesidad a esta escala; (b) mandar solo la definición de filas (`rows`) y que Ticketing genere asientos: los `seat_id` los asigna Catalog y el cliente los elige desde la API de Catalog, no son derivables. **Costo aceptado:** Recommendation recibe también los asientos que no usa; si el tamaño pasara a ser un problema, la salida es (a), que es un cambio aditivo (ver Preguntas abiertas).
+**Alternativas descartadas:** (a) partir el layout en un evento por sección (`catalog.section.layout_published.v1`): añade estados parciales de proyección y reordenamiento sin necesidad a esta escala; (b) mandar filas × cantidad en vez de la lista de asientos: **evaluado contra el código y descartado por ahora**. Catalog no persiste el layout por filas: `RowSpec` (`row_label`, `count`, `start_number`, `coord_y`) solo existe en la solicitud de creación y en memoria; en la base solo quedan los asientos individuales (`catalog.seats`: `row_label`, `seat_number`, `coord_x`, `coord_y`), y los `seat_id` se generan con `uuid4()` en `_generate_seats`, así que no son derivables de (sección, fila, número). Agrupar `{row, seats:[[seat_id, number]]}` solo evita repetir la etiqueta de fila (≈ 10–15 %), no cambia el orden de magnitud. **Follow-up** (fuera de este change): hacer determinísticos los `seat_id` (por ejemplo `uuid5(section_id, f"{row}:{number}")`) y persistir el `RowSpec` por sección permitiría mandar `rows[{row_label, count, start_number}]` y que Ticketing regenere los asientos; exige un cambio compatible del modelo de Catalog y una migración de los asientos ya creados, y un `.v2` o un campo aditivo `layout` en `published`. **Costo aceptado:** Recommendation recibe también los asientos que no usa; si el tamaño pasara a ser un problema, la salida es (a), que es un cambio aditivo (ver Preguntas abiertas).
 
 ### D4. `catalog.outbox`: migración expand-only (Alembic 0002 de Catalog)
 
@@ -130,9 +131,21 @@ Nueva tabla (migración 0006 de Ticketing): `event_sale(event_id uuid PK, status
 - **Gateway:** dos filas en `route_table.py`. El matcheo es por segmentos, así que `/events/{event_id}/availability` no choca con `/events/{event_id}` ni con `/events/{event_id}/sections`; un test de tabla lo fija.
 - **Contratos:** se actualizan `docs/api/ticketing.openapi.yaml` (los dos endpoints y `EVENT_NOT_ON_SALE`, `EVENT_NOT_FOUND`) y `docs/api/catalog.openapi.yaml` (payloads en descripción), con los tests de contrato existentes (`test_openapi_contract.py`).
 
+### D14. Publicación `mandatory`: sin pérdida por orden de arranque
+
+**Problema.** Un exchange topic descarta los mensajes sin cola enlazada y el broker igual los confirma; con el relay actual quedarían marcados como publicados y Ticketing nunca los vería si Catalog arranca (o publica) antes de que exista `ticketing.catalog-events`. **Decisión:** el relay de Catalog publica con `mandatory=True` y publisher confirms. Si el broker devuelve el mensaje como no ruteable, la fila no se marca, suma `attempts`, guarda `last_error = 'UNROUTABLE: <routing key>'` y se reintenta. Esto reemplaza la mitigación por orden de arranque del borrador anterior: ya no hay `depends_on: ticketing` en Compose ni el orden Ticketing → Catalog es un requisito de corrección.
+
+**Reintento: se usa el existente, que es de cadencia fija.** El relay del patrón (Ticketing/Payments) reintenta en la corrida siguiente cada `OUTBOX_RELAY_INTERVAL_S` (1 s), sin backoff exponencial; el backoff exponencial con jitter del ADR 009 y D9 de `03` pertenece al **consumidor** (colas de espera) y la reconexión al broker es cada 5 s. Catalog replica ese comportamiento sin agregar un backoff propio del outbox. El costo es un `WARNING` por segundo mientras no haya cola enlazada; se acepta porque el estado es transitorio y visible (`attempts`/`last_error`).
+
+**Alcance y límites.**
+- Solo cubre el caso "ninguna cola enlazada a esa routing key". No cubre a un consumidor que se suma tarde y necesita eventos históricos (Recommendation): eso sigue siendo el replay de Preguntas abiertas.
+- **Bloqueo en cabeza de línea:** como el relay conserva el orden y corta en la primera falla, un evento no ruteable detiene a los que le siguen. Es lo buscado mientras Ticketing arranca, pero implica que un tipo de evento sin ningún binding bloquea todo el outbox. Hoy `catalog.event.#` y `catalog.section.#` de Ticketing cubren los cuatro eventos de Catalog; un evento nuevo debe incluirse en algún binding antes de emitirse (se verifica con un test de topología).
+- Ticketing y Payments **no** cambian: siguen sin `mandatory` (D9 de `03`), porque sus eventos pueden no tener consumidores sin que sea un error.
+- Es un comportamiento de `aio-pika` a verificar empíricamente: la tarea 3.3 fija con un test de integración contra el RabbitMQ del Compose que un `publish(..., mandatory=True)` sin binding levanta el error esperado con publisher confirms activos.
+
 ### D11. Degradación controlada
 
-- **Catalog:** el outbox es transaccional, así que publicar/cancelar/editar nunca depende del broker; con RabbitMQ caído las filas quedan pendientes y `BackgroundTasks` reintenta la conexión cada 5 s. `/health` de Catalog no se vuelve rojo por el broker.
+- **Catalog:** el outbox es transaccional, así que publicar/cancelar/editar nunca depende del broker; con RabbitMQ caído (o sin cola enlazada, D14) las filas quedan pendientes y `BackgroundTasks` reintenta la conexión cada 5 s. `/health` de Catalog no se vuelve rojo por el broker.
 - **Ticketing:** vende con el inventario ya proyectado aunque el consumidor no tenga conexión; al volver, `connect_robust` retoma y la cola durable entrega lo acumulado.
 - Pruebas: relay con `FakePublisher` que falla (orden y `attempts`), y la prueba de integración existente (`test_rabbitmq_integration.py`) extendida con parada/arranque de RabbitMQ.
 
@@ -190,6 +203,11 @@ sequenceDiagram
     participant W as ticketing.catalog-events.wait.N
     participant DLQ as ticketing.catalog-events.dlq
 
+    Note over CAT,RMQ: Sin cola enlazada (Ticketing aún no declaró la suya)
+    CAT->>RMQ: publish(mandatory=True) seq 7
+    RMQ-->>CAT: basic.return (UNROUTABLE) + confirm
+    CAT->>COUT: attempts+1, last_error=UNROUTABLE, published_at sigue nulo (corta: no publica el 8)
+    Note over CAT,RMQ: Ticketing declara ticketing.catalog-events → el siguiente ciclo publica el 7 y el 8
     Note over CAT,RMQ: RabbitMQ caído
     CAT->>COUT: pendientes (seq 7, 8)
     CAT--xRMQ: publish seq 7 falla
@@ -235,7 +253,10 @@ sequenceDiagram
 
 ## Risks / Trade-offs
 
-- **[Eventos publicados antes de que exista la cola de Ticketing se pierden]** Un exchange topic sin `mandatory` descarta lo que no tiene cola enlazada, y el relay lo marca como publicado. → Compose levanta Ticketing (que declara la topología al arrancar) antes que Catalog (`depends_on` con `service_healthy`); el `README` de operación lo documenta. El replay de eventos históricos queda como follow-up (Preguntas abiertas).
+- **[Eventos publicados antes de que exista la cola de Ticketing]** → D14: publicación `mandatory=True`; un mensaje no ruteable no se marca como publicado y se reintenta, así que el orden de arranque deja de ser un requisito de corrección.
+- **[Un evento no ruteable bloquea el outbox (cabeza de línea) y reintenta cada 1 s con `WARNING`]** → Es transitorio mientras Ticketing declara su cola; `attempts` y `last_error = 'UNROUTABLE'` lo hacen visible; un test de topología exige que los cuatro eventos de Catalog tengan binding. Un evento sin binding permanente es un error de diseño que debe corregirse, no descartarse.
+- **[`mandatory` depende del comportamiento de `aio-pika` con confirms]** → Test de integración 3.3 contra el broker real.
+- **[Consumidores que se suman tarde no reciben el histórico]** → Fuera de alcance; replay como follow-up (Preguntas abiertas).
 - **[Payload de `published` de hasta ≈ 1,3 MB]** → D3: techo con test, `WARNING` por encima de 1 MiB, inserción por lotes con `unnest`.
 - **[Triplicación del código del relay]** → Se mantiene el criterio de `03` (database-per-service, sin librería compartida); se evalúa extraer cuando Recommendation sea el cuarto consumidor. Los tests de contrato del outbox (`contract_outbox.py`) se reutilizan.
 - **[Reducción de capacidad acotada silenciosamente]** → `WARNING` con `held+sold` y spec explícita; la validación síncrona queda como pregunta abierta.
@@ -245,15 +266,15 @@ sequenceDiagram
 
 ## Migration Plan
 
-1. **Ticketing primero** (migración 0006 `event_sale`, `capacity_event_at`, índice de órdenes; nueva cola declarada al arrancar). Es retrocompatible: sin `event_sale` el comportamiento de holds no cambia.
-2. **Catalog** (migración 0002 del outbox; `aio-pika`; variables `RABBITMQ_*`, `EVENTS_EXCHANGE`, `CATALOG_BACKGROUND_ENABLED=true` en `docker-compose.yml`; `depends_on` de `rabbitmq` y `ticketing`).
+1. **Ticketing** (migración 0006 `event_sale`, `capacity_event_at`, índice de órdenes; nueva cola declarada al arrancar). Es retrocompatible: sin `event_sale` el comportamiento de holds no cambia. Desplegarlo antes evita reintentos de Catalog, pero ya no es necesario para no perder eventos (D14).
+2. **Catalog** (migración 0002 del outbox; `aio-pika`; variables `RABBITMQ_*`, `EVENTS_EXCHANGE`, `CATALOG_BACKGROUND_ENABLED=true` en `docker-compose.yml`; `depends_on` de `rabbitmq`).
 3. **Gateway** (dos filas nuevas en la tabla de rutas).
 4. **Desarrollo:** recrear el volumen (`docker compose down -v`) o volver a publicar los eventos existentes para proyectarlos; `scripts/e2e_checkout.sh` ejercita el camino real.
 5. **Rollback:** `CATALOG_BACKGROUND_ENABLED=false` detiene el relay sin perder eventos (quedan en el outbox); `alembic downgrade` de las migraciones nuevas es seguro porque solo agregan columnas, índices y una tabla. Revertir el Gateway quita las rutas nuevas sin efecto en las existentes.
 
 ## Open Questions
 
-- ¿Hay que **reprocesar** (replay) eventos históricos para consumidores que se suman tarde (Recommendation, o Ticketing tras recrear su cola)? Hoy el único camino es volver a publicar. Se propone un follow-up (`POST /admin/events/{id}/republish` o un script), fuera de este change.
+- ¿Hay que **reprocesar** (replay) eventos históricos para consumidores que se suman tarde (Recommendation, o Ticketing tras recrear su cola)? Hoy el único camino es volver a publicar. Se propone un follow-up (`POST /admin/events/{id}/republish` o un script), fuera de este change. (`mandatory`, D14, solo evita perder eventos cuando todavía no hay ninguna cola enlazada.)
 - ¿`max_per_order` de Catalog debe pasar a limitar los holds de Ticketing? Hoy se transporta como dato informativo y Ticketing aplica sus constantes (6 asientos / 8 por zona). Cambiarlo es una decisión de producto con impacto en `ticketing-holds`.
 - ¿Conviene validar `capacity >= held + sold` de forma **síncrona** (una llamada REST Catalog → Ticketing, que el ADR 001 permite) en vez de recortar en Ticketing? Se propone diferirlo; no cambia los specs de este change.
-- Si el tamaño de `published` se vuelve un problema con Recommendation, ¿se parte el layout por sección (alternativa (a) de D3)? Es aditivo y no bloquea.
+- Si el tamaño de `published` se vuelve un problema con Recommendation, ¿se parte el layout por sección (alternativa (a) de D3)? Es aditivo y no bloquea. La variante de filas × cantidad requiere antes `seat_id` determinísticos y layout persistido en Catalog (D3, follow-up).
