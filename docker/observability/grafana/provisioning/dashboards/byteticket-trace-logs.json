@@ -1,0 +1,79 @@
+{
+  "uid": "byteticket-trace-logs",
+  "title": "ByteTicket — Trace & Log Explorer",
+  "tags": ["byteticket", "loki", "logs", "trace_id"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 2,
+  "refresh": "10s",
+  "time": { "from": "now-30m", "to": "now" },
+  "templating": {
+    "list": [
+      {
+        "name": "service",
+        "label": "Servicio",
+        "type": "custom",
+        "query": "Todos : web|gateway|identity|catalog|ticketing|payments,web,gateway,identity,catalog,ticketing,payments",
+        "current": {
+          "text": "Todos",
+          "value": "web|gateway|identity|catalog|ticketing|payments"
+        }
+      },
+      {
+        "name": "outcome",
+        "label": "Outcome",
+        "type": "custom",
+        "query": "Todos : .+,OK,AUTH_FAILED,CLIENT_ERROR,SERVER_ERROR,ABORTED",
+        "current": { "text": "Todos", "value": ".+" }
+      },
+      {
+        "name": "trace_id",
+        "label": "trace_id",
+        "type": "textbox",
+        "current": { "text": "", "value": "" }
+      },
+      {
+        "name": "request_id",
+        "label": "request_id",
+        "type": "textbox",
+        "current": { "text": "", "value": "" }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Volumen de Logs JSON por Servicio",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "gridPos": { "h": 7, "w": 24, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum by (service) (count_over_time({service=~\"$service\"} | json | __error__=\"\" | outcome=~\"$outcome\" [1m]))",
+          "legendFormat": "{{service}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "logs",
+      "title": "Logs Estructurados y Correlación por trace_id / request_id",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "gridPos": { "h": 16, "w": 24, "x": 0, "y": 7 },
+      "options": {
+        "showTime": true,
+        "showLabels": true,
+        "prettifyLogMessage": true,
+        "enableLogDetails": true,
+        "sortOrder": "Descending"
+      },
+      "targets": [
+        {
+          "expr": "{service=~\"$service\"} | json | __error__=\"\" | trace_id=~\".*$trace_id.*\" | request_id=~\".*$request_id.*\" | outcome=~\"$outcome\"",
+          "refId": "A"
+        }
+      ]
+    }
+  ]
+}

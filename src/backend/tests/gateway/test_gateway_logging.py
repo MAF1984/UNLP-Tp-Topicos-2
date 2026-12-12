@@ -83,3 +83,28 @@ async def test_structured_logging_fields_sanitization_and_correlation(caplog):
     assert logs[2]["status_code"] == 401 and logs[2]["user_id"] is None and logs[2]["outcome"] == "AUTH_FAILED"
     assert logs[3]["status_code"] == 403 and logs[3]["user_id"] == "usr-999"
     assert logs[4]["status_code"] == 404 and logs[4]["outcome"] == "CLIENT_ERROR"
+
+
+@pytest.mark.asyncio
+async def test_gateway_records_prometheus_metrics_and_blocks_public_metrics_endpoint():
+    from gateway_app.infrastructure.api.metrics import METRICS_REGISTRY
+    from prometheus_client import generate_latest
+
+    factory = TestJWTFactory()
+    proxy = RecordingProxy()
+    app = create_gateway_app(token_verifier=_make_verifier(factory), proxy=proxy)
+    admin_tok = factory.mint(sub="usr-metrics", role="admin")
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://gw") as client:
+        # /metrics no está en ROUTE_TABLE: debe devolver 404 en el borde público
+        r_metrics = await client.get("/metrics")
+        assert r_metrics.status_code == 404
+
+        r_ok = await client.get("/admin/ping", headers={"Authorization": f"Bearer {admin_tok}"})
+        assert r_ok.status_code == 200
+
+    payload = generate_latest(METRICS_REGISTRY).decode("utf-8")
+    assert 'http_server_duration_seconds_bucket{' in payload
+    assert 'service="gateway"' in payload
+    assert 'http_requests_total{' in payload
+    assert 'http_auth_duration_seconds_bucket{' in payload

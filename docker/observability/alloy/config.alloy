@@ -1,0 +1,37 @@
+// Recolector Grafana Alloy: descubre contenedores del proyecto byteticket-tp2 y envía sus logs JSON a Loki.
+
+discovery.docker "byteticket" {
+  host = "unix:///var/run/docker.sock"
+  filter {
+    name   = "label"
+    values = ["com.docker.compose.project=byteticket-tp2"]
+  }
+}
+
+discovery.relabel "byteticket" {
+  targets = discovery.docker.byteticket.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+}
+
+loki.source.docker "byteticket" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.relabel.byteticket.output
+  forward_to    = [loki.write.local.receiver]
+  relabel_rules = discovery.relabel.byteticket.rules
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

@@ -13,7 +13,10 @@ from payments_app.infrastructure.adapters.mock_payment_gateway import MockPaymen
 from payments_app.infrastructure.adapters.postgres.uow import PostgresUnitOfWork
 from payments_app.infrastructure.adapters.system_clock import SystemClock
 from payments_app.infrastructure.api.errors import register_error_handlers
-from payments_app.infrastructure.api.middlewares.request_logging import RequestLoggingMiddleware
+from payments_app.infrastructure.api.middlewares.request_logging import (
+    RequestLoggingMiddleware,
+    metrics_response,
+)
 from payments_app.infrastructure.api.routes import health, payments, webhooks
 from payments_app.infrastructure.background import BackgroundTasks, background_enabled
 from payments_app.infrastructure.settings import GatewaySettings
@@ -88,9 +91,10 @@ def create_app(
     for name, value in state.items():
         setattr(app.state, name, value)
 
-    # Middleware transversal: X-Request-ID y bitácora HTTP (ADR 005)
+    # Middleware transversal: X-Request-ID, traceparent, bitácora HTTP y métricas (ADR 005 & ADR 013)
     app.add_middleware(RequestLoggingMiddleware)
     register_error_handlers(app)
+    app.add_api_route("/metrics", metrics_response, methods=["GET"], include_in_schema=False)
     app.include_router(health.router)
     app.include_router(payments.router)
     app.include_router(webhooks.router)

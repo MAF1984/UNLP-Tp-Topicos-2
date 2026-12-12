@@ -58,6 +58,7 @@ Antes de codificar el core de negocio se realizó una fase de exploración arqui
 | [010](./adr/010-Autenticación%20y%20autorización.md) | Autenticación JWT (ES256/JWKS), refresh rotation y RBAC | I | Autenticación y roles |
 | [011](./adr/011-Modelo%20de%20inventario%20numerado%20y%20no%20numerado.md) | Modelo de inventario numerado (asientos) y no numerado (zonas) | I | Entradas numeradas y no numeradas |
 | [012](./adr/012-Requisitos%20no%20funcionales%20cuantificados.md) | Requisitos no funcionales cuantificados y plan de stress test | I / III | Stress test y RNFs |
+| [013](./adr/013-Stack%20de%20agregación%20de%20logs,%20métricas%20y%20dashboard%20de%20observabilidad.md) | Stack de agregación de logs, métricas y dashboard (**Grafana + Loki + Alloy + Prometheus**) | II | Observabilidad centralizada y métricas HTTP (complementa ADR 005) |
 
 ---
 
@@ -131,6 +132,14 @@ Para trabajar en paralelo entre los dos integrantes sin bloqueos ni conflictos e
   - Arranque reproducible sin pasos manuales: Ticketing y Payments aplican `alembic upgrade head` al iniciar, servicio idempotente `db-roles`, nombre de proyecto fijo (`byteticket-tp2`) y scripts multiplataforma `scripts/setup.{sh,bat}` y `scripts/reset.{sh,bat}`.
   - Runner unificado de pruebas en Docker (`docker/test-runner.Dockerfile` + servicio `test-runner` bajo `profiles: ["test"]`) invocado por `scripts/test.sh` y `scripts/test.bat` para correr linters (`ruff`, `lint-imports`), validación de los 4 contratos OpenAPI, suite completa del backend y suite del frontend con un solo comando local.
   - Centralización de los 4 contratos OpenAPI en [`docs/api/`](./api/README.md) (`identity`, `catalog`, `ticketing`, `payments`) y documentación de mockups/recorrido visual en [`docs/mockups/E1-byteticket-mockups.md`](./mockups/E1-byteticket-mockups.md).
+
+### Hito 7 (Etapa II — Ronda 1) — `09-observability-logs-dashboard` (ADR 013)
+- **Archivo histórico:** [`openspec/changes/archive/2026-12-12-09-observability-logs-dashboard/`](../openspec/changes/archive/2026-12-12-09-observability-logs-dashboard/) · **Rama:** `E2-feature/09-observability-logs-dashboard`
+- **Logros:**
+  - Unificación del esquema JSON de bitácora HTTP (ADR 005) y propagación W3C `traceparent` + `X-Request-ID` en los 6 servicios (`web`, `gateway`, `identity`, `catalog`, `ticketing`, `payments`) y hacia el Outbox/RabbitMQ.
+  - Exposición interna de métricas Prometheus (`http_server_duration_seconds`, `http_requests_total`, `http_auth_duration_seconds` en puerto interno `9100` del Gateway, con `GET /metrics` bloqueado con `404` en el borde público).
+  - Stack **Grafana (`:3000`) + Loki 3 + Grafana Alloy + Prometheus 3** en `docker-compose.yml` con acceso anónimo `Viewer`, activo por defecto en `scripts/setup.{sh,bat}` y excluido de `scripts/test.{sh,bat}`, con 2 dashboards pre-provisionados en `docker/observability/` (*HTTP Metrics & Salud* y *Trace & Log Explorer*).
+  - Verificado con `scripts\test.bat` (**642 tests backend + 411 frontend**, `ruff`, `12/12` contratos `import-linter`, `4/4` OpenAPI) y comprobado en vivo en <http://localhost:3000>.
 
 ---
 

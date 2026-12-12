@@ -6,7 +6,7 @@ from pathlib import Path
 import yaml
 
 BACKEND = Path(__file__).resolve().parents[2]
-INFRA = {"/health", "/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect"}
+INFRA = {"/health", "/metrics", "/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect"}
 METHODS = {"get", "post", "put", "patch", "delete"}
 
 
