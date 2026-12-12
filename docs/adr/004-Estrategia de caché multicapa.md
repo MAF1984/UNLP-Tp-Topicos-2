@@ -40,3 +40,5 @@ Reglas:
 - Negativas / riesgos: inconsistencia acotada por los TTL (el rango de 10–30 s de la v1 era excesivo para el mapa de asientos); más piezas operativas; posibles invalidaciones perdidas (mitigadas por el TTL).
 
 **Criterio de verificación:** (1) con caché caliente, el p95 del detalle de evento es < 200 ms con un hit ratio ≥ 90 % (supuesto) en el stress test; (2) tras `event.updated`, el cambio es visible en ≤ 5 s; (3) con Redis detenido, el catálogo responde desde PostgreSQL sin errores 5xx; (4) 1.000 requests simultáneos sobre una clave expirada generan una sola consulta a la base; (5) los endpoints de compra devuelven `Cache-Control: no-store`.
+
+**Nota (06-catalog-ticketing-relay):** el evento `event.updated` de esta tabla se materializa como `catalog.event.updated.v1` (ADR 014): Catalog lo emite cuando cambian `title`, `description`, `category` o `participants` de un evento `PUBLISHED`, con `changed_fields[]`. `catalog.event.published.v1` y `catalog.event.cancelled.v1` completan la invalidación del detalle.

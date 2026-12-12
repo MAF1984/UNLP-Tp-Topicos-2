@@ -58,9 +58,9 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose run --rm <servicio>
 
 ## 10. Documentación de arquitectura
 
-- [ ] 10.1 Redactar `docs/adr/014-Contrato de eventos de Catalog y su consumo.md` (payloads, versionado aditivo, `updated.v1`, orden por `occurred_at`, tamaño); verificar que enlaza D2, D3, D5 y D7 de este design y que figura en el índice del README.
-- [ ] 10.2 Actualizar ADR 009 (el relay de Catalog), ADR 011 rev. 3 (retiro de la limitación temporal y política de reducción de capacidad), y agregar notas en ADR 004 (`catalog.event.updated.v1` como `event.updated`) y ADR 007 (contrato confirmado de `published`/`cancelled`); verificar con una revisión cruzada de que ningún ADR contradice el design.
-- [ ] 10.3 Actualizar el README de operación (variables nuevas, comportamiento ante mensajes no ruteables y flujo e2e sin siembra) y el diagrama de arquitectura si cambia; verificar que los comandos documentados corren tal cual.
+- [x] 10.1 Redactar `docs/adr/014-Contrato de eventos de Catalog y su consumo.md` (payloads, versionado aditivo, `updated.v1`, orden por `occurred_at`, tamaño); verificar que enlaza D2, D3, D5 y D7 de este design y que figura en el índice del README.
+- [x] 10.2 Actualizar ADR 009 (el relay de Catalog), ADR 011 rev. 3 (retiro de la limitación temporal y política de reducción de capacidad), y agregar notas en ADR 004 (`catalog.event.updated.v1` como `event.updated`) y ADR 007 (contrato confirmado de `published`/`cancelled`); verificar con una revisión cruzada de que ningún ADR contradice el design.
+- [x] 10.3 Actualizar el README de operación (variables nuevas, comportamiento ante mensajes no ruteables y flujo e2e sin siembra) y el diagrama de arquitectura si cambia; verificar que los comandos documentados corren tal cual.
 
 ## 11. Verificación de integración
 

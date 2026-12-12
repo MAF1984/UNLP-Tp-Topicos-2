@@ -79,7 +79,7 @@
   <rect x="282" y="362" width="218" height="96" rx="10" fill="#1e293b" stroke="#22c55e" stroke-width="2"/>
   <text x="391" y="386" fill="#dcfce7" font-size="13.5" font-weight="700" text-anchor="middle">Catalog Service</text>
   <text x="391" y="404" fill="#86efac" font-size="11" text-anchor="middle">FastAPI · :8002 (interno)</text>
-  <text x="391" y="423" fill="#cbd5e1" font-size="10.5" text-anchor="middle">Eventos (DRAFT/PUBLISHED)</text>
+  <text x="391" y="423" fill="#cbd5e1" font-size="10.5" text-anchor="middle">Eventos (DRAFT/PUBLISHED) · Outbox</text>
   <text x="391" y="439" fill="#cbd5e1" font-size="10.5" text-anchor="middle">Secciones Numeradas y Generales</text>
 
   <!-- Ticketing -->
@@ -125,8 +125,8 @@
   <!-- RabbitMQ Box -->
   <rect x="712" y="498" width="284" height="82" rx="10" fill="#2b190d" stroke="#f97316" stroke-width="2"/>
   <text x="854" y="526" fill="#ffedd5" font-size="13.5" font-weight="700" text-anchor="middle">RabbitMQ 3 (:5672 / UI :15672)</text>
-  <text x="854" y="546" fill="#fdba74" font-size="11" text-anchor="middle">Eventos Asíncronos de Saga</text>
-  <text x="854" y="564" fill="#fb923c" font-size="10.5" text-anchor="middle">payment.succeeded / failed / refund</text>
+  <text x="854" y="546" fill="#fdba74" font-size="11" text-anchor="middle">Eventos Asíncronos: Saga y Catalog</text>
+  <text x="854" y="564" fill="#fb923c" font-size="10.5" text-anchor="middle">payment.* · refund.* · catalog.event.* · section.*</text>
 
   <!-- Arrows Services -> Postgres & RabbitMQ -->
   <line x1="132" y1="458" x2="132" y2="494" stroke="#6366f1" stroke-width="1.8" marker-end="url(#arrow)"/>
