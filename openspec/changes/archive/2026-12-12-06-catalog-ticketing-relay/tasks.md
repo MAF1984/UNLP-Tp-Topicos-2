@@ -66,7 +66,7 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose run --rm <servicio>
 
 - [x] 11.1 Ejecutar la suite completa (`pytest`), `ruff`, `lint-imports` y la cobertura para SonarCloud dentro de Docker; verificar que todo está en verde y que la cobertura de código nuevo cumple el umbral del proyecto.
 - [x] 11.2 Prueba de degradación de extremo a extremo: con el Compose arriba, detener RabbitMQ, publicar un evento y verificar HTTP 200 y fila pendiente; iniciar RabbitMQ y verificar que el evento queda vendible en Ticketing y que `scripts/e2e_checkout.sh` completa la compra.
-- [ ] 11.3 Confirmar con Mariano el contrato de `published`/`cancelled` (exchange, routing keys y campos del ADR 007) contra los ejemplos de 1.3 y registrar la confirmación en el issue #14.
+- [x] 11.3 Confirmar con Mariano el contrato de `published`/`cancelled` (exchange, routing keys y campos del ADR 007) contra los ejemplos de 1.3 y registrar la confirmación en el issue #14.
 
 ## Workflow follow-up
 
