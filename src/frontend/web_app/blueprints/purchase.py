@@ -152,7 +152,7 @@ def create_hold(event_id: str):
         hold = get_gateway().create_hold(payload, key)
     except ApiError as exc:
         if exc.code in ("SEAT_NOT_FOUND", "ZONE_NOT_FOUND"):
-            flash(friendly_message(exc), "warning")  # evento sin inventario sembrado en Ticketing
+            flash(friendly_message(exc), "warning")  # evento todavía no proyectado en Ticketing
             return redirect(_event_url(event_id))
         if exc.code == "IDEMPOTENCY_IN_PROGRESS":
             return selection_page(_wait_text(exc, "La operación sigue en proceso."), 409, new_key=False)

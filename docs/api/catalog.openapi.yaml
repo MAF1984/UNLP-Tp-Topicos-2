@@ -169,7 +169,7 @@ paths:
       summary: Editar metadatos de un evento (restringido en PUBLISHED, bloqueado en CANCELLED)
       description: >
         Si el evento está `PUBLISHED` y cambia `title`, `description`, `category` o `participants`, registra
-        `catalog.event.updated.v1` con el snapshot vigente y `changed_fields[]`. No registra evento para un
+        `catalog.event.updated.v1` con el snapshot vigente (incluidos `description` y `venue_city`) y `changed_fields[]`. No registra evento para un
         `DRAFT` ni cuando la edición no cambia ningún valor.
       operationId: updateEvent
       security:
@@ -208,7 +208,8 @@ paths:
       summary: Publicar un evento (DRAFT -> PUBLISHED)
       description: >
         Registra en `catalog.outbox`, en la misma transacción, `catalog.event.published.v1` con `event_id`, `title`,
-        `category`, `owner_id`, `participants[{name, role}]`, `starts_at` (UTC), `status = "PUBLISHED"`,
+        `description`, `category`, `owner_id`, `participants[{name, role}]`, `starts_at` (UTC), `venue_city`,
+        `status = "PUBLISHED"`,
         `published_at` y `sections[]` (`section_id`, `name`, `section_type`, `price_cents`, `currency`, `capacity`,
         `max_per_order` y, en las `NUMBERED`, `seats[{seat_id, row, number}]`). El relay lo publica en el exchange
         `ticketera.events` (routing key = nombre del evento) con el envelope `{message_id, type, version,

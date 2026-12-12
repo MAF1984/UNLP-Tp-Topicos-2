@@ -310,6 +310,7 @@ async def test_publish_enqueues_full_contract_payload_with_seats_and_trace_id():
     assert payload["status"] == "PUBLISHED"
     assert payload["owner_id"] == str(owner.user_id)
     assert payload["participants"] == [{"name": "Los Rockeros", "role": "ARTIST"}]
+    assert payload["description"] == "Desc" and payload["venue_city"] == "La Plata"
     by_id = {s["section_id"]: s for s in payload["sections"]}
     assert [s["number"] for s in by_id[str(numbered.id)]["seats"]] == [1, 2, 3]
     assert {s["row"] for s in by_id[str(numbered.id)]["seats"]} == {"A"}
@@ -350,6 +351,7 @@ async def test_update_published_event_enqueues_updated_with_changed_fields():
     assert entry["payload"]["title"] == "Rock Fest 2027"
     assert entry["payload"]["changed_fields"] == ["title"]
     assert entry["payload"]["status"] == "PUBLISHED"
+    assert (entry["payload"]["description"], entry["payload"]["venue_city"]) == ("Desc", "La Plata")
     assert entry["trace_id"] == "t-upd"
 
 
@@ -413,3 +415,32 @@ async def test_capacity_changed_carries_trace_id():
 
     (entry,) = _only(outbox, "catalog.section.capacity_changed.v1")
     assert entry["trace_id"] == "t-cap"
+
+
+@pytest.mark.asyncio
+async def test_updated_reports_the_new_description_in_the_payload():
+    from tests.shared.catalog_event_contract import UPDATED
+
+    event_svc, inv_svc, _, outbox = _build_services()
+    owner = Actor(user_id=uuid4(), role=Role.EVENT_OWNER)
+    event, _, _ = await _mixed_published_event(event_svc, inv_svc, owner)
+
+    await event_svc.update_event(actor=owner, event_id=event.id, description="Nueva descripción")
+
+    (entry,) = _only(outbox, UPDATED)
+    assert entry["payload"]["changed_fields"] == ["description"]
+    assert entry["payload"]["description"] == "Nueva descripción"
+
+
+@pytest.mark.asyncio
+async def test_cancelled_payload_keeps_the_previous_shape():
+    from tests.shared.catalog_event_contract import CANCELLED
+
+    event_svc, inv_svc, _, outbox = _build_services()
+    owner = Actor(user_id=uuid4(), role=Role.EVENT_OWNER)
+    event, _, _ = await _mixed_published_event(event_svc, inv_svc, owner)
+
+    await event_svc.cancel_event(actor=owner, event_id=event.id)
+
+    (entry,) = _only(outbox, CANCELLED)
+    assert "description" not in entry["payload"] and "venue_city" not in entry["payload"]

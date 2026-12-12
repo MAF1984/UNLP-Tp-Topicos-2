@@ -58,12 +58,12 @@ Si RabbitMQ no está disponible, el servicio Catalog SHALL seguir atendiendo sus
 - **THEN** no abre conexión con RabbitMQ y los eventos permanecen en el outbox
 
 ### Requirement: Contrato de catalog.event.published.v1
-El payload de `catalog.event.published.v1` SHALL incluir `event_id`, `title`, `category`, `owner_id`, `participants[{name, role}]`, `starts_at` (UTC), `status = "PUBLISHED"`, `published_at` y `sections[]`, donde cada sección lleva `section_id`, `name`, `section_type`, `price_cents`, `currency`, `capacity` y `max_per_order`, y las `NUMBERED` además `seats[{seat_id, row, number}]` con un elemento por asiento.
+El payload de `catalog.event.published.v1` SHALL incluir `event_id`, `title`, `description`, `category`, `owner_id`, `participants[{name, role}]`, `starts_at` (UTC), `venue_city`, `status = "PUBLISHED"`, `published_at` y `sections[]`, donde cada sección lleva `section_id`, `name`, `section_type`, `price_cents`, `currency`, `capacity` y `max_per_order`, y las `NUMBERED` además `seats[{seat_id, row, number}]` con un elemento por asiento.
 
 #### Scenario: Payload de publicación completo
 - **GIVEN** un evento con título "Rock Fest", categoría `MUSIC`, dos participantes, una sección `NUMBERED` de 3 asientos y una `GENERAL` de capacidad 500
 - **WHEN** el owner lo publica
-- **THEN** el mensaje contiene `title`, `category`, `owner_id`, `participants` (2 elementos con `name` y `role`), `starts_at`, `status = "PUBLISHED"` y `sections` con 2 elementos
+- **THEN** el mensaje contiene `title`, `description`, `category`, `owner_id`, `participants` (2 elementos con `name` y `role`), `starts_at`, `venue_city`, `status = "PUBLISHED"` y `sections` con 2 elementos
 - **AND** la sección `NUMBERED` trae exactamente 3 `seats` con `seat_id`, `row` y `number`, y la `GENERAL` no trae `seats`
 
 #### Scenario: Campo requerido faltante
@@ -85,7 +85,7 @@ El payload de `catalog.event.cancelled.v1` SHALL incluir `event_id`, `title`, `c
 - **THEN** el mensaje contiene `event_id`, `title`, `category`, `owner_id`, `participants`, `starts_at`, `status = "CANCELLED"`, `previous_status = "PUBLISHED"` y `cancelled_at`
 
 ### Requirement: Contrato de catalog.event.updated.v1 y catalog.section.capacity_changed.v1
-El payload de `catalog.event.updated.v1` SHALL incluir `event_id`, `title`, `category`, `owner_id`, `participants`, `starts_at`, `status` y `changed_fields[]`; el de `catalog.section.capacity_changed.v1` SHALL incluir `event_id`, `section_id`, `previous_capacity` y `new_capacity`.
+El payload de `catalog.event.updated.v1` SHALL incluir `event_id`, `title`, `description`, `category`, `owner_id`, `participants`, `starts_at`, `venue_city`, `status` y `changed_fields[]`; el de `catalog.section.capacity_changed.v1` SHALL incluir `event_id`, `section_id`, `previous_capacity` y `new_capacity`.
 
 #### Scenario: Cambio de capacidad
 - **GIVEN** una sección `GENERAL` publicada con `capacity = 500`

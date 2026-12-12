@@ -48,8 +48,8 @@ Todas tienen un valor por defecto para desarrollo (ver `.env.example`).
 3. En la página del evento agregar una sección **numerada** (por ejemplo `Platea`, precio `15000`, filas `A:5` y `B:5`) y una
    zona **general** (por ejemplo `Campo`, precio `5000`, capacidad `100`). El precio se ingresa sin separador de miles (`15000` o
    `15000,50`).
-4. *Publicar evento*. El inventario se proyecta en Ticketing solo (verificable con `GET /events/<event_id>/availability`). La
-   web todavía muestra el aviso de "venta no habilitada" del estado anterior: es texto de la demo, no refleja la proyección.
+4. *Publicar evento*. El inventario se proyecta en Ticketing solo (la web lo avisa y se puede verificar con
+   `GET /events/<event_id>/availability`); pasan unos segundos hasta que la venta queda habilitada.
 5. **Cliente.** Registrar una cuenta de tipo *Cliente*, abrir el evento, elegir asientos y una cantidad de la zona y *Retener
    entradas*. Aparece la reserva con **cuenta regresiva de 10 minutos**.
 7. *Confirmar compra*: la página de la orden consulta el pago cada 2 s ("Pago en proceso") hasta `PAID` y muestra los tickets.
@@ -98,7 +98,7 @@ bash scripts/setup.sh        # Windows: scripts\setup.bat
 ```
 
 El reseteo pide confirmación y **borra todo**: cuentas, eventos, órdenes, sesiones y colas. Después hay que volver a registrar las cuentas, crear el evento
-y sembrarlo (guion de arriba). Para comprobar que quedó limpio, el listado de eventos (`http://localhost:8080`) debe mostrar solo el
+y publicarlo (el inventario se proyecta solo en Ticketing). Para comprobar que quedó limpio, el listado de eventos (`http://localhost:8080`) debe mostrar solo el
 evento de la demo.
 
 ## Tests y calidad

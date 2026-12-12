@@ -17,6 +17,11 @@ def seat_id(index: int) -> str:
     return str(uuid.UUID(int=(0xA << 120) + index))
 
 
+def _detail() -> dict:
+    """Campos de detalle que llevan published y updated (no cancelled)."""
+    return {"description": "Festival de rock con bandas invitadas", "venue_city": "La Plata"}
+
+
 def _snapshot(status: str) -> dict:
     return {
         "event_id": EVENT_ID,
@@ -33,6 +38,7 @@ def published_payload() -> dict:
     """Evento mixto: una sección NUMBERED de 3 asientos y una GENERAL de capacidad 500."""
     return {
         **_snapshot("PUBLISHED"),
+        **_detail(),
         "published_at": OCCURRED_AT,
         "sections": [
             {
@@ -60,7 +66,7 @@ def published_payload() -> dict:
 
 def max_published_payload(sections: int = 4, seats_per_section: int = 5000) -> dict:
     """Peor caso de design D3: 4 secciones NUMBERED de 5.000 asientos."""
-    payload = _snapshot("PUBLISHED")
+    payload = {**_snapshot("PUBLISHED"), **_detail()}
     payload["published_at"] = OCCURRED_AT
     payload["sections"] = [
         {
@@ -86,7 +92,7 @@ def cancelled_payload() -> dict:
 
 
 def updated_payload() -> dict:
-    return {**_snapshot("PUBLISHED"), "title": "Rock Fest 2027", "changed_fields": ["title"]}
+    return {**_snapshot("PUBLISHED"), **_detail(), "title": "Rock Fest 2027", "changed_fields": ["title"]}
 
 
 def capacity_changed_payload() -> dict:

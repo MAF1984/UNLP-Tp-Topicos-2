@@ -49,6 +49,13 @@ def _assert_event_snapshot(payload: dict, expected_status: str | None, context: 
         assert payload["status"] == expected_status, f"{context}: status debe ser {expected_status!r}, no {payload['status']!r}"
 
 
+def _assert_event_detail(payload: dict, context: str) -> None:
+    """Campos agregados a v1 de forma aditiva (published y updated): `description` puede ser vacía; `venue_city`, no."""
+    _require(payload, ["description", "venue_city"], context)
+    assert isinstance(payload["description"], str), f"{context}: description debe ser texto"
+    assert isinstance(payload["venue_city"], str) and payload["venue_city"], f"{context}: venue_city vacío"
+
+
 def _assert_section(section: dict, context: str) -> None:
     _require(
         section,
@@ -71,6 +78,7 @@ def _assert_section(section: dict, context: str) -> None:
 
 def _published(payload: dict, context: str) -> None:
     _assert_event_snapshot(payload, "PUBLISHED", context)
+    _assert_event_detail(payload, context)
     _require(payload, ["published_at", "sections"], context)
     _assert_aware_datetime(payload["published_at"], "published_at", context)
     assert payload["sections"], f"{context}: sections vacío"
@@ -86,6 +94,7 @@ def _cancelled(payload: dict, context: str) -> None:
 
 def _updated(payload: dict, context: str) -> None:
     _assert_event_snapshot(payload, None, context)
+    _assert_event_detail(payload, context)
     _require(payload, ["changed_fields"], context)
     assert payload["changed_fields"], f"{context}: changed_fields no puede estar vacío"
 

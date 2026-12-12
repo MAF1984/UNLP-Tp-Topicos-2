@@ -72,7 +72,7 @@ Mapeo que aplica la capa anticorrupción de Ticketing:
 | `sections[].seats[]` (`seat_id`, `row`, `number`) | `seat` | solo `NUMBERED` |
 | `sections[].capacity` | `zone_inventory.capacity = available` | solo `GENERAL`; en `NUMBERED` se ignora (= cantidad de asientos) |
 | `sections[].max_per_order`, `name` | — | informativos; Ticketing sigue aplicando sus límites de dominio |
-| `title`, `category`, `participants`, `owner_id`, `starts_at` | — | no se proyectan (los usa Recommendation) |
+| `title`, `description`, `category`, `participants`, `owner_id`, `starts_at`, `venue_city` | — | no se proyectan (los usa Recommendation); `description` y `venue_city` son aditivos en `published` y `updated` |
 | ~~`currency` (evento), `limits`, `hold_ttl_seconds`~~ del D3 | **se retiran del contrato** | `HOLD_TTL`, `MAX_SEATS_PER_ORDER` y `MAX_ZONE_QTY_PER_ORDER` siguen siendo configuración de Ticketing |
 
 ### D3. Tamaño del payload con asientos

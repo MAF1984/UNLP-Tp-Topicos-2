@@ -49,6 +49,10 @@ def test_published_requires_the_enriched_fields_and_seats_for_numbered_sections(
         (PUBLISHED, published_payload, "participants"),
         (PUBLISHED, published_payload, "starts_at"),
         (PUBLISHED, published_payload, "sections"),
+        (PUBLISHED, published_payload, "description"),
+        (PUBLISHED, published_payload, "venue_city"),
+        (UPDATED, updated_payload, "description"),
+        (UPDATED, updated_payload, "venue_city"),
         (CANCELLED, cancelled_payload, "status"),
         (CANCELLED, cancelled_payload, "previous_status"),
         (UPDATED, updated_payload, "changed_fields"),
@@ -125,3 +129,26 @@ def test_size_ceiling_fails_when_the_payload_grows_by_one_mebibyte():
     envelope["payload"]["relleno"] = "x" * (1024 * 1024)
     with pytest.raises(AssertionError, match="MiB"):
         assert_payload_size(envelope)
+
+
+@pytest.mark.parametrize(("event_type", "factory"), [(PUBLISHED, published_payload), (UPDATED, updated_payload)])
+def test_description_and_venue_city_are_part_of_published_and_updated(event_type, factory):
+    payload = factory()
+    assert payload["description"] and payload["venue_city"] == "La Plata"
+    assert_valid_catalog_payload(event_type, payload)
+
+
+@pytest.mark.parametrize(("event_type", "factory"), [(PUBLISHED, published_payload), (UPDATED, updated_payload)])
+def test_an_empty_description_is_valid_but_an_empty_venue_city_is_not(event_type, factory):
+    payload = factory()
+    payload["description"] = ""  # Catalog admite eventos sin descripción
+    assert_valid_catalog_payload(event_type, payload)
+    payload["venue_city"] = ""
+    with pytest.raises(AssertionError, match="venue_city"):
+        assert_valid_catalog_payload(event_type, payload)
+
+
+def test_cancelled_does_not_carry_the_new_fields():
+    payload = cancelled_payload()
+    assert "description" not in payload and "venue_city" not in payload
+    assert_valid_catalog_payload(CANCELLED, payload)

@@ -85,6 +85,11 @@ def _event_snapshot(event: Event) -> dict:
     }
 
 
+def _event_detail(event: Event) -> dict:
+    """Campos de detalle de `published` y `updated` (aditivos en v1): descripción y ciudad de la sede."""
+    return {"description": event.description, "venue_city": event.venue.city}
+
+
 _UPDATABLE_FIELDS = ("title", "description", "category", "participants")
 
 
@@ -237,7 +242,7 @@ class EventService:
                 await self._outbox.enqueue(
                     event_type="catalog.event.updated.v1",
                     aggregate_id=event.id,
-                    payload={**_event_snapshot(updated), "changed_fields": changed_fields},
+                    payload={**_event_snapshot(updated), **_event_detail(updated), "changed_fields": changed_fields},
                     trace_id=trace_id,
                 )
 
@@ -307,6 +312,7 @@ class EventService:
             aggregate_id=event.id,
             payload={
                 **_event_snapshot(updated),
+                **_event_detail(updated),
                 "published_at": now.isoformat(),
                 "sections": sections_payload,
             },
