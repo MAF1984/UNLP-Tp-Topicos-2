@@ -26,7 +26,7 @@ async def test_ticketing_structured_logging_traceparent_and_metrics(caplog):
             assert res.status_code in (200, 503)
             assert res.headers["X-Request-ID"] == "req-tkt-01"
             assert res.headers["traceparent"] == tp
-            assert trace_id_var.get() == "aaaa1111bbbb2222cccc3333dddd4444"
+            assert trace_id_var.get() is None  # ContextVar reseteado en finally sin fuga entre requests
 
             metrics = await client.get("/metrics")
             assert metrics.status_code == 200

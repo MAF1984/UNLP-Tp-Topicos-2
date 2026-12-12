@@ -89,9 +89,9 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
         request.state.request_id = request_id
         request.state.trace_id = trace_id
         request.state.traceparent = traceparent
-        trace_id_var.set(trace_id)
-        request_id_var.set(request_id)
-        traceparent_var.set(traceparent)
+        trace_id_token = trace_id_var.set(trace_id)
+        request_id_token = request_id_var.set(request_id)
+        traceparent_token = traceparent_var.set(traceparent)
 
         status_code = 500
         error_class: str | None = None
@@ -139,3 +139,6 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
             if error_class is not None:
                 record["error_class"] = error_class
             logger.info(json.dumps(record))
+            trace_id_var.reset(trace_id_token)
+            request_id_var.reset(request_id_token)
+            traceparent_var.reset(traceparent_token)

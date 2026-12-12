@@ -24,7 +24,7 @@ async def test_payments_structured_logging_traceparent_and_metrics(caplog):
             assert res.status_code in (200, 503)
             assert res.headers["X-Request-ID"] == "req-pay-01"
             assert res.headers["traceparent"] == tp
-            assert trace_id_var.get() == "fedcba9876543210fedcba9876543210"
+            assert trace_id_var.get() is None  # ContextVar reseteado en finally sin fuga entre requests
 
             metrics = await client.get("/metrics")
             assert metrics.status_code == 200
