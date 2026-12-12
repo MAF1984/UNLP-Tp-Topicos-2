@@ -31,11 +31,11 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose run --rm <servicio>
 
 ## 5. Ticketing: consumidor de eventos de Catalog
 
-- [ ] 5.1 Tests unitarios en rojo de la capa anticorrupción (`application/catalog_contract.py`): mapeo de D2 (`section_type`→`type`, `price_cents`→`price_minor`, `GENERAL`→zona), campos desconocidos ignorados, `InvalidCatalogEvent` ante campos faltantes; implementar y verificar contra los ejemplos de 1.3.
-- [ ] 5.2 Tests unitarios en rojo de `CatalogEventsHandler` con fakes: `published`, `cancelled` (con y sin `event_sale` previo), `capacity_changed` (incluida `SectionNotProjected`), `updated` (sin efecto), eventos obsoletos (D7); implementar el handler y verificar en verde.
-- [ ] 5.3 Test en rojo y luego implementar `ConsumerSpec("ticketing.catalog-events", ["catalog.event.#", "catalog.section.#"])` en `rabbitmq_topology.py` y generalizar `BackgroundTasks` para arrancar un consumidor por spec; verificar con un test de topología (colas, esperas `.wait.1`–`.wait.4` y DLQ declaradas; `capacity_changed` llega a la cola principal).
-- [ ] 5.4 Tests de integración en rojo con PostgreSQL y RabbitMQ: entrega triple de `published` produce un solo efecto, `capacity_changed` antes de `published` se reintenta y se aplica, payload inválido llega a `ticketing.catalog-events.dlq` con `x-attempt = 5` y log `ERROR`; verificar en verde (`test_event_consumer.py` y nuevo `test_catalog_events_pg.py`).
-- [ ] 5.5 Test de topología: cada tipo de evento de Catalog (`published`, `cancelled`, `updated`, `capacity_changed`) es ruteable a `ticketing.catalog-events` con sus bindings; verificar que agregar un tipo sin binding hace fallar el test (D14, cabeza de línea).
+- [x] 5.1 Tests unitarios en rojo de la capa anticorrupción (`application/catalog_contract.py`): mapeo de D2 (`section_type`→`type`, `price_cents`→`price_minor`, `GENERAL`→zona), campos desconocidos ignorados, `InvalidCatalogEvent` ante campos faltantes; implementar y verificar contra los ejemplos de 1.3.
+- [x] 5.2 Tests unitarios en rojo de `CatalogEventsHandler` con fakes: `published`, `cancelled` (con y sin `event_sale` previo), `capacity_changed` (incluida `SectionNotProjected`), `updated` (sin efecto), eventos obsoletos (D7); implementar el handler y verificar en verde.
+- [x] 5.3 Test en rojo y luego implementar `ConsumerSpec("ticketing.catalog-events", ["catalog.event.#", "catalog.section.#"])` en `rabbitmq_topology.py` y generalizar `BackgroundTasks` para arrancar un consumidor por spec; verificar con un test de topología (colas, esperas `.wait.1`–`.wait.4` y DLQ declaradas; `capacity_changed` llega a la cola principal).
+- [x] 5.4 Tests de integración en rojo con PostgreSQL y RabbitMQ: entrega triple de `published` produce un solo efecto, `capacity_changed` antes de `published` se reintenta y se aplica, payload inválido llega a `ticketing.catalog-events.dlq` con `x-attempt = 5` y log `ERROR`; verificar en verde (`test_event_consumer.py` y nuevo `test_catalog_events_pg.py`).
+- [x] 5.5 Test de topología: cada tipo de evento de Catalog (`published`, `cancelled`, `updated`, `capacity_changed`) es ruteable a `ticketing.catalog-events` con sus bindings; verificar que agregar un tipo sin binding hace fallar el test (D14, cabeza de línea).
 
 ## 6. Ticketing: ventas sobre eventos cancelados
 

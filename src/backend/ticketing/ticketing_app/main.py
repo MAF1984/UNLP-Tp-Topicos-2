@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+from ticketing_app.application.catalog_events_handler import CatalogEventsHandler
 from ticketing_app.application.expiration_service import ExpirationService
 from ticketing_app.application.hold_service import HoldService
 from ticketing_app.application.order_service import OrderService
@@ -61,6 +62,7 @@ def create_app(
             background = BackgroundTasks(
                 lambda: PostgresUnitOfWork(engine, clock), clock,
                 app.state.payment_retry_service, app.state.expiration_service, app.state.payment_events_handler,
+                app.state.catalog_events_handler,
             )
             background.start()
         yield
@@ -88,6 +90,7 @@ def create_app(
         app.state.order_service = OrderService(uow_factory=uow_factory, payments=payments_client, clock=clock)
         app.state.payment_retry_service = PaymentRetryService(uow_factory, payments_client, clock)
         app.state.payment_events_handler = PaymentEventsHandler(uow_factory, clock)
+        app.state.catalog_events_handler = CatalogEventsHandler()
         app.state.expiration_service = ExpirationService(uow_factory, clock)
 
     # Middleware transversal: X-Request-ID, traceparent, bitácora HTTP y métricas (ADR 005 & ADR 013)
