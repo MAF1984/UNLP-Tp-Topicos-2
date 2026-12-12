@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 from ticketing_app.application.order_failure import fail_pending_order
-from ticketing_app.application.ports import Clock, IdempotencyRequest, PaymentsClient, UnitOfWork
+from ticketing_app.application.ports import Clock, IdempotencyRequest, OrderSummary, PaymentsClient, UnitOfWork
 from ticketing_app.domain.errors import (
     HoldExpired,
     HoldNotFound,
@@ -17,7 +17,7 @@ from ticketing_app.domain.errors import (
 from ticketing_app.domain.hold import HoldStatus
 from ticketing_app.domain.identity import Identity
 from ticketing_app.domain.ids import HoldId, OrderId, UserId
-from ticketing_app.domain.order import Order
+from ticketing_app.domain.order import Order, OrderStatus
 from ticketing_app.domain.payment_retry import retry_delay_s
 from ticketing_app.domain.ticket import Ticket
 
@@ -117,6 +117,13 @@ class OrderService:
                 return
             except StaleVersion:
                 continue
+
+    async def list_orders(
+        self, identity: Identity, status: OrderStatus | None, page: int, page_size: int
+    ) -> tuple[list[OrderSummary], int]:
+        """Las órdenes del propio cliente, más recientes primero, y el total que cumple el filtro."""
+        async with self._uow_factory() as uow:
+            return await uow.orders.list_by_user(UserId.parse(identity.user_id), status, page, page_size)
 
     async def get_order(self, identity: Identity, order_id: OrderId) -> tuple[Order, list[Ticket]]:
         """La orden y sus tickets, solo para su dueño (si no, OrderNotFound)."""

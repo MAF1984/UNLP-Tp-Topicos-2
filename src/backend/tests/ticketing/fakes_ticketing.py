@@ -59,7 +59,7 @@ IDEMPOTENCY_LOCK = timedelta(seconds=30)
 IDEMPOTENCY_RETENTION = timedelta(hours=24)
 _STATE = (
     "holds", "orders", "refunds", "tickets", "idempotency", "outbox", "outbox_messages", "inbox", "seat_known", "seat_active", "zone_capacity",
-    "zone_available", "zone_price", "event_sales", "zone_capacity_at",
+    "zone_available", "zone_price", "event_sales", "zone_capacity_at", "order_created",
 )
 
 
@@ -91,6 +91,7 @@ class InMemoryDb:
         self.zone_price: dict[ZoneId, int] = {}
         self.event_sales: dict[uuid.UUID, EventSale] = {}
         self.zone_capacity_at: dict[ZoneId, datetime] = {}
+        self.order_created: dict[OrderId, datetime] = {}
         self.transactions_open = 0
 
     def add_seat(self, event_id: uuid.UUID, seat_id: SeatId, price_minor: int) -> None:
@@ -160,11 +161,25 @@ class FakeHoldRepository(HoldRepository):
 
 
 class FakeOrderRepository(OrderRepository):
-    def __init__(self, db: InMemoryDb):
+    def __init__(self, db: InMemoryDb, clock=None):
         self._db = db
+        self._clock = clock
 
     async def add(self, order: Order) -> None:
         self._db.orders[order.order_id] = copy.deepcopy(order)
+        self._db.order_created[order.order_id] = self._clock.now() if self._clock else datetime.min
+
+    async def list_by_user(self, user_id, status, page: int, page_size: int):
+        from ticketing_app.application.ports import OrderSummary
+
+        mine = [o for o in self._db.orders.values() if o.user_id == user_id and (status is None or o.status == status)]
+        mine.sort(key=lambda o: (self._db.order_created[o.order_id], str(o.order_id)), reverse=True)
+        window = mine[(page - 1) * page_size : page * page_size]
+        return [
+            OrderSummary(o.order_id, o.hold_id.value, self._db.holds[o.hold_id].event_id, o.status, o.total.amount_minor,
+                         o.total.currency, self._db.order_created[o.order_id], o.version)
+            for o in window
+        ], len(mine)
 
     async def get(self, order_id: OrderId) -> Order | None:
         order = self._db.orders.get(order_id)
@@ -464,7 +479,7 @@ class FakeUnitOfWork(UnitOfWork):
         self._db = db
         self._snapshot: dict | None = None
         self.holds = FakeHoldRepository(db, clock)
-        self.orders = FakeOrderRepository(db)
+        self.orders = FakeOrderRepository(db, clock)
         self.refunds = FakeRefundRepository(db)
         self.tickets = FakeTicketRepository(db)
         self.outbox = FakeOutbox(db, clock)

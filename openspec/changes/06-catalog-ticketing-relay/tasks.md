@@ -43,9 +43,9 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose run --rm <servicio>
 
 ## 7. Ticketing: lecturas de disponibilidad y órdenes
 
-- [ ] 7.1 Tests de integración en rojo de `GET /events/{event_id}/availability` (evento mixto, hold vencido cuenta como disponible, evento cancelado, evento desconocido 404 `EVENT_NOT_FOUND`, UUID inválido 422, `include=seats`); implementar `application/availability_service.py`, la consulta en el adaptador y `api/routes/availability.py` (sin `purchaser`); verificar en verde.
-- [ ] 7.2 Tests en rojo de `GET /orders` (paginación, última página parcial, filtro `status`, cliente sin órdenes, 422 por parámetros inválidos, 401/403, aislamiento entre clientes, `Cache-Control: private, no-store`); implementar `OrderRepository.list_by_user`, el caso de uso, la vista de lista (sin tickets) y la ruta; verificar en verde (`test_orders_repositories.py`, `test_api_*`).
-- [ ] 7.3 Actualizar `docs/api/ticketing.openapi.yaml` (ambos endpoints, `EVENT_NOT_ON_SALE`, `EVENT_NOT_FOUND`) y `docs/api/catalog.openapi.yaml` (payloads de eventos en descripción); verificar con `test_openapi_contract.py` y `test_contract_routes.py`.
+- [x] 7.1 Tests de integración en rojo de `GET /events/{event_id}/availability` (evento mixto, hold vencido cuenta como disponible, evento cancelado, evento desconocido 404 `EVENT_NOT_FOUND`, UUID inválido 422, `include=seats`); implementar `application/availability_service.py`, la consulta en el adaptador y `api/routes/availability.py` (sin `purchaser`); verificar en verde.
+- [x] 7.2 Tests en rojo de `GET /orders` (paginación, última página parcial, filtro `status`, cliente sin órdenes, 422 por parámetros inválidos, 401/403, aislamiento entre clientes, `Cache-Control: private, no-store`); implementar `OrderRepository.list_by_user`, el caso de uso, la vista de lista (sin tickets) y la ruta; verificar en verde (`test_orders_repositories.py`, `test_api_*`).
+- [x] 7.3 Actualizar `docs/api/ticketing.openapi.yaml` (ambos endpoints, `EVENT_NOT_ON_SALE`, `EVENT_NOT_FOUND`) y `docs/api/catalog.openapi.yaml` (payloads de eventos en descripción); verificar con `test_openapi_contract.py` y `test_contract_routes.py`.
 
 ## 8. Gateway
 

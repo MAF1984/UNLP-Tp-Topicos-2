@@ -1,3 +1,4 @@
+from ticketing_app.application.ports import OrderSummary
 from ticketing_app.domain.hold import Hold
 from ticketing_app.domain.order import Order
 from ticketing_app.domain.ticket import Ticket
@@ -37,3 +38,17 @@ def order_view(order: Order, tickets: list[Ticket]) -> dict:
     if order.failure_reason:
         view["failure_reason"], view["failure_detail"] = order.failure_reason, order.failure_detail
     return view
+
+
+def order_summary_view(summary: OrderSummary) -> dict:
+    """Elemento de GET /orders: la orden sin tickets."""
+    return {
+        "order_id": str(summary.order_id),
+        "hold_id": str(summary.hold_id),
+        "event_id": str(summary.event_id),
+        "status": summary.status.value,
+        "total_minor": summary.total_minor,
+        "currency": summary.currency,
+        "created_at": summary.created_at.isoformat(),
+        "version": summary.version,
+    }

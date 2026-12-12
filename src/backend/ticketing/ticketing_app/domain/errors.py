@@ -164,3 +164,8 @@ class SectionNotProjected(DomainError):
 class EventNotOnSale(DomainError):
     code = "EVENT_NOT_ON_SALE"
     default_message = "El evento fue cancelado y ya no admite ventas"
+
+
+class EventNotFound(DomainError):
+    code = "EVENT_NOT_FOUND"
+    default_message = "El evento no existe en Ticketing"

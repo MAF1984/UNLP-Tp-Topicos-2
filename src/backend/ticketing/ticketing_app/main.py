@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+from ticketing_app.application.availability_service import AvailabilityService
 from ticketing_app.application.catalog_events_handler import CatalogEventsHandler
 from ticketing_app.application.expiration_service import ExpirationService
 from ticketing_app.application.hold_service import HoldService
@@ -14,6 +15,7 @@ from ticketing_app.application.ports import Clock, PaymentsClient, TokenVerifier
 from ticketing_app.infrastructure.adapters.circuit_breaker import CircuitBreaker, CircuitBreakerPaymentsClient
 from ticketing_app.infrastructure.adapters.jwks_verifier import JWKSVerifier
 from ticketing_app.infrastructure.adapters.payments_http_client import PaymentsHttpClient
+from ticketing_app.infrastructure.adapters.postgres.availability import PostgresAvailabilityReader
 from ticketing_app.infrastructure.adapters.postgres.idempotency import PostgresIdempotencyStore
 from ticketing_app.infrastructure.adapters.postgres.uow import PostgresUnitOfWork
 from ticketing_app.infrastructure.adapters.system_clock import SystemClock
@@ -22,7 +24,7 @@ from ticketing_app.infrastructure.api.middlewares.request_logging import (
     RequestLoggingMiddleware,
     metrics_response,
 )
-from ticketing_app.infrastructure.api.routes import health, holds, orders
+from ticketing_app.infrastructure.api.routes import availability, health, holds, orders
 from ticketing_app.infrastructure.background import BackgroundTasks, background_enabled
 from ticketing_app.infrastructure.payments_settings import PaymentsClientSettings
 
@@ -91,6 +93,7 @@ def create_app(
         app.state.payment_retry_service = PaymentRetryService(uow_factory, payments_client, clock)
         app.state.payment_events_handler = PaymentEventsHandler(uow_factory, clock)
         app.state.catalog_events_handler = CatalogEventsHandler()
+        app.state.availability_service = AvailabilityService(PostgresAvailabilityReader(engine), clock)
         app.state.expiration_service = ExpirationService(uow_factory, clock)
 
     # Middleware transversal: X-Request-ID, traceparent, bitácora HTTP y métricas (ADR 005 & ADR 013)
@@ -100,6 +103,7 @@ def create_app(
     app.include_router(health.router)
     app.include_router(holds.router)
     app.include_router(orders.router)
+    app.include_router(availability.router)
     return app
 
 

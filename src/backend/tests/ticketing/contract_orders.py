@@ -17,10 +17,11 @@ LEASE = timedelta(seconds=15)
 
 
 async def seed_order(uow_factory, clock, *, hold_minutes: float = 10, attempts: int = 1, due: bool = True,
-                     payment_id: str | None = None, status: OrderStatus = OrderStatus.PENDING_PAYMENT) -> Order:
+                     payment_id: str | None = None, status: OrderStatus = OrderStatus.PENDING_PAYMENT,
+                     user_id: UserId | None = None, event_id: uuid.UUID | None = None) -> Order:
     """Hold + orden con su próximo intento en el pasado (`due`) o a futuro."""
     seat = SeatId.new()
-    hold = Hold.create(HoldId.new(), UserId.new(), uuid.uuid4(), (seat,), (), now=clock.now(),
+    hold = Hold.create(HoldId.new(), user_id or UserId.new(), event_id or uuid.uuid4(), (seat,), (), now=clock.now(),
                        unit_prices={str(seat): 1500}, currency="ARS", ttl=timedelta(minutes=hold_minutes))
     order = Order.create(OrderId.new(), hold.hold_id, hold.user_id, hold.price())
     order.payment_attempts = attempts
@@ -127,3 +128,41 @@ async def check_tickets_and_refunds(uow_factory, clock) -> None:
     async with uow_factory() as uow:
         assert (await uow.refunds.get(refund.refund_id)).status == RefundStatus.COMPLETED
         assert await uow.refunds.get(uuid.uuid4()) is None
+
+
+async def check_list_by_user(uow_factory, clock) -> None:
+    """Listado de órdenes propias: más recientes primero (desempate por order_id), paginado, filtrable y aislado."""
+    from ticketing_app.domain.ids import UserId
+
+    me, other = UserId.new(), UserId.new()
+    event = uuid.uuid4()
+    mine = []
+    for status in (OrderStatus.PAID, OrderStatus.FAILED, OrderStatus.PAID, OrderStatus.PENDING_PAYMENT, OrderStatus.PAID):
+        mine.append(await seed_order(uow_factory, clock, user_id=me, status=status, event_id=event))
+        clock.advance(seconds=1)
+    await seed_order(uow_factory, clock, user_id=other)
+    newest_first = [o.order_id for o in reversed(mine)]
+
+    async with uow_factory() as uow:
+        items, total = await uow.orders.list_by_user(me, None, page=1, page_size=2)
+        assert total == 5 and [i.order_id for i in items] == newest_first[:2]
+        first = items[0]
+        assert (first.hold_id, first.event_id, first.status, first.total_minor, first.currency, first.version) == (
+            mine[-1].hold_id.value, event, OrderStatus.PAID, 1500, "ARS", 1)
+        assert first.created_at == clock.now() - timedelta(seconds=1)
+
+        items, total = await uow.orders.list_by_user(me, None, page=3, page_size=2)
+        assert total == 5 and [i.order_id for i in items] == newest_first[4:]
+        items, total = await uow.orders.list_by_user(me, None, page=4, page_size=2)
+        assert total == 5 and items == []
+
+        items, total = await uow.orders.list_by_user(me, OrderStatus.PAID, page=1, page_size=20)
+        assert total == 3 and [i.order_id for i in items] == [o.order_id for o in reversed(mine) if o.status == OrderStatus.PAID]
+        items, total = await uow.orders.list_by_user(UserId.new(), None, page=1, page_size=20)
+        assert (items, total) == ([], 0)
+
+    tied = [await seed_order(uow_factory, clock, user_id=other) for _ in range(3)]  # mismo created_at
+    async with uow_factory() as uow:
+        items, _ = await uow.orders.list_by_user(other, None, page=1, page_size=20)
+    ties = [i.order_id for i in items if i.order_id in {o.order_id for o in tied}]
+    assert ties == sorted(ties, key=lambda order_id: str(order_id), reverse=True)

@@ -6,7 +6,8 @@ from tests.ticketing import contract_orders as contract
 from tests.ticketing.fakes_ticketing import FakeUnitOfWork, InMemoryDb
 
 CHECKS = [contract.check_order_repository, contract.check_payment_id_clears_the_retry, contract.check_retry_claims,
-          contract.check_defer_release_and_schedule, contract.check_tickets_and_refunds]
+          contract.check_defer_release_and_schedule, contract.check_tickets_and_refunds,
+          contract.check_list_by_user]
 
 
 @pytest.mark.asyncio

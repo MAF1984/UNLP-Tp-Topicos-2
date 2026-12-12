@@ -8,9 +8,9 @@ from enum import StrEnum
 
 from ticketing_app.domain.hold import Hold, HoldStatus
 from ticketing_app.domain.identity import Identity
-from ticketing_app.domain.ids import HoldId, OrderId, SeatId, ZoneId
+from ticketing_app.domain.ids import HoldId, OrderId, SeatId, UserId, ZoneId
 from ticketing_app.domain.models import ComponentStatus
-from ticketing_app.domain.order import Order
+from ticketing_app.domain.order import Order, OrderStatus
 from ticketing_app.domain.refund import Refund
 from ticketing_app.domain.ticket import Ticket
 
@@ -113,9 +113,30 @@ class HoldRepository(ABC):
         Outbox. Es la MISMA expiración que ejecuta la reserva perezosa de D5. Devuelve los ids expirados."""
 
 
+@dataclass(frozen=True)
+class OrderSummary:
+    """Fila del listado de órdenes propias (GET /orders): sin tickets; `event_id` sale del hold."""
+
+    order_id: OrderId
+    hold_id: uuid.UUID
+    event_id: uuid.UUID
+    status: OrderStatus
+    total_minor: int
+    currency: str
+    created_at: datetime
+    version: int
+
+
 class OrderRepository(ABC):
     @abstractmethod
     async def add(self, order: Order) -> None: ...
+
+    @abstractmethod
+    async def list_by_user(
+        self, user_id: UserId, status: OrderStatus | None, page: int, page_size: int
+    ) -> tuple[list[OrderSummary], int]:
+        """Órdenes del usuario, de la más reciente a la más antigua (desempate por order_id descendente), y el total
+        que cumple el filtro."""
 
     @abstractmethod
     async def get(self, order_id: OrderId) -> Order | None: ...
@@ -352,6 +373,32 @@ class CatalogProjection(ABC):
     ) -> CapacityChange:
         """Fija la capacidad de la zona preservando `capacity = available + held + sold` (D8): si `new_capacity` es
         menor que `held + sold`, la capacidad queda en `held + sold` y `available` en 0."""
+
+
+@dataclass(frozen=True)
+class SectionAvailability:
+    section_id: uuid.UUID
+    type: str
+    capacity: int
+    available: int
+    unavailable_seat_ids: tuple[uuid.UUID, ...] | None = None  # solo NUMBERED y solo con include=seats
+
+
+@dataclass(frozen=True)
+class EventAvailability:
+    event_id: uuid.UUID
+    status: EventSaleStatus
+    sections: tuple[SectionAvailability, ...]
+
+
+class AvailabilityReader(ABC):
+    """Lectura informativa de la disponibilidad desde el esquema propio (design D10); el camino de compra no la usa."""
+
+    @abstractmethod
+    async def get_availability(
+        self, event_id: uuid.UUID, now: datetime, include_seats: bool
+    ) -> EventAvailability | None:
+        """None si no hay `event_sale`. Un hold vencido que el job aún no expiró cuenta como disponible."""
 
 
 # --------------------------------------------------------------------------- unidad de trabajo
