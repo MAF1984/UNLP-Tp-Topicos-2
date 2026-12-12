@@ -55,6 +55,17 @@ async def _run_async() -> None:
         await connection.execute(text(f"SET search_path TO {SCHEMA}"))
         await connection.commit()
         await connection.run_sync(_run_migrations)
+        # Asegura permisos del rol operativo reco_svc sobre tablas creadas por el rol de migraciones (admin)
+        await connection.execute(
+            text(
+                "DO $$ BEGIN "
+                "IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'reco_svc') THEN "
+                "GRANT USAGE ON SCHEMA reco TO reco_svc; "
+                "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA reco TO reco_svc; "
+                "END IF; END $$;"
+            )
+        )
+        await connection.commit()
     await engine.dispose()
 
 
