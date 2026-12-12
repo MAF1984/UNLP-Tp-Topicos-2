@@ -184,6 +184,8 @@ services:
       JWT_ISSUER: ${JWT_ISSUER:-ticketera-identity}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-ticketera-api}
       TICKETING_SERVICE_URL: ${TICKETING_SERVICE_URL:-http://ticketing:8000}
+      RECOMMENDATION_SERVICE_URL: ${RECOMMENDATION_SERVICE_URL:-http://recommendation:8003}
+      RECOMMENDATION_TIMEOUT_S: ${RECOMMENDATION_TIMEOUT_S:-3.5}
     ports:
       - "${GATEWAY_PORT:-8000}:8000"
     depends_on:
@@ -306,6 +308,51 @@ services:
       - ticketera-network
 
   # =========================================================================
+  # Recommendation Service: RAG vectorial + perfil + LLM (ADR 007 rev. 2)
+  # =========================================================================
+  recommendation:
+    build:
+      context: .
+      dockerfile: src/backend/recommendation/Dockerfile
+    container_name: ticketera-recommendation
+    restart: unless-stopped
+    expose:
+      - "8003"
+    environment:
+      PORT: 8003
+      RECO_DATABASE_MIGRATION_URL: ${RECO_DATABASE_MIGRATION_URL:-postgresql+asyncpg://admin:secret_password@postgres:5432/ticketera_db}
+      RECO_DATABASE_URL: ${RECO_DATABASE_URL:-postgresql+asyncpg://reco_svc:reco_svc_pass@postgres:5432/ticketera_db}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
+      IDENTITY_JWKS_URL: ${IDENTITY_JWKS_URL:-http://identity:8001/.well-known/jwks.json}
+      JWT_ISSUER: ${JWT_ISSUER:-ticketera-identity}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-ticketera-api}
+      # Opcional: vacía = modo local/offline determinístico sin llamadas externas
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-text-embedding-004}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      db-roles:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8003/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    networks:
+      - ticketera-network
+
+  # =========================================================================
   # ByteTicket: demo web de la Etapa I (Flask + HTMX). BFF: solo habla con el Gateway.
   # Sesiones en el Redis de Compose (base 1, prefijo propio). Un solo worker: ver src/frontend/Dockerfile.
   # =========================================================================
@@ -363,6 +410,8 @@ services:
       CATALOG_DATABASE_MIGRATION_URL: postgresql+asyncpg://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-secret_password}@postgres:5432/${POSTGRES_DB:-ticketera_db}
       CATALOG_DATABASE_URL: postgresql+asyncpg://catalog_svc:${CATALOG_DB_PASSWORD:-catalog_svc_pass}@postgres:5432/${POSTGRES_DB:-ticketera_db}
       CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:-catalog_svc_pass}
+      RECO_DATABASE_MIGRATION_URL: postgresql+asyncpg://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-secret_password}@postgres:5432/${POSTGRES_DB:-ticketera_db}
+      RECO_DATABASE_URL: postgresql+asyncpg://reco_svc:${RECO_DB_PASSWORD:-reco_svc_pass}@postgres:5432/${POSTGRES_DB:-ticketera_db}
       TEST_ADMIN_URL: postgresql+asyncpg://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-secret_password}@postgres:5432/postgres
       REDIS_HOST: redis
       REDIS_PORT: 6379

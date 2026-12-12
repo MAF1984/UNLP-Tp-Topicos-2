@@ -71,11 +71,12 @@ jobs:
           pip install -r src/backend/catalog/requirements.txt
           pip install -r src/backend/ticketing/requirements.txt
           pip install -r src/backend/payments/requirements.txt
+          pip install -r src/backend/recommendation/requirements.txt
           pip install --only-binary :all: --require-hashes -r src/frontend/requirements.lock
 
       - name: Run Linters (Ruff & Import Linter)
         env:
-          PYTHONPATH: src/backend/gateway:src/backend/identity:src/backend/catalog:src/backend/ticketing:src/backend/payments:src/frontend
+          PYTHONPATH: src/backend/gateway:src/backend/identity:src/backend/catalog:src/backend/ticketing:src/backend/payments:src/backend/recommendation:src/frontend
         run: |
           ruff check .
           lint-imports
@@ -86,10 +87,11 @@ jobs:
           openapi-spec-validator docs/api/catalog.openapi.yaml
           openapi-spec-validator docs/api/ticketing.openapi.yaml
           openapi-spec-validator docs/api/payments.openapi.yaml
+          openapi-spec-validator docs/api/recommendation.openapi.yaml
 
       - name: Run Pytest with Coverage
         env:
-          PYTHONPATH: src/backend/gateway:src/backend/identity:src/backend/catalog:src/backend/ticketing:src/backend/payments:src/backend/tests
+          PYTHONPATH: src/backend/gateway:src/backend/identity:src/backend/catalog:src/backend/ticketing:src/backend/payments:src/backend/recommendation:src/backend/tests
           REQUIRE_INTEGRATION: "1"
           POSTGRES_HOST: localhost
           POSTGRES_PORT: 5432
@@ -101,6 +103,8 @@ jobs:
           CATALOG_DATABASE_MIGRATION_URL: postgresql+asyncpg://admin:secret_password@localhost:5432/ticketera_db
           CATALOG_DATABASE_URL: postgresql+asyncpg://catalog_svc:catalog_svc_pass@localhost:5432/ticketera_db
           CATALOG_DB_PASSWORD: catalog_svc_pass
+          RECO_DATABASE_MIGRATION_URL: postgresql+asyncpg://admin:secret_password@localhost:5432/ticketera_db
+          RECO_DATABASE_URL: postgresql+asyncpg://reco_svc:reco_svc_pass@localhost:5432/ticketera_db
           REDIS_HOST: localhost
           REDIS_PORT: 6379
           RABBITMQ_HOST: localhost

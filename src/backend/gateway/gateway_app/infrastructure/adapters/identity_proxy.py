@@ -52,11 +52,13 @@ class HttpxUpstreamProxy(UpstreamProxyPort):
             "identity": os.getenv("IDENTITY_SERVICE_URL", "http://identity:8001").rstrip("/"),
             "ticketing": os.getenv("TICKETING_SERVICE_URL", "http://ticketing:8000").rstrip("/"),
             "catalog": os.getenv("CATALOG_SERVICE_URL", "http://catalog:8002").rstrip("/"),
+            "recommendation": os.getenv("RECOMMENDATION_SERVICE_URL", "http://recommendation:8003").rstrip("/"),
         }
         self._timeout = timeout_seconds
         # POST /orders espera la llamada de Ticketing a Payments (hasta 6 s): con 5 s el Gateway devolvería 504
         # con la orden ya creada. Cada upstream puede tener su propio plazo.
-        self._timeouts = {"ticketing": 10.0, **(timeouts or {})}
+        reco_timeout = float(os.getenv("RECOMMENDATION_TIMEOUT_S", "3.5"))
+        self._timeouts = {"ticketing": 10.0, "recommendation": reco_timeout, **(timeouts or {})}
         self._transports = transports or {}
 
     def timeout_for(self, upstream: str) -> float:

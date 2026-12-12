@@ -12,6 +12,7 @@ Todos los contratos **contract-first** de los microservicios de **ByteTicket** s
 | **Catalog** | [`catalog.openapi.yaml`](./catalog.openapi.yaml) | Gestión de eventos (`DRAFT` → `PUBLISHED` → `CANCELLED`), control de *ownership*, secciones numeradas (filas/asientos) y zonas generales con ajuste de capacidad. | Validado con `openapi-spec-validator` en CI |
 | **Ticketing** | [`ticketing.openapi.yaml`](./ticketing.openapi.yaml) | Retención temporal de entradas (*holds* con TTL de 10 min y locks anti doble venta), creación idempotente de órdenes (`Idempotency-Key`) y consulta de estado/tickets. | `src/backend/tests/ticketing/test_openapi_contract.py` y `test_contract_routes.py` |
 | **Payments** | [`payments.openapi.yaml`](./payments.openapi.yaml) | Procesamiento asíncrono de pagos simulados (`MOCK_GATEWAY_BEHAVIOR`), webhooks/confirmaciones y saga compensatoria vía RabbitMQ + Outbox/Inbox. | `src/backend/tests/payments/test_payments_openapi_contract.py` y `test_payments_contract_routes.py` |
+| **Recommendation** | [`recommendation.openapi.yaml`](./recommendation.openapi.yaml) | Recomendaciones semánticas RAG + perfil (`GET /recommendations?q=&limit=`), preferencias/opt-out y borrado de historial (ADR 007 rev. 2). | `src/backend/tests/recommendation/test_recommendation_api.py` |
 
 > [!NOTE]
 > **API Gateway (`:8000`):** Todas las peticiones externas ingresan por el **API Gateway**, que verifica JWT/JWKS, aplica políticas RBAC, propaga `X-Request-ID`, registra la bitácora HTTP estructurada y expone `GET /health` junto con la documentación interactiva de FastAPI (`/docs`, `/redoc`).
@@ -32,7 +33,7 @@ Además de los contratos formales, el repositorio incluye colecciones ejecutable
 
 ## 3. Validación Local de Contratos
 
-La forma más rápida (sin instalar Python en el host) es ejecutar el script unificado de pruebas en Docker, que corre `openapi-spec-validator` sobre los 4 contratos junto con los linters y toda la suite de tests:
+La forma más rápida (sin instalar Python en el host) es ejecutar el script unificado de pruebas en Docker, que corre `openapi-spec-validator` sobre los 5 contratos junto con los linters y toda la suite de tests:
 
 ```bash
 bash scripts/test.sh       # macOS y Linux
@@ -45,6 +46,7 @@ openapi-spec-validator docs/api/identity.openapi.yaml
 openapi-spec-validator docs/api/catalog.openapi.yaml
 openapi-spec-validator docs/api/ticketing.openapi.yaml
 openapi-spec-validator docs/api/payments.openapi.yaml
+openapi-spec-validator docs/api/recommendation.openapi.yaml
 ```
 
 ### Verificar alineación contrato ↔ rutas implementadas

@@ -126,4 +126,27 @@ ROUTE_TABLE: tuple[RoutePolicy, ...] = (
         public=True,
         upstream="catalog",
     ),
+    # --- Recommendation Service (08-recommendations-service, ADR 007 rev. 2) ---
+    RoutePolicy(method="GET", template="/recommendations", public=True, upstream="recommendation"),
+    RoutePolicy(
+        method="GET",
+        template="/recommendations/preferences",
+        public=False,
+        allowed_roles=ALL_AUTHENTICATED_ROLES,
+        upstream="recommendation",
+    ),
+    RoutePolicy(
+        method="PATCH",
+        template="/recommendations/preferences",
+        public=False,
+        allowed_roles=ALL_AUTHENTICATED_ROLES,
+        upstream="recommendation",
+    ),
+    RoutePolicy(
+        method="DELETE",
+        template="/recommendations/preferences/history",
+        public=False,
+        allowed_roles=ALL_AUTHENTICATED_ROLES,
+        upstream="recommendation",
+    ),
 )
