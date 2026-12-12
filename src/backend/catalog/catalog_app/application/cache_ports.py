@@ -47,6 +47,16 @@ class Bump:
     ttl_s: int | None = None
 
 
+class CacheObserver:
+    """Observador de la caché (métricas). La implementación por defecto no hace nada."""
+
+    def read(self, cache: str, outcome: CacheOutcome) -> None:
+        """Una lectura de la caché `cache` se resolvió con `outcome`."""
+
+    def invalidated(self, cache: str, event_type: str) -> None:
+        """Se invalidó la caché `cache` por un evento de dominio."""
+
+
 class CachePort(ABC):
     """Caché clave-valor con vencimiento blando más ventana de gracia, contadores y escritura condicional."""
 

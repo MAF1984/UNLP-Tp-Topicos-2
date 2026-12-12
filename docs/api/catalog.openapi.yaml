@@ -69,6 +69,9 @@ paths:
       responses:
         "200":
           description: Página de eventos PUBLISHED con ends_at >= now() ordenados por (starts_at ASC, id ASC)
+          headers:
+            X-Cache:
+              $ref: "#/components/headers/XCache"
           content:
             application/json:
               schema:
@@ -155,6 +158,9 @@ paths:
       responses:
         "200":
           description: Detalle del evento con resumen de secciones
+          headers:
+            X-Cache:
+              $ref: "#/components/headers/XCache"
           content:
             application/json:
               schema:
@@ -402,6 +408,9 @@ paths:
       responses:
         "200":
           description: Lista ordenada de asientos de la sección
+          headers:
+            X-Cache:
+              $ref: "#/components/headers/XCache"
           content:
             application/json:
               schema:
@@ -419,6 +428,17 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+
+  headers:
+    XCache:
+      description: >
+        Cómo se resolvió la lectura respecto de la caché de Catalog (ADR 004): `HIT` (servida desde la caché), `MISS`
+        (cargada de PostgreSQL y guardada), `STALE` (valor vencido servido mientras se renueva en segundo plano) o
+        `BYPASS` (sin caché: desactivada, no disponible o respuesta que no se cachea, como un borrador). Es
+        informativa y no cambia el contenido de la respuesta.
+      schema:
+        type: string
+        enum: [HIT, MISS, STALE, BYPASS]
 
   parameters:
     EventId:

@@ -6,7 +6,14 @@ import random
 import time
 from collections.abc import Awaitable, Callable
 
-from catalog_app.application.cache_ports import CacheOutcome, CachePort, CacheUnavailable, Loaded, ReadResult
+from catalog_app.application.cache_ports import (
+    CacheObserver,
+    CacheOutcome,
+    CachePort,
+    CacheUnavailable,
+    Loaded,
+    ReadResult,
+)
 
 logger = logging.getLogger("catalog.cache")
 
@@ -29,17 +36,36 @@ class ReadThrough:
         jitter: float = 0.15,
         clock: Callable[[], float] = time.time,
         rng: random.Random | None = None,
+        fallback_concurrency: int | None = None,
+        observer: CacheObserver | None = None,
     ):
         self._cache = cache
+        self._observer = observer or CacheObserver()
         self._jitter = jitter
         self._clock = clock
         self._rng = rng or random.Random()
         self._inflight: dict[object, asyncio.Future] = {}
         self._refreshing: set[str] = set()
         self._background: set[asyncio.Task] = set()
+        # Con la caché activa pero no disponible, limita las cargas directas simultáneas para no avalanchar la base.
+        self._fallback = asyncio.Semaphore(fallback_concurrency) if fallback_concurrency else None
 
     async def get(
-        self, key: str, loader: Loader, *, ttl_s: float, grace_s: float, guard_key: str | None = None
+        self,
+        key: str,
+        loader: Loader,
+        *,
+        ttl_s: float,
+        grace_s: float,
+        guard_key: str | None = None,
+        name: str = "default",
+    ) -> ReadResult:
+        result = await self._resolve(key, loader, ttl_s, grace_s, guard_key)
+        self._observer.read(name, result.outcome)
+        return result
+
+    async def _resolve(
+        self, key: str, loader: Loader, ttl_s: float, grace_s: float, guard_key: str | None
     ) -> ReadResult:
         if not self._cache.enabled:
             return await self._direct(key, loader)
@@ -54,6 +80,10 @@ class ReadThrough:
             return ReadResult(entry.value, CacheOutcome.STALE)
         return await self._flight(key, lambda: self._fetch_and_store(key, loader, ttl_s, grace_s, guard_key))
 
+    @property
+    def cache(self) -> CachePort:
+        return self._cache
+
     async def drain(self) -> None:
         """Espera las renovaciones en segundo plano (para tests y para el apagado ordenado)."""
         if self._background:
@@ -65,10 +95,17 @@ class ReadThrough:
 
     async def _direct(self, key: str, loader: Loader) -> ReadResult:
         async def produce() -> ReadResult:
-            loaded = await loader()
+            loaded = await self._load_limited(loader)
             return ReadResult(loaded.value, CacheOutcome.BYPASS)
 
         return await self._flight(("direct", key), produce)
+
+    async def _load_limited(self, loader: Loader) -> Loaded:
+        """Carga directa (la caché no está disponible): con el límite de concurrencia si la caché está activada."""
+        if self._fallback is None or not self._cache.enabled:
+            return await loader()
+        async with self._fallback:
+            return await loader()
 
     async def _fetch_and_store(
         self, key: str, loader: Loader, ttl_s: float, grace_s: float, guard_key: str | None
@@ -76,7 +113,7 @@ class ReadThrough:
         try:
             generation = await self._cache.counter(guard_key) if guard_key else None
         except CacheUnavailable:
-            loaded = await loader()
+            loaded = await self._load_limited(loader)
             return ReadResult(loaded.value, CacheOutcome.BYPASS)
         loaded = await loader()
         if not loaded.cacheable:

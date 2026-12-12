@@ -3,10 +3,10 @@
 import pytest
 import redis.asyncio as redis
 from catalog_app.application.cache_ports import Bump, CacheOutcome, Loaded
+from catalog_app.application.cache_resilience import ResilientCache
 from catalog_app.infrastructure.cache.config import CacheSettings
 from catalog_app.infrastructure.cache.factory import build_cache, build_read_through
 from catalog_app.infrastructure.cache.null_cache import NullCache
-from catalog_app.infrastructure.cache.redis_cache import RedisCache
 
 
 def test_valores_por_defecto_del_design():
@@ -86,7 +86,7 @@ def test_con_la_cache_activada_se_construye_el_adaptador_redis(monkeypatch):
 
     cache = build_cache(settings)
 
-    assert isinstance(cache, RedisCache) and cache.enabled is True
+    assert isinstance(cache, ResilientCache) and cache.enabled is True  # Redis envuelto con plazo y breaker
     assert seen["url"] == "redis://redis-cache:6379/0" and seen["socket_timeout"] == 0.1
 
 

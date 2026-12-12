@@ -1,8 +1,10 @@
 import os
 
 from catalog_app.application.cache_ports import CachePort
+from catalog_app.application.cache_resilience import CacheCircuitBreaker, ResilientCache
 from catalog_app.application.read_through import ReadThrough
 from catalog_app.infrastructure.cache.config import CacheSettings
+from catalog_app.infrastructure.cache.metrics import PrometheusCacheObserver, bind_breaker
 from catalog_app.infrastructure.cache.null_cache import NullCache
 from catalog_app.infrastructure.cache.redis_cache import RedisCache
 
@@ -11,11 +13,21 @@ def build_cache(settings: CacheSettings) -> CachePort:
     """Redis si la caché está activada; con la caché apagada no se abre ninguna conexión."""
     if not settings.enabled:
         return NullCache()
-    return RedisCache.from_url(settings.redis_url, op_timeout_s=settings.op_timeout_ms / 1000)
+    op_timeout_s = settings.op_timeout_ms / 1000
+    breaker = CacheCircuitBreaker(failures=settings.breaker_failures, reset_s=settings.breaker_reset_s)
+    bind_breaker(breaker)
+    return ResilientCache(
+        RedisCache.from_url(settings.redis_url, op_timeout_s=op_timeout_s), breaker, op_timeout_s=op_timeout_s
+    )
 
 
 def build_read_through(settings: CacheSettings) -> ReadThrough:
-    return ReadThrough(build_cache(settings), jitter=settings.jitter)
+    return ReadThrough(
+        build_cache(settings),
+        jitter=settings.jitter,
+        fallback_concurrency=settings.fallback_concurrency,
+        observer=PrometheusCacheObserver(),
+    )
 
 
 _settings: CacheSettings | None = None

@@ -17,14 +17,14 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose --profile test run 
 
 ## 3. Resiliencia y observabilidad en Catalog
 
-- [ ] 3.1 Tests en rojo del plazo por operación, del circuit breaker (abre tras 5 fallos, no contacta a Redis mientras está abierto, medio abierto a los 10 s, cierra si responde) y del límite de concurrencia de lecturas directas; implementar el breaker y el semáforo y verificar en verde.
-- [ ] 3.2 Test de integración en rojo con `redis-cache` inaccesible (URL a un puerto cerrado): las lecturas responden desde PostgreSQL con `X-Cache: BYPASS` y sin 5xx; implementar la degradación en el adaptador y verificar en verde.
-- [ ] 3.3 Tests en rojo de las métricas (`cache_requests_total`, `cache_invalidations_total`, `cache_breaker_state`) en `GET /metrics` y de la cabecera `X-Cache`; implementar y verificar en verde y documentar en el README cómo ver `X-Cache` (con un `curl` que corra tal cual).
-- [ ] 3.4 Test de Gateway en rojo que fija que una respuesta de `catalog` con `X-Cache` llega al cliente sin cambios; verificar en verde (el proxy ya copia las cabeceras no hop-by-hop) y documentar la cabecera en `docs/api/catalog.openapi.yaml`.
+- [x] 3.1 Tests en rojo del plazo por operación, del circuit breaker (abre tras 5 fallos, no contacta a Redis mientras está abierto, medio abierto a los 10 s, cierra si responde) y del límite de concurrencia de lecturas directas; implementar el breaker y el semáforo y verificar en verde.
+- [x] 3.2 Test de integración en rojo con `redis-cache` inaccesible (URL a un puerto cerrado): las lecturas responden desde PostgreSQL con `X-Cache: BYPASS` y sin 5xx; implementar la degradación en el adaptador y verificar en verde.
+- [x] 3.3 Tests en rojo de las métricas (`cache_requests_total`, `cache_invalidations_total`, `cache_breaker_state`) en `GET /metrics` y de la cabecera `X-Cache`; implementar y verificar en verde.
+- [x] 3.4 Test de Gateway en rojo que fija que una respuesta de `catalog` con `X-Cache` llega al cliente sin cambios; verificar en verde (el proxy ya copia las cabeceras no hop-by-hop) y documentar la cabecera en `docs/api/catalog.openapi.yaml`.
 
 ## 4. Catalog: detalle y listados cacheados
 
-- [ ] 4.1 Tests de API en rojo del detalle (`MISS` y luego `HIT` con el mismo cuerpo para anónimo y cliente; borrador del owner `BYPASS` y 404 para el anónimo; 404 de evento inexistente no se guarda); implementar la lectura cacheada en `routes/events.py` y verificar en verde.
+- [ ] 4.1 Tests de API en rojo del detalle (`MISS` y luego `HIT` con el mismo cuerpo para anónimo y cliente; borrador del owner `BYPASS` y 404 para el anónimo; 404 de evento inexistente no se guarda); implementar la lectura cacheada en `routes/events.py`, verificar en verde y documentar en el README cómo ver `X-Cache` con un `curl` que corra tal cual.
 - [ ] 4.2 Tests de API en rojo de los listados (una entrada por combinación de filtros y paginación, TTL base de 30 s, la versión de namespace en la clave deja obsoletas todas las páginas); implementar y verificar en verde.
 - [ ] 4.3 Test en rojo de la carrera lectura/invalidación (una invalidación entre la consulta a PostgreSQL y el guardado descarta el resultado y la lectura siguiente trae datos nuevos); verificar en verde con la generación de 2.3.
 - [ ] 4.4 Tests de API en rojo de la grilla de asientos (`MISS` y luego `HIT` con los mismos 5.000 asientos, una entrada por sección, TTL base de 600 s, la grilla de un borrador es `BYPASS`, 404 no se guarda, clave con `seats-gen`); implementar en `routes/events.py` y verificar en verde.
