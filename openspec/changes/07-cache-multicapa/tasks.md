@@ -10,10 +10,10 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose --profile test run 
 
 ## 2. Núcleo de caché en Catalog
 
-- [ ] 2.1 Tests unitarios en rojo del puerto `CachePort` y de `ReadThrough` con una caché en memoria (`HIT`, `MISS`, `STALE`, `BYPASS`; vencimiento blando y gracia; TTL con jitter entre ±15 %; el resultado de una carga no se guarda si la generación cambió); implementar `application/cache_ports.py` y `application/read_through.py` y verificar en verde.
-- [ ] 2.2 Tests en rojo del single-flight (1.000 lecturas concurrentes de una clave vencida ejecutan un solo `loader` y devuelven el mismo valor; una falla del `loader` llega a todas las esperas y no queda guardada) y de la renovación en segundo plano (una sola por clave); implementar y verificar en verde.
-- [ ] 2.3 Tests de integración en rojo del adaptador `RedisCache` contra `redis-cache` (JSON con vencimiento blando, TTL real = blando + gracia, `INCR` de generación y namespace, escritura condicional por script Lua, `MULTI` de invalidación); implementar `infrastructure/cache/redis_cache.py` y verificar en verde.
-- [ ] 2.4 Tests en rojo del adaptador nulo y de `CACHE_ENABLED` (sin conexión, siempre `BYPASS`); implementar la configuración (`CACHE_*`) y verificar con tests de API.
+- [x] 2.1 Tests unitarios en rojo del puerto `CachePort` y de `ReadThrough` con una caché en memoria (`HIT`, `MISS`, `STALE`, `BYPASS`; vencimiento blando y gracia; TTL con jitter entre ±15 %; el resultado de una carga no se guarda si la generación cambió); implementar `application/cache_ports.py` y `application/read_through.py` y verificar en verde.
+- [x] 2.2 Tests en rojo del single-flight (1.000 lecturas concurrentes de una clave vencida ejecutan un solo `loader` y devuelven el mismo valor; una falla del `loader` llega a todas las esperas y no queda guardada) y de la renovación en segundo plano (una sola por clave); implementar y verificar en verde.
+- [x] 2.3 Tests de integración en rojo del adaptador `RedisCache` contra `redis-cache` (JSON con vencimiento blando, TTL real = blando + gracia, `INCR` de generación y namespace, escritura condicional por script Lua, `MULTI` de invalidación); implementar `infrastructure/cache/redis_cache.py` y verificar en verde.
+- [x] 2.4 Tests en rojo del adaptador nulo y de `CACHE_ENABLED` (sin conexión, siempre `BYPASS`); implementar la configuración (`CACHE_*`) y verificar con tests de API.
 
 ## 3. Resiliencia y observabilidad en Catalog
 
