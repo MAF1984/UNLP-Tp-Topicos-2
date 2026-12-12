@@ -284,6 +284,76 @@ class InboxGuard(ABC):
         """True la primera vez que se ve (message_id, consumer); False en una redelivery."""
 
 
+# --------------------------------------------------------------------------- proyección de Catalog (design D6-D9)
+class EventSaleStatus(StrEnum):
+    ON_SALE = "ON_SALE"
+    CANCELLED = "CANCELLED"
+
+
+@dataclass(frozen=True)
+class EventSale:
+    event_id: uuid.UUID
+    status: EventSaleStatus
+    last_event_at: datetime
+
+
+@dataclass(frozen=True)
+class ProjectedSeat:
+    seat_id: uuid.UUID
+    row: str
+    number: int
+
+
+@dataclass(frozen=True)
+class ProjectedSection:
+    """Sección de un evento publicado, ya traducida al vocabulario de Ticketing (capa anticorrupción).
+
+    `seats` solo aplica a `NUMBERED`; `capacity` solo a `GENERAL` (la sección es una zona: zone_id = section_id)."""
+
+    section_id: uuid.UUID
+    type: str
+    price_minor: int
+    currency: str
+    seats: tuple[ProjectedSeat, ...] = ()
+    capacity: int | None = None
+
+
+class CapacityChangeStatus(StrEnum):
+    APPLIED = "APPLIED"
+    STALE = "STALE"  # un cambio de capacidad más nuevo (o igual) ya se aplicó
+    NOT_PROJECTED = "NOT_PROJECTED"  # la zona todavía no existe
+
+
+@dataclass(frozen=True)
+class CapacityChange:
+    status: CapacityChangeStatus
+    capacity: int = 0  # capacidad resultante (puede superar la pedida si hay held + sold)
+    available: int = 0
+
+
+class CatalogProjection(ABC):
+    """Proyección local de lo que Catalog publica: estado de venta del evento, secciones, asientos y zonas."""
+
+    @abstractmethod
+    async def get_event_sale(self, event_id: uuid.UUID) -> EventSale | None: ...
+
+    @abstractmethod
+    async def upsert_event_sale(self, event_id: uuid.UUID, status: EventSaleStatus, occurred_at: datetime) -> bool:
+        """Crea o actualiza el estado de venta solo si `occurred_at` es más nuevo que el guardado (D7).
+        Devuelve si se aplicó."""
+
+    @abstractmethod
+    async def project_sections(self, event_id: uuid.UUID, sections: Sequence[ProjectedSection]) -> None:
+        """Materializa secciones, asientos y zonas. Idempotente (ON CONFLICT DO NOTHING)."""
+
+    @abstractmethod
+    async def change_zone_capacity(
+        self, zone_id: uuid.UUID, new_capacity: int, occurred_at: datetime
+    ) -> CapacityChange:
+        """Fija la capacidad de la zona preservando `capacity = available + held + sold` (D8): si `new_capacity` es
+        menor que `held + sold`, la capacidad queda en `held + sold` y `available` en 0."""
+
+
 # --------------------------------------------------------------------------- unidad de trabajo
 class UnitOfWork(ABC):
     """Transacción corta. Expone los repositorios y el Outbox ligados a ella."""
@@ -294,6 +364,7 @@ class UnitOfWork(ABC):
     tickets: TicketRepository
     outbox: Outbox
     inbox: InboxGuard
+    catalog: CatalogProjection
     idempotency: IdempotencyStore
     inventory: Sequence[InventoryStrategy]
 

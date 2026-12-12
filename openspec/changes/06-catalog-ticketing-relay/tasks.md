@@ -25,9 +25,9 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose run --rm <servicio>
 
 ## 4. Ticketing: esquema y proyección
 
-- [ ] 4.1 Test de migración en rojo (`test_migration_*`): `event_sale`, `zone_inventory.capacity_event_at` e `ix_orders_user_created` existen tras `upgrade head` y desaparecen con `downgrade`; escribir `alembic/versions/0006_event_sale_y_proyeccion_catalog.py` y verificar en verde.
-- [ ] 4.2 Definir el puerto `CatalogProjection` en `application/ports.py` y agregarlo al `UnitOfWork`; implementar los fakes en `tests/ticketing/fakes_ticketing.py`; verificar con `test_app_ports.py` y `test_domain_purity.py` (sin imports de infraestructura).
-- [ ] 4.3 Tests de integración PostgreSQL en rojo del adaptador (`adapters/postgres/catalog_projection.py`): proyección de un evento mixto, idempotencia (`ON CONFLICT DO NOTHING`), 5.000 asientos en una transacción con `unnest` por lotes, `last_event_at`, `capacity_event_at` y la sentencia de capacidad de D8 (aumento, reducción normal y reducción por debajo de `held + sold`, con el invariante `capacity = available + held + sold`); implementar y verificar en verde.
+- [x] 4.1 Test de migración en rojo (`test_migration_*`): `event_sale`, `zone_inventory.capacity_event_at` e `ix_orders_user_created` existen tras `upgrade head` y desaparecen con `downgrade`; escribir `alembic/versions/0006_event_sale_y_proyeccion_catalog.py` y verificar en verde.
+- [x] 4.2 Definir el puerto `CatalogProjection` en `application/ports.py` y agregarlo al `UnitOfWork`; implementar los fakes en `tests/ticketing/fakes_ticketing.py`; verificar con `test_app_ports.py` y `test_domain_purity.py` (sin imports de infraestructura).
+- [x] 4.3 Tests de integración PostgreSQL en rojo del adaptador (`adapters/postgres/catalog_projection.py`): proyección de un evento mixto, idempotencia (`ON CONFLICT DO NOTHING`), 5.000 asientos en una transacción con `unnest` por lotes, `last_event_at`, `capacity_event_at` y la sentencia de capacidad de D8 (aumento, reducción normal y reducción por debajo de `held + sold`, con el invariante `capacity = available + held + sold`); implementar y verificar en verde.
 
 ## 5. Ticketing: consumidor de eventos de Catalog
 
