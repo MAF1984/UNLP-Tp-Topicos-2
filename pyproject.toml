@@ -61,7 +61,6 @@ known-third-party = ["alembic"]
 "**/tests/**" = ["E501"]
 # Adaptadores con SQL embebido: las sentencias largas se leen mejor en una sola línea
 "**/adapters/postgres/**" = ["E501"]
-"**/adapters/catalog_seed_fake.py" = ["E501"]
 
 [tool.importlinter]
 root_packages = ["gateway_app", "identity_app", "catalog_app", "ticketing_app", "payments_app", "web_app"]

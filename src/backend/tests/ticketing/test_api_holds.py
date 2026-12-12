@@ -168,11 +168,8 @@ async def test_post_holds_sobre_un_evento_cancelado_responde_409_event_not_on_sa
     from sqlalchemy import text
 
     event = await seed_event(engine, make_event(seats=("A1",)))
-    async with engine.begin() as conn:
-        await conn.execute(
-            text("INSERT INTO event_sale (event_id, status, last_event_at, updated_at) VALUES (:e, 'CANCELLED', now(), now())"),
-            {"e": event.event_id},
-        )
+    async with engine.begin() as conn:  # la proyección ya dejó el evento ON_SALE: lo cancela Catalog
+        await conn.execute(text("UPDATE event_sale SET status = 'CANCELLED' WHERE event_id = :e"), {"e": event.event_id})
     async with open_client(make_app()) as client:
         resp = await post_hold(client, hold_payload(event, seats=("A1",)))
 
@@ -183,14 +180,8 @@ async def test_post_holds_sobre_un_evento_cancelado_responde_409_event_not_on_sa
 
 @pytest.mark.asyncio
 async def test_post_holds_sobre_un_evento_en_venta_responde_201(make_app, engine):
-    from sqlalchemy import text
-
     event = await seed_event(engine, make_event(seats=("A1",)))
-    async with engine.begin() as conn:
-        await conn.execute(
-            text("INSERT INTO event_sale (event_id, status, last_event_at, updated_at) VALUES (:e, 'ON_SALE', now(), now())"),
-            {"e": event.event_id},
-        )
+    assert await scalar(engine, "SELECT status FROM event_sale WHERE event_id = :e", e=event.event_id) == "ON_SALE"
     async with open_client(make_app()) as client:
         resp = await post_hold(client, hold_payload(event, seats=("A1",)))
 

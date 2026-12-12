@@ -53,8 +53,8 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose run --rm <servicio>
 
 ## 9. Retiro de la siembra manual y e2e
 
-- [ ] 9.1 Eliminar `catalog_seed_fake.py`, `scripts/seed_catalog.py`, `scripts/catalog_event_sample.json` y la excepción `E501` de `pyproject.toml`; migrar `tests/ticketing/test_seed_catalog.py` y los tests que sembraban con el adaptador a un helper de tests que invoca al `CatalogEventsHandler` real; verificar con `grep -R "seed_catalog\|catalog_seed_fake"` sin resultados fuera de `openspec/changes/archive` y con la suite de Ticketing en verde.
-- [ ] 9.2 Reescribir `scripts/e2e_checkout.sh` para crear, dotar de secciones y publicar un evento por el Gateway, esperar su proyección con `GET /events/{id}/availability` y completar la compra; actualizar `docs/mockups/E1-byteticket-mockups.md`; verificar ejecutando el script contra el Compose levantado de cero (`docker compose down -v && docker compose up -d`).
+- [x] 9.1 Eliminar `catalog_seed_fake.py`, `scripts/seed_catalog.py`, `scripts/catalog_event_sample.json` y la excepción `E501` de `pyproject.toml`; migrar `tests/ticketing/test_seed_catalog.py` y los tests que sembraban con el adaptador a un helper de tests que invoca al `CatalogEventsHandler` real; verificar con `grep -R "seed_catalog\|catalog_seed_fake"` sin resultados fuera de `openspec/changes/archive` y con la suite de Ticketing en verde.
+- [x] 9.2 Reescribir `scripts/e2e_checkout.sh` para crear, dotar de secciones y publicar un evento por el Gateway, esperar su proyección con `GET /events/{id}/availability` y completar la compra; actualizar `docs/mockups/E1-byteticket-mockups.md`; verificar ejecutando el script contra el Compose levantado de cero (`docker compose down -v && docker compose up -d`).
 
 ## 10. Documentación de arquitectura
 
