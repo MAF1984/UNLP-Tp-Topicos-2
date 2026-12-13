@@ -41,6 +41,21 @@ El Gateway utiliza **denegación por defecto** y enrutamiento declarativo. Para 
 | `DELETE /recommendations/preferences/history` | Cualquier rol autenticado | `recommendation` |
 
 - Timeout dedicado para `recommendation`: **`3.5 s`** (`RECOMMENDATION_TIMEOUT_S`).
+
+## Conexiones hacia los upstreams (`15-gateway-connection-pool`)
+
+El Gateway mantiene **un cliente HTTP persistente por upstream** (identity, ticketing, catalog, recommendation, waiting-room), con pool de
+conexiones y *keep-alive*; se crea en la primera solicitud a ese upstream y se cierra al apagar el Gateway. Antes se creaba un cliente y una
+conexión TCP por solicitud, lo que subía el p95 de `POST /holds` a ~2 s con 1.000 usuarios concurrentes (issue #30).
+
+| Variable | Por defecto | Efecto |
+| :--- | :-: | :--- |
+| `GATEWAY_POOL_MAX_CONNECTIONS` | `200` | Conexiones simultáneas por upstream; si se agotan, la solicitud espera y puede dar `504 UPSTREAM_TIMEOUT` |
+| `GATEWAY_POOL_MAX_KEEPALIVE` | `100` | Conexiones inactivas que se conservan abiertas por upstream |
+| `GATEWAY_POOL_KEEPALIVE_EXPIRY_S` | `4.0` | Segundos de inactividad tras los que se descarta la conexión; debe ser menor que el `timeout_keep_alive` de uvicorn en los upstreams (5 s) |
+
+Los plazos por upstream (5 s; 10 s `ticketing`; `RECOMMENDATION_TIMEOUT_S` en `recommendation`) y el mapeo a `503 UPSTREAM_UNAVAILABLE` /
+`504 UPSTREAM_TIMEOUT` no cambian.
 - **Observabilidad (ADR 013):** el Gateway expone sus métricas Prometheus exclusivamente en el puerto interno **`:9100/metrics`** (`METRICS_SERVER_ENABLED=true`); cualquier `GET /metrics` en el puerto público `:8000` devuelve `404`.
 
 - Solo el rol `client` compra: `admin` y `event_owner` reciben `403 FORBIDDEN_ROLE` en el Gateway y la solicitud no llega a Ticketing.
