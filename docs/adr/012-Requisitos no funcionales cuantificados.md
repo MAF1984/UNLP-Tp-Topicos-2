@@ -47,20 +47,21 @@ El detalle completo de las corridas locales (escala reducida: 1.000 VUs en apert
 
 | Requisito en alcance | Objetivo | Valor medido (entorno local Docker) | Resultado |
 | :--- | :--- | :--- | :---: |
-| Apertura masiva (`waiting-room`) | Orden FIFO, tasa N, tope K, 403 sin token | 1.000 VUs, 0 inversiones FIFO, 100 % `403 ADMISSION_REQUIRED` sin token, `5xx < 1 %` | ✅ Cumplido (escala reducida) |
+| Apertura masiva (`waiting-room`) | Orden FIFO, tasa N, tope K, 403 sin token | 1.000 VUs, 0 inversiones FIFO, 100 % `403 ADMISSION_REQUIRED` sin token, `5xx < 1 %` | 🟡 Validado a escala reducida |
 | Contención asiento / zona | `0` dobles ventas, `capacity = available + held + sold` | 100 VUs/asiento → `1×201` + `99×409`; 200 VUs/zona 50 → `50×201` + `150×409`; `0` violaciones SQL | ✅ Cumplido |
-| Lectura detalle con caché | `p95 < 200 ms`, hit ratio `≥ 90 %` | `p95 < 200 ms` (`23.82 ms` en Prometheus), hit ratio `≥ 90 %`; **sin caché (`BYPASS`): `p95 ~3 s` sin 5xx** | ✅ Cumplido |
+| Lectura detalle con caché | `p95 < 200 ms`, hit ratio `≥ 90 %` | `p95 < 200 ms` (`23.82 ms` en Prometheus), hit ratio `≥ 90 %`; **sin caché (`BYPASS`): `p95 ~3 s` sin 5xx** | 🟡 Validado a escala reducida |
 | Búsqueda multicriterio FTS | `p95 < 500 ms` (≥ 2.000 eventos) | `p95 < 500 ms` sobre 2.000 eventos publicados | ✅ Cumplido |
-| Crear hold (`POST /holds`) | `p95 < 400 ms` (`p99 < 1 s`) | Resistencia: **`p95 = 13.50 ms`**, **`p99 = 20.22 ms`** · Apertura sin cola: `< 400 ms` | ✅ Cumplido |
+| Crear hold (`POST /holds`) | `p95 < 400 ms` (`p99 < 1 s`) | Resistencia: **`p95 = 13.50 ms`**, **`p99 = 20.22 ms`** · Apertura sin cola: `< 400 ms` | 🟡 Validado a escala reducida |
 | Iniciar pago (sin pasarela) | `p95 < 800 ms` | `payments` `p95 = 9.73 ms` · `POST /orders` resistencia `p95 ≈ 24.8 ms` | ✅ Cumplido |
 | Caos (Redis, Payments, RabbitMQ) | Degradación controlada y recuperación sin reinicios | `200 BYPASS` sin Redis; `503 PAYMENTS_UNAVAILABLE` + `Retry-After` sin consumir `Idempotency-Key`; compras OK + drenaje outbox tras RabbitMQ | ✅ Cumplido |
-| Errores 5xx (resistencia por ventanas de 5 min) | `≤ 1 %` por ventana | **`0.00 %`** global y por ventana (`6.002/6.002` checks OK) | ✅ Cumplido |
+| Errores 5xx (resistencia por ventanas de 5 min) | `≤ 1 %` por ventana | **`0.00 %`** global y por ventana (`6.002/6.002` checks OK) | 🟡 Validado a escala reducida (5 min de 30) |
 | Eventos perdidos / lag outbox | `0` perdidos · `p95 < 10 s` | `0` filas sin publicar · lag de publicación (`published_at − created_at`) `< 10 s` | ✅ Cumplido (aproximado en productor) |
 
 **Ajustes de supuestos justificados:**
 1. **Escala local vs. productiva:** en un único host Docker Desktop los throughput absolutos (50.000 VUs, 1.000 req/s sostenidos) están acotados por la CPU compartida con el generador k6 y Argon2; los invariantes de integridad y los ratios de mejora (ej. caché reduciendo p95 de ~3 s a < 200 ms) quedan demostrados y el preajuste `--full` permite escalar a 10.000 VUs / 30 min en hardware dedicado.
 2. **Lag de consumidores:** al no existir una métrica directa de lag de consumo en RabbitMQ, el chequeo SQL verifica el lag de publicación (`published_at − created_at < 10 s`) sobre las tres tablas `outbox` (`catalog`, `ticketing`, `payments`).
 3. **Requisitos operativos no locales:** disponibilidad mensual, RPO/RTO y retención de logs a 30 días / 5 años permanecen como objetivos de operación en producción fuera del alcance de la suite local.
+4. **Sin medición directa:** el overhead del middleware (`< 2 ms`), la visibilidad de cambios del catálogo (`≤ 5 s`) y la vida del access token (`15 min`) no se midieron con una métrica propia en la corrida local; se apoyan en tests unitarios/E2E y en el panel de Grafana. Además, el refresh de tokens de `resistencia.js` no se ejercita en la escala reducida (5 min).
 
 **Implicancias:**
 
