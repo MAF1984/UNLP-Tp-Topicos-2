@@ -13,6 +13,7 @@ from ticketing_app.application.ports import (
     EventSale,
     EventSaleStatus,
     ProjectedSection,
+    QueueFlagStatus,
 )
 
 SEAT_BATCH_SIZE = 5000  # filas por sentencia: una sección NUMBERED admite hasta 5.000 asientos (design D3)
@@ -28,10 +29,25 @@ class PostgresCatalogProjection(CatalogProjection):
     async def get_event_sale(self, event_id: uuid.UUID) -> EventSale | None:
         row = (
             await self._conn.execute(
-                text("SELECT status, last_event_at FROM event_sale WHERE event_id = :e"), {"e": event_id}
+                text("SELECT status, last_event_at, requires_queue FROM event_sale WHERE event_id = :e"), {"e": event_id}
             )
         ).first()
-        return None if row is None else EventSale(event_id, EventSaleStatus(row.status), row.last_event_at)
+        if row is None:
+            return None
+        return EventSale(event_id, EventSaleStatus(row.status), row.last_event_at, requires_queue=row.requires_queue)
+
+    async def set_requires_queue(self, event_id: uuid.UUID, requires_queue: bool, occurred_at: datetime) -> QueueFlagStatus:
+        applied = await self._conn.execute(
+            text(
+                "UPDATE event_sale SET requires_queue = :r, queue_event_at = :at, updated_at = :now "
+                "WHERE event_id = :e AND (queue_event_at IS NULL OR queue_event_at < :at) RETURNING 1"
+            ),
+            {"e": event_id, "r": requires_queue, "at": occurred_at, "now": self._clock.now()},
+        )
+        if applied.first() is not None:
+            return QueueFlagStatus.APPLIED
+        exists = await self._conn.scalar(text("SELECT 1 FROM event_sale WHERE event_id = :e"), {"e": event_id})
+        return QueueFlagStatus.STALE if exists else QueueFlagStatus.NOT_PROJECTED
 
     async def upsert_event_sale(self, event_id: uuid.UUID, status: EventSaleStatus, occurred_at: datetime) -> bool:
         applied = await self._conn.execute(

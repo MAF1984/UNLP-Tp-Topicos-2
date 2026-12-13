@@ -28,10 +28,10 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose --profile test run 
 
 ## 5. Ticketing: proyección y validación del token
 
-- [ ] 5.1 Tests en rojo de la proyección (`event_sale.requires_queue` desde `published` y `updated`, idempotencia, un mensaje viejo no revierte uno nuevo, evento sin proyección tratado sin cola) y de la migración; implementar la migración expand-only, el puerto y el handler, y verificar en verde.
-- [ ] 5.2 Tests en rojo del `AdmissionTokenVerifier` (firma, `aud`, `iss`, `exp`, `sub`, `evt`; JWKS cacheado sin llamadas por solicitud; refresco único ante un `kid` desconocido; sin claves y sin red devuelve `ADMISSION_UNAVAILABLE`); implementar el puerto y el adaptador y verificar en verde.
-- [ ] 5.3 Tests de API en rojo de `POST /holds` (evento con cola: 403 `ADMISSION_REQUIRED` sin token, con token de otro usuario, de otro evento, vencido o mal formado; 201 con token válido; evento sin cola ignora el token; el reintento idempotente posterior al vencimiento devuelve el 201 original; `503 ADMISSION_UNAVAILABLE` solo en eventos con cola); implementar la validación dentro de la acción idempotente y verificar en verde.
-- [ ] 5.4 Actualizar `docs/api/ticketing.openapi.yaml` (cabecera `X-Admission-Token`, errores 403 y 503) y verificar con `test_openapi_contract.py`, `test_contract_routes.py` y `openapi-spec-validator`.
+- [x] 5.1 Tests en rojo de la proyección (`event_sale.requires_queue` desde `published` y `updated`, idempotencia, un mensaje viejo no revierte uno nuevo, evento sin proyección tratado sin cola) y de la migración; implementar la migración expand-only, el puerto y el handler, y verificar en verde.
+- [x] 5.2 Tests en rojo del `AdmissionTokenVerifier` (firma, `aud`, `iss`, `exp`, `sub`, `evt`; JWKS cacheado sin llamadas por solicitud; refresco único ante un `kid` desconocido; sin claves y sin red devuelve `ADMISSION_UNAVAILABLE`); implementar el puerto y el adaptador y verificar en verde.
+- [x] 5.3 Tests de API en rojo de `POST /holds` (evento con cola: 403 `ADMISSION_REQUIRED` sin token, con token de otro usuario, de otro evento, vencido o mal formado; 201 con token válido; evento sin cola ignora el token; el reintento idempotente posterior al vencimiento devuelve el 201 original; `503 ADMISSION_UNAVAILABLE` solo en eventos con cola); implementar la validación dentro de la acción idempotente y verificar en verde.
+- [x] 5.4 Actualizar `docs/api/ticketing.openapi.yaml` (cabecera `X-Admission-Token`, errores 403 y 503) y verificar con `test_openapi_contract.py`, `test_contract_routes.py` y `openapi-spec-validator`.
 
 ## 6. Gateway
 

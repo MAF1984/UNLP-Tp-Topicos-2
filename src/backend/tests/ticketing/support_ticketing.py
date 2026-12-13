@@ -30,7 +30,9 @@ class SeededEvent:
     zones: dict[str, str] = field(default_factory=dict)  # nombre -> section_id (= zone_id)
 
 
-def make_event(seats: tuple[str, ...] = (), zones: dict[str, int] | None = None) -> SeededEvent:
+def make_event(
+    seats: tuple[str, ...] = (), zones: dict[str, int] | None = None, requires_queue: bool = False
+) -> SeededEvent:
     """Arma el envelope `catalog.event.published.v1` (contrato de Catalog) con asientos numerados y/o zonas generales."""
     event_id = str(uuid.uuid4())
     sections = []
@@ -66,6 +68,7 @@ def make_event(seats: tuple[str, ...] = (), zones: dict[str, int] | None = None)
             "participants": [],
             "starts_at": "2027-03-20T22:00:00+00:00",
             "status": "PUBLISHED",
+            "requires_queue": requires_queue,
             "published_at": "2026-11-23T12:00:00+00:00",
             "sections": sections,
         },

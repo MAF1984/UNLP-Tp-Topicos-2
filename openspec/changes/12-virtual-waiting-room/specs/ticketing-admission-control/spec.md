@@ -35,6 +35,11 @@ Ticketing SHALL guardar en `event_sale` el valor de `requires_queue` que reciben
 - **WHEN** el cliente invoca `POST /holds` con `Idempotency-Key` y el token
 - **THEN** responde HTTP 201 con el hold creado
 
+#### Scenario: Un 403 no consume la Idempotency-Key
+- **GIVEN** un `POST /holds` sin token que respondió HTTP 403 `ADMISSION_REQUIRED` con la clave K
+- **WHEN** el cliente obtiene su token y repite la solicitud con la misma clave K
+- **THEN** responde HTTP 201 con el hold creado, porque ADMISSION_REQUIRED no se guarda como respuesta de la clave
+
 #### Scenario: Reintento idempotente tras el vencimiento
 - **GIVEN** un `POST /holds` exitoso con su `Idempotency-Key`
 - **WHEN** el cliente reintenta la misma solicitud después de que venció el token

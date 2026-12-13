@@ -25,7 +25,9 @@ class CreateHoldRequest(BaseModel):
 
 
 @router.post("/holds", status_code=201, summary="Crear un hold de asientos y/o cupos de zona")
-async def create_hold(request: Request, body: CreateHoldRequest):
+async def create_hold(
+    request: Request, body: CreateHoldRequest, x_admission_token: str | None = Header(default=None)
+):
     identity = await purchaser(request)
     service: HoldService = request.app.state.hold_service
 
@@ -37,6 +39,7 @@ async def create_hold(request: Request, body: CreateHoldRequest):
                 seat_ids=[SeatId(s) for s in body.seat_ids],
                 zones=[(ZoneId(z.section_id), z.quantity) for z in body.zones],
                 idempotency=idempotency,
+                admission_token=x_admission_token,
             )
         except ValueError as error:  # p. ej. hold sin asientos ni zonas
             raise InvalidRequest(str(error)) from error
