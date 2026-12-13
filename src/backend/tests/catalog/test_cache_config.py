@@ -14,6 +14,7 @@ def test_valores_por_defecto_del_design():
 
     assert settings.enabled is False  # sin la variable, la caché está apagada (solo Compose la enciende)
     assert (settings.detail_ttl_s, settings.list_ttl_s, settings.seats_ttl_s) == (60, 30, 600)
+    assert settings.search_ttl_s == 30
     assert (settings.grace_s, settings.jitter) == (30, 0.15)
     assert settings.op_timeout_ms == 100
     assert (settings.breaker_failures, settings.breaker_reset_s, settings.fallback_concurrency) == (5, 10, 20)
@@ -23,13 +24,14 @@ def test_valores_por_defecto_del_design():
 def test_se_puede_configurar_por_variables_de_entorno():
     settings = CacheSettings.from_env({
         "CACHE_ENABLED": "TRUE", "CACHE_REDIS_URL": "redis://otra:6380/2", "CACHE_DETAIL_TTL_S": "120",
-        "CACHE_LIST_TTL_S": "15", "CACHE_SEATS_TTL_S": "300", "CACHE_GRACE_S": "10", "CACHE_JITTER": "0.1",
+        "CACHE_LIST_TTL_S": "15", "CACHE_SEARCH_TTL_S": "20", "CACHE_SEATS_TTL_S": "300", "CACHE_GRACE_S": "10", "CACHE_JITTER": "0.1",
         "CACHE_OP_TIMEOUT_MS": "250", "CACHE_BREAKER_FAILURES": "3", "CACHE_BREAKER_RESET_S": "5",
         "CACHE_FALLBACK_CONCURRENCY": "8",
     })
 
     assert settings.enabled is True and settings.redis_url == "redis://otra:6380/2"
     assert (settings.detail_ttl_s, settings.list_ttl_s, settings.seats_ttl_s, settings.grace_s) == (120, 15, 300, 10)
+    assert settings.search_ttl_s == 20
     assert (settings.jitter, settings.op_timeout_ms) == (0.1, 250)
     assert (settings.breaker_failures, settings.breaker_reset_s, settings.fallback_concurrency) == (3, 5, 8)
 

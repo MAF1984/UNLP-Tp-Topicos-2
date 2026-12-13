@@ -173,6 +173,7 @@ envía a RabbitMQ; Ticketing lo proyecta y queda vendible en segundos (contrato 
 | :--- | :--- | :--- | :--- |
 | `CACHE_ENABLED` | `catalog`, `ticketing` | `true` en Compose | Con `false` no se abre conexión con la caché y todas las lecturas salen de PostgreSQL |
 | `CACHE_REDIS_URL` | `catalog`, `ticketing` | `redis://redis-cache:6379/0` | Instancia de caché |
+| `CACHE_SEARCH_TTL_S` | `catalog` | `30` | TTL base (segundos) de los resultados de `GET /events/search` |
 | `CACHE_MAXMEMORY` | `redis-cache` | `128mb` | Memoria máxima antes de expulsar entradas (LRU) |
 
 - **Ver si una respuesta salió de la caché:** la cabecera `X-Cache` vale `HIT`, `MISS`, `STALE` o `BYPASS`; por ejemplo,
@@ -182,6 +183,19 @@ envía a RabbitMQ; Ticketing lo proyecta y queda vendible en segundos (contrato 
 - **Vaciar la caché** (solo afecta a la caché, no a sesiones ni a datos): `docker compose exec redis-cache redis-cli FLUSHALL`.
 - **Inspeccionarla:** `docker compose exec redis-cache redis-cli --scan --pattern 'catalog:*'`.
 - **Redis caído:** las lecturas responden desde PostgreSQL, sin errores 5xx.
+
+**Búsqueda multicriterio (Etapa III, ADR 006 rev. 3).** `GET /events/search` es público y vive en Catalog: PostgreSQL Full-Text Search
+(`tsvector` con pesos, configuración `spanish` sin acentos) más `pg_trgm` para tolerar errores de tipeo. El índice se actualiza en la misma
+transacción que el evento (sin lag) y solo devuelve eventos `PUBLISHED` vigentes. Parámetros: `q` (hasta 100 caracteres), `category`, `city`,
+`from`, `to`, `min_price_cents`, `max_price_cents`, `organizer`, `participant`, `sort=relevance|date`, `page`, `page_size`.
+
+- **Probarla** (después de `docker compose up -d --build catalog gateway`, que aplica la migración `0003`):
+  `curl -s "http://localhost:8000/events/search?q=festival&city=La%20Plata&sort=relevance"`; con un typo (`q=Festival%20de%20Jaz`) encuentra igual.
+- **Ver la caché:** `curl -si "http://localhost:8000/events/search?q=festival" | grep -i x-cache` (la primera vez `MISS`, después `HIT`).
+  Los resultados se cachean 30 s con la versión de namespace de los listados: `published`, `updated` y `cancelled` los invalidan; `capacity_changed` no.
+- **Sin caché** (`CACHE_ENABLED=false` o Redis caído) responde igual desde PostgreSQL, con `X-Cache: BYPASS`.
+- Las extensiones `pg_trgm` y `unaccent` se instalan en el schema `catalog` (el rol `catalog_svc` no accede a `public`); el `downgrade` de la
+  migración no las desinstala.
 
 Para explorar y probar las APIs de forma interactiva también se incluyen colecciones ejecutables en [`bruno/01-auth-gateway/`](./bruno/01-auth-gateway/) y [`bruno/02-catalog-events/`](./bruno/02-catalog-events/).
 

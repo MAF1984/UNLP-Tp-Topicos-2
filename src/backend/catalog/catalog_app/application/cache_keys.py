@@ -3,6 +3,8 @@
 import hashlib
 from uuid import UUID
 
+from catalog_app.application.search import SearchCriteria
+
 LIST_NAMESPACE_KEY = "catalog:list:ns"
 
 
@@ -28,3 +30,20 @@ def event_list_key(namespace: int, category: str | None, city: str | None, page:
     """Una entrada por combinación de filtros y paginación; los filtros van en un hash para acotar el largo."""
     filters = hashlib.sha256(f"{category or ''}\x00{city or ''}".encode()).hexdigest()[:16]
     return f"catalog:list:{namespace}:{filters}:{page}:{page_size}"
+
+
+def event_search_key(namespace: int, criteria: SearchCriteria) -> str:
+    """Una entrada por búsqueda canónica y página. Comparte el namespace de los listados: los eventos `published`,
+    `updated` y `cancelled` la dejan obsoleta. El texto libre y las fechas van en el hash para acotar el largo."""
+    canonical = "\x00".join(
+        str(part)
+        for part in (
+            criteria.q, criteria.category, criteria.city,
+            criteria.starts_from.isoformat() if criteria.starts_from else None,
+            criteria.starts_to.isoformat() if criteria.starts_to else None,
+            criteria.min_price_cents, criteria.max_price_cents, criteria.organizer, criteria.participant,
+            criteria.sort.value,
+        )
+    )
+    digest = hashlib.sha256(canonical.encode()).hexdigest()[:16]
+    return f"catalog:search:{namespace}:{digest}:{criteria.page}:{criteria.page_size}"
