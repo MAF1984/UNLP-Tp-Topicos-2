@@ -64,9 +64,9 @@ def test_el_unit_of_work_expone_la_proyeccion_de_catalog():
     """
     GIVEN el puerto UnitOfWork
     WHEN se inspeccionan sus atributos declarados
-    THEN incluye `catalog` (CatalogProjection) y el puerto declara las cuatro operaciones de design D6
+    THEN incluye `catalog` (CatalogProjection) y el puerto declara las operaciones de design D6 más `set_requires_queue` (12-virtual-waiting-room)
     """
     assert ports.UnitOfWork.__annotations__["catalog"] is ports.CatalogProjection
     assert ports.CatalogProjection.__abstractmethods__ == {
-        "get_event_sale", "upsert_event_sale", "project_sections", "change_zone_capacity",
+        "get_event_sale", "upsert_event_sale", "set_requires_queue", "project_sections", "change_zone_capacity",
     }

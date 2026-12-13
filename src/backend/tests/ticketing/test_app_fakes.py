@@ -9,6 +9,7 @@ from tests.ticketing.contract_catalog_projection import (
     check_capacity_change,
     check_event_sale_ordering,
     check_project_sections_is_idempotent,
+    check_requires_queue_projection,
 )
 from tests.ticketing.contract_idempotency import check_branches, check_lock_and_retention, check_purge
 from tests.ticketing.fakes_ticketing import (
@@ -293,7 +294,8 @@ async def test_zone_inventory_decrementa_y_restituye_el_cupo(db, clock):
 # --------------------------------------------------------------------------- proyección de Catalog (design D6-D9)
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "check", [check_event_sale_ordering, check_project_sections_is_idempotent, check_capacity_change],
+    "check",
+    [check_event_sale_ordering, check_project_sections_is_idempotent, check_capacity_change, check_requires_queue_projection],
 )
 async def test_el_fake_de_catalog_projection_cumple_el_contrato(check):
     """

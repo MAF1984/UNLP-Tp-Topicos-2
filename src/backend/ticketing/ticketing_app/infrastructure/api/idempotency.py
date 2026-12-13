@@ -19,6 +19,7 @@ from ticketing_app.domain.identity import Identity
 from ticketing_app.infrastructure.api.errors import STATUS_BY_CODE
 
 HEADER = "Idempotency-Key"
+RELEASES_KEY = frozenset({"ADMISSION_REQUIRED"})
 Action = Callable[[IdempotencyRequest | None], Awaitable[tuple[int, dict]]]
 
 
@@ -71,7 +72,9 @@ async def run_idempotent(request: Request, identity: Identity, action: Action, *
         status, body = await action(ctx)
     except DomainError as error:
         http_status = STATUS_BY_CODE.get(error.code, 500)
-        if http_status >= 500:  # 503 PAYMENTS_UNAVAILABLE y similares: la clave no se consume
+        # 503 y similares no consumen la clave. ADMISSION_REQUIRED tampoco: es un estado del usuario (todavía no fue
+        # admitido), no un resultado del pedido, y debe poder reintentarse con la misma clave y un token válido.
+        if http_status >= 500 or error.code in RELEASES_KEY:
             await store.release(ctx)
         else:
             request_id = getattr(request.state, "request_id", "")

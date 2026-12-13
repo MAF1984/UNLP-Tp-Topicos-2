@@ -57,6 +57,7 @@ class HttpxUpstreamProxy(UpstreamProxyPort):
             "ticketing": os.getenv("TICKETING_SERVICE_URL", "http://ticketing:8000").rstrip("/"),
             "catalog": os.getenv("CATALOG_SERVICE_URL", "http://catalog:8002").rstrip("/"),
             "recommendation": os.getenv("RECOMMENDATION_SERVICE_URL", "http://recommendation:8003").rstrip("/"),
+            "waiting-room": os.getenv("WAITING_ROOM_SERVICE_URL", "http://waiting-room:8004").rstrip("/"),
         }
         self._timeout = timeout_seconds
         # POST /orders espera la llamada de Ticketing a Payments (hasta 6 s): con 5 s el Gateway devolvería 504
