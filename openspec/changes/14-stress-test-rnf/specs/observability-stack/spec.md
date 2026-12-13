@@ -25,11 +25,4 @@ Grafana SHALL provisionar automáticamente un tablero "ByteTicket — Stress tes
 #### Scenario: Paneles con datos durante la carga
 - **GIVEN** una corrida de la suite en curso
 - **WHEN** se abre el tablero
-- **THEN** cada panel muestra datos distintos de cero
-
-### Requirement: Latencia del Gateway en milisegundos
-El panel que compara la duración total del Gateway con su tiempo de autenticación SHALL expresar ambas series en milisegundos, convirtiendo segundos a milisegundos con el mismo factor.
-
-#### Scenario: Misma unidad en ambas series
-- **WHEN** se inspecciona el panel "Gateway: duration_ms vs auth_ms"
-- **THEN** las dos consultas multiplican el cuantil en segundos por 1000
+- **THEN** cada panel muestra una serie con datos (el de 5xx puede valer 0 si no hubo errores)

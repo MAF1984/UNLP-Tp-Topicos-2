@@ -8,7 +8,7 @@ El ADR 012 declara requisitos no funcionales cuantificados (latencias, errores, 
 
 - Una **suite de prueba de estrés** con los cinco escenarios del ADR 012 (apertura masiva con sala de espera, contención sobre un asiento y una zona, lectura intensiva del catálogo con y sin caché, caos con caída de Redis, Payments y broker, y resistencia de 30 minutos), ejecutable con un comando, con escala parametrizable y perfil propio de Compose, que falla si algún umbral de la tabla de RNFs no se cumple.
 - **Verificación de integridad por SQL** tras cada corrida: 0 dobles ventas, capacidad conservada por zona, 0 eventos perdidos en los outbox y lag de publicación del outbox (p95 < 10 s del ADR 012, derivado de `published_at − created_at`).
-- **Observabilidad para la prueba:** Prometheus scrapea `waiting-room`, un tablero de Grafana "Stress test RNF" y corrección de la unidad de latencia de un panel del Gateway (`* 1000` en lugar de `* 100`).
+- **Observabilidad para la prueba:** Prometheus scrapea `waiting-room`, un tablero de Grafana "Stress test RNF".
 - **Informe de resultados** con las métricas de Grafana y los números medidos, y el **ADR 012 pasa a *Aceptado*** con los supuestos ajustados a la evidencia.
 - No cambia ningún contrato HTTP ni de eventos de los servicios.
 - **Alcance de la primera entrega:** la base común (observabilidad, integridad SQL, lanzador y datos de prueba) y los escenarios de apertura y lectura. Los de contención, caos y resistencia, la corrida completa y el informe siguen después; ninguno depende de los changes 11 (devoluciones) y 13 (web v2).
