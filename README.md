@@ -134,7 +134,7 @@ bash scripts/test.sh
 scripts\test.bat
 ```
 
-### 3. Prueba E2E en vivo y colecciones Bruno
+### 3. Prueba E2E en vivo, colecciones Bruno y Stress Test (k6)
 
 ```bash
 # Flujo E2E en vivo contra el stack real (vacía las tablas de negocio de Ticketing y Payments).
@@ -149,9 +149,27 @@ MSYS_NO_PATHCONV=1 bash scripts/e2e_checkout.sh
 
 # Flujo E2E de devoluciones (ADR 008 rev. 2): compra -> solicitud -> aprobación admin -> Saga COMPLETED -> recompra del asiento
 bash scripts/e2e_refund.sh
+
+# Suite de pruebas de estrés y validación de RNFs (ADR 012, k6 en perfil stress + integridad SQL)
+bash scripts/stress.sh            # escala reducida por defecto (los 5 escenarios)
+scripts\stress.bat                # Windows (usa Git Bash)
+bash scripts/stress.sh --full     # escala completa (10.000 VUs apertura, 30m resistencia)
 ```
 
 También hay colecciones HTTP ejecutables en [`bruno/`](./bruno/) (`01-auth-gateway`, `02-catalog-events` y `03-refunds`).
+
+#### 📈 Resumen de Pruebas de Estrés (ADR 012 — Validado)
+
+![Resumen de los 5 escenarios de estrés e integridad SQL](./docs/stress-test/assets/stress-scenarios-summary.svg)
+
+La suite `scripts/stress.sh` valida los 5 escenarios del [ADR 012](./docs/adr/012-Requisitos%20no%20funcionales%20cuantificados.md) (monitoreables en Grafana en el tablero **ByteTicket — Stress test RNF**):
+- **Apertura masiva:** `1.000` VUs en cola FIFO (`0` inversiones), `100 %` `403 ADMISSION_REQUIRED` sin token, `5xx < 1 %`.
+- **Contención extrema:** `100` VUs sobre 1 asiento → exacto `1×201` + `99×409 SEAT_UNAVAILABLE`; `200` VUs sobre zona de 50 → exacto `50×201` + `150×409 ZONE_SOLD_OUT`; **`0` dobles ventas** verificadas por `scripts/stress/integrity.sql`.
+- **Lectura intensiva (2.000 eventos):** con caché caliente `p95 < 200 ms` (`23.8 ms` en Prometheus, hit ratio `≥ 90 %`) y búsqueda `p95 < 500 ms`; **sin caché (`redis-cache` detenido), el `p95` sube a ~3 s** (con `200 X-Cache: BYPASS` sin 5xx), evidenciando el impacto del ADR 004.
+- **Caos controlado:** caídas y recuperación sin reinicios de `redis-cache`, `payments` (`503 PAYMENTS_UNAVAILABLE` + `Retry-After` sin consumir `Idempotency-Key`) y `rabbitmq` (`0` eventos perdidos en outbox).
+- **Resistencia sostenida (5 min):** `6.002/6.002` checks OK, `POST /holds` **`p95 = 13.5 ms`** (`p99 = 20.2 ms`) y **`0.00 %` 5xx** en todas las ventanas de 5 min.
+
+👉 **Informe completo con gráficos y consultas Prometheus:** [`docs/stress-test/README.md`](./docs/stress-test/README.md)
 
 **Eventos de Catalog hacia Ticketing (operación).** Al publicar un evento, Catalog lo registra en `catalog.outbox` y su relay lo
 envía a RabbitMQ; Ticketing lo proyecta y queda vendible en segundos (contrato en el [ADR 014](./docs/adr/014-Contrato%20de%20eventos%20de%20Catalog%20y%20su%20consumo.md)).
@@ -460,13 +478,14 @@ UNLP-Tp-Topicos-2/
 │   ├── api/                       # 5 contratos OpenAPI + índice
 │   ├── assets/                    # Diagramas SVG de arquitectura y observabilidad
 │   ├── mockups/                   # Wireframes y recorrido de la demo
+│   ├── stress-test/               # Informe de pruebas de estrés (ADR 012) y gráficos SVG
 │   ├── tech-debt/                 # Informes de SonarCloud (E1 y E2) y gráficos SVG
-│   └── bitacora.md                # Bitácora del proyecto (Etapas I y II)
+│   └── bitacora.md                # Bitácora del proyecto (Etapas I, II y III)
 ├── openspec/
 │   ├── config.yaml                # Contexto y reglas SDD
 │   ├── changes/archive/           # 13 changes archivados
 │   └── specs/                     # 25 specs vigentes
-├── scripts/                       # setup, test, reset, seed_demo (.sh/.bat), e2e_checkout.sh, e2e_refund.sh, ci/
+├── scripts/                       # setup, test, reset, seed_demo, stress (.sh/.bat), stress/ (k6 + SQL), e2e_*.sh, ci/
 ├── src/
 │   ├── backend/                   # gateway, identity, catalog, ticketing, payments, recommendation, e2e y tests
 │   └── frontend/                  # ByteTicket (Flask + HTMX) y sus tests
@@ -484,7 +503,7 @@ UNLP-Tp-Topicos-2/
 | Categoría | Documentos |
 | :--- | :--- |
 | **Gobernanza y Bitácora** | [`CONTRIBUTE.md`](./CONTRIBUTE.md) · [`docs/bitacora.md`](./docs/bitacora.md) · [`openspec/config.yaml`](./openspec/config.yaml) |
-| **Calidad y Deuda Técnica** | [`E1-Sonar-tech-debt.md`](./docs/tech-debt/E1-Sonar-tech-debt.md) · [`E2-Sonar-tech-debt.md`](./docs/tech-debt/E2-Sonar-tech-debt.md) · [`sonar-project.properties`](./sonar-project.properties) |
+| **Calidad, Estrés y Deuda Técnica** | [`docs/stress-test/README.md`](./docs/stress-test/README.md) · [`E1-Sonar-tech-debt.md`](./docs/tech-debt/E1-Sonar-tech-debt.md) · [`E2-Sonar-tech-debt.md`](./docs/tech-debt/E2-Sonar-tech-debt.md) · [`sonar-project.properties`](./sonar-project.properties) |
 | **Contratos API y Pruebas** | [`docs/api/README.md`](./docs/api/README.md) · [`identity.openapi.yaml`](./docs/api/identity.openapi.yaml) · [`catalog.openapi.yaml`](./docs/api/catalog.openapi.yaml) · [`ticketing.openapi.yaml`](./docs/api/ticketing.openapi.yaml) · [`payments.openapi.yaml`](./docs/api/payments.openapi.yaml) · [`recommendation.openapi.yaml`](./docs/api/recommendation.openapi.yaml) · [`bruno/`](./bruno/) |
 | **Mockups y Guías de Servicios** | [`docs/mockups/E1-byteticket-mockups.md`](./docs/mockups/E1-byteticket-mockups.md) · [`src/frontend/README.md`](./src/frontend/README.md) · [`src/backend/gateway/README.md`](./src/backend/gateway/README.md) · [`src/backend/catalog/README.md`](./src/backend/catalog/README.md) · [`src/backend/ticketing/README.md`](./src/backend/ticketing/README.md) · [`src/backend/payments/README.md`](./src/backend/payments/README.md) · [`src/backend/recommendation/README.md`](./src/backend/recommendation/README.md) |
 | **ADRs — Etapa I (Core)** | [`001 Microservicios`](./docs/adr/001-Arquitectura%20base%20de%20microservicios.md) · [`002 Doble venta`](./docs/adr/002-Prevención%20de%20doble%20venta%20%28idempotencia%20y%20concurrencia%29.md) · [`005 Observabilidad`](./docs/adr/005-Observabilidad,%20bitácora%20de%20solicitudes%20HTTP%20y%20auditoría.md) · [`009 Pagos/Saga/Outbox`](./docs/adr/009-Pagos,%20Saga%20y%20Outbox.md) · [`010 Auth y RBAC`](./docs/adr/010-Autenticación%20y%20autorización.md) · [`011 Inventario`](./docs/adr/011-Modelo%20de%20inventario%20numerado%20y%20no%20numerado.md) · [`014 Eventos de Catalog`](./docs/adr/014-Contrato%20de%20eventos%20de%20Catalog%20y%20su%20consumo.md) |
@@ -500,7 +519,7 @@ UNLP-Tp-Topicos-2/
   - ✅ Relay de eventos de Catalog a Ticketing y disponibilidad en tiempo real (ADR 014, `06-catalog-ticketing-relay`).
   - ✅ Estrategia de caché multicapa Look-Aside en Redis con invalidación reactiva (`07-cache-multicapa`, ADR 004).
   - ✅ Motor de recomendaciones semánticas con RAG vectorial híbrido + perfil de compras + LLM con salida estructurada y degradación a top-k (`08-recommendations-service`, ADR 007 rev. 2).
-- 🚧 **Etapa III — Escalabilidad y Resiliencia:** ✅ búsqueda multicriterio FTS (`10-search-multicriterio`, ADR 006), ✅ sala de espera virtual FIFO con tokens de admisión (`12-virtual-waiting-room`, ADR 003 rev. 3) y ✅ devoluciones con aprobación administrativa, auditoría y Saga (`11-refunds-saga`, ADR 008 rev. 2); pendientes: asistente conversacional opcional (`10-assistant-agent`), frontend definitivo y stress test (ADR 012).
+- 🚧 **Etapa III — Escalabilidad y Resiliencia:** ✅ búsqueda multicriterio FTS (`10-search-multicriterio`, ADR 006), ✅ sala de espera virtual FIFO con tokens de admisión (`12-virtual-waiting-room`, ADR 003 rev. 3), ✅ devoluciones con aprobación administrativa, auditoría y Saga (`11-refunds-saga`, ADR 008 rev. 2), ✅ pool de conexiones en API Gateway (`15-gateway-connection-pool`) y ✅ suite de pruebas de estrés k6 + validación de RNFs (`14-stress-test-rnf`, ADR 012 Aceptado — ver [`docs/stress-test/README.md`](./docs/stress-test/README.md)); pendientes: frontend definitivo (`13`) y asistente conversacional opcional.
 
 ---
 

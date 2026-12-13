@@ -543,6 +543,27 @@ services:
       - ticketera-network
 
   # =========================================================================
+  # Prueba de estrés (change 14-stress-test-rnf, ADR 012): solo con `--profile stress`, lo lanza scripts/stress.sh.
+  # No arranca con `docker compose up` y no forma parte de scripts/test. Corre como root para escribir los resultados
+  # en ./scripts/stress/results sin depender del uid del host (la imagen usa un usuario sin privilegios).
+  # =========================================================================
+  k6:
+    profiles: ["stress"]
+    image: grafana/k6:1.0.0
+    user: "0:0"
+    working_dir: /scripts
+    entrypoint: ["k6"]
+    environment:
+      GATEWAY_URL: http://gateway:8000
+      WR_METRICS_URL: http://waiting-room:8004/metrics
+      CATALOG_METRICS_URL: http://catalog:8002/metrics
+    volumes:
+      - ./scripts/stress:/scripts:ro
+      - ./scripts/stress/results:/results
+    networks:
+      - ticketera-network
+
+  # =========================================================================
   # Observabilidad (ADR 005 & ADR 013): Loki + Alloy + Prometheus + Grafana
   # Activos por defecto en scripts/setup; excluidos de scripts/test.
   # =========================================================================
@@ -622,6 +643,7 @@ services:
       - ./docker/observability/grafana/provisioning/dashboards/dashboards.yml:/etc/grafana/provisioning/dashboards/dashboards.yml:ro
       - ./docker/observability/grafana/provisioning/dashboards/byteticket-http-metrics.json:/etc/grafana/dashboards/byteticket-http-metrics.json:ro
       - ./docker/observability/grafana/provisioning/dashboards/byteticket-trace-logs.json:/etc/grafana/dashboards/byteticket-trace-logs.json:ro
+      - ./docker/observability/grafana/provisioning/dashboards/byteticket-stress-test-rnf.json:/etc/grafana/dashboards/byteticket-stress-test-rnf.json:ro
       - grafana_data:/var/lib/grafana
     depends_on:
       loki:
