@@ -4,6 +4,7 @@
 <h1>Nuevo evento</h1>
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
 <form method="post" action="{{ url_for('owner.create_event') }}">
+  {{ csrf_input() }}
   <label>Título
     <input type="text" name="title" value="{{ form.get('title', '') }}" maxlength="200" required>
   </label>

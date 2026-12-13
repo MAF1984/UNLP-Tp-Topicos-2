@@ -144,14 +144,16 @@ def test_login_redirige_solo_a_rutas_internas(client, fake_gateway, destino, esp
 
 
 def test_login_con_credenciales_invalidas_no_crea_sesion(client, fake_gateway, redis_client):
-    """GIVEN credenciales inválidas WHEN el Gateway responde 401 THEN mensaje claro y ninguna sesión."""
+    """GIVEN credenciales inválidas WHEN el Gateway responde 401 THEN mensaje claro y ninguna sesión autenticada."""
     fake_gateway.responses["login"] = _error(401, "INVALID_CREDENTIALS")
     resp = client.post("/login", data={"email": "persona@ejemplo.com", "password": "mala"})
     assert resp.status_code == 401
     assert "no son correctos" in _html(resp)
     assert 'value="persona@ejemplo.com"' in _html(resp)
-    assert resp.headers.getlist("Set-Cookie") == []
-    assert _redis_keys(redis_client) == []
+    assert [k for k in _redis_keys(redis_client) if ":tokens:" in k] == []
+    with client.session_transaction() as sess:
+        assert "role" not in sess
+        assert "email" not in sess
 
 
 def test_cuenta_bloqueada_indica_los_segundos_de_espera(client, fake_gateway):
@@ -176,15 +178,21 @@ def test_un_servicio_caido_en_el_login_es_una_pagina_503(client, fake_gateway):
     assert resp.status_code == 503
 
 
-def test_login_de_un_admin_se_rechaza_sin_sesion_y_revoca_sus_tokens(client, fake_gateway, redis_client):
-    """GIVEN credenciales de un admin WHEN envía el login THEN rol no soportado y ninguna sesión."""
+def test_login_de_un_admin_crea_sesion_y_redirige_al_panel_admin(client, fake_gateway, redis_client):
+    """GIVEN credenciales de un admin WHEN envía el login THEN crea sesión admin sin tokens en HTML y va a /admin."""
     _configure_login(fake_gateway, role="admin", email="admin@ticketera.local")
     resp = client.post("/login", data={"email": "admin@ticketera.local", "password": PASSWORD})
-    assert resp.status_code == 403
-    assert "rol admin no está soportado" in _html(resp)
-    assert _redis_keys(redis_client) == []
-    assert client.get_cookie("byteticket_session") is None
-    assert fake_gateway.calls_to("logout") == [{"refresh_token": REFRESH}]
+    assert resp.status_code == 302
+    assert resp.headers["Location"] == "/admin"
+    assert ACCESS not in _html(resp) and REFRESH not in _html(resp)
+    with client.session_transaction() as sess:
+        assert (sess["role"], sess["email"]) == ("admin", "admin@ticketera.local")
+    fake_gateway.responses["list_events"] = {"items": [], "total": 0, "page": 1, "page_size": 20}
+    home_html = _html(client.get("/"))
+    assert "Administrador" in home_html
+    assert "Administración" in home_html
+    assert "Mi reserva" not in home_html
+    assert "Mis eventos" not in home_html
 
 
 # El comportamiento de /login con una sesión abierta (cambio de cuenta) se prueba en test_account_switch.py.

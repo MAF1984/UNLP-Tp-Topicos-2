@@ -10,6 +10,8 @@ import httpx
 from web_app.errors import ApiError, normalize_error, transport_error
 from web_app.ports import GatewayPort
 
+_IDEMPOTENCY_HEADER = "Idempotency-Key"
+
 
 @dataclass(frozen=True)
 class CallContext:
@@ -122,17 +124,17 @@ class HttpxGatewayClient(GatewayPort):
 
     # --- Ticketing ---
     def create_hold(self, payload, idempotency_key):
-        return self._request("POST", "/holds", json_body=payload, headers={"Idempotency-Key": idempotency_key})
+        return self._request("POST", "/holds", json_body=payload, headers={_IDEMPOTENCY_HEADER: idempotency_key})
 
     def release_hold(self, hold_id, version, idempotency_key=None):
         headers = {"If-Match": str(version)}
         if idempotency_key:
-            headers["Idempotency-Key"] = idempotency_key
+            headers[_IDEMPOTENCY_HEADER] = idempotency_key
         return self._request("DELETE", f"/holds/{_seg(hold_id)}", headers=headers)
 
     def create_order(self, hold_id, idempotency_key):
         return self._request(
-            "POST", "/orders", json_body={"hold_id": hold_id}, headers={"Idempotency-Key": idempotency_key}
+            "POST", "/orders", json_body={"hold_id": hold_id}, headers={_IDEMPOTENCY_HEADER: idempotency_key}
         )
 
     def get_order(self, order_id):
@@ -143,11 +145,25 @@ class HttpxGatewayClient(GatewayPort):
             "POST",
             "/refunds",
             json_body={"order_id": order_id, "reason": reason},
-            headers={"Idempotency-Key": idempotency_key},
+            headers={_IDEMPOTENCY_HEADER: idempotency_key},
         )
 
     def list_refunds(self, status=None, page=1, page_size=20):
         return self._request("GET", "/refunds", params={"status": status, "page": page, "page_size": page_size})
+
+    def approve_refund(self, refund_id, note=None):
+        body = {"note": note} if note else {}
+        return self._request("POST", f"/refunds/{_seg(refund_id)}/approve", json_body=body)
+
+    def reject_refund(self, refund_id, reason):
+        return self._request("POST", f"/refunds/{_seg(refund_id)}/reject", json_body={"reason": reason})
+
+    # --- Identity: administración ---
+    def update_user_role(self, user_id, role):
+        return self._request("PATCH", f"/admin/users/{_seg(user_id)}/role", json_body={"role": role})
+
+    def update_user_status(self, user_id, is_active):
+        return self._request("PATCH", f"/admin/users/{_seg(user_id)}/status", json_body={"is_active": bool(is_active)})
 
     # --- Recommendation ---
     def get_recommendations(self, q=None, limit=5):

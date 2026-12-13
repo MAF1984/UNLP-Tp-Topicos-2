@@ -12,7 +12,8 @@
   <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.11/dist/htmx.min.js"
           integrity="sha384-2OatzQy1H+Zd/IIrjr1TcuDGqLXeHhbooAyJY1KdQMKnr4LZ22k31GBLdYKHmVjg" crossorigin="anonymous" defer></script>
 </head>
-<body>
+{% set _hx_csrf = csrf_header_token() %}
+<body{% if _hx_csrf %} hx-headers='{"X-CSRF-Token": "{{ _hx_csrf }}"}'{% endif %}>
   <div class="container">
   <header>
     <a href="/">ByteTicket</a>
@@ -26,8 +27,11 @@
       <a href="{{ url_for('owner.list_events') }}">Mis eventos</a>
       <a href="{{ url_for('owner.new_event_form') }}">Nuevo evento</a>
       {% endif %}
-      <span>{{ current_user.email }} ({{ "Cliente" if current_user.role == "client" else "Organizador" }})</span>
-      <form method="post" action="{{ url_for('auth.logout') }}" style="display:inline"><button type="submit">Salir</button></form>
+      {% if current_user.role == "admin" %}
+      <a href="{{ url_for('admin.panel') }}">Administración</a>
+      {% endif %}
+      <span>{{ current_user.email }} ({{ role_labels.get(current_user.role, current_user.role) }})</span>
+      <form method="post" action="{{ url_for('auth.logout') }}" style="display:inline">{{ csrf_input() }}<button type="submit">Salir</button></form>
       {% else %}
       <a href="{{ url_for('auth.login') }}">Ingresar</a>
       <a href="{{ url_for('auth.register_form') }}">Registrarse</a>

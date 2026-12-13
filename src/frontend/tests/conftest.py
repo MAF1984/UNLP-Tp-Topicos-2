@@ -1,13 +1,16 @@
 """Fixtures compartidas: la app con un Redis falso y un capturador de la bitácora de acceso."""
 
 import logging
+import secrets
 import time
 
 import fakeredis
 import pytest
+from flask.testing import FlaskClient
 
 from tests.fakes import FakeGateway
 from web_app import create_app
+from web_app.csrf import CSRF_FORM_FIELD, CSRF_HEADER_NAME, CSRF_SESSION_KEY, UNSAFE_METHODS
 from web_app.session_store import Tokens
 
 
@@ -28,7 +31,34 @@ def fake_gateway():
 
 @pytest.fixture
 def app(base_settings, redis_client, fake_gateway):
-    return create_app({**base_settings, "SESSION_REDIS": redis_client, "GATEWAY": fake_gateway, "TESTING": True})
+    application = create_app({**base_settings, "SESSION_REDIS": redis_client, "GATEWAY": fake_gateway, "TESTING": True})
+    application.test_client_class = _CsrfTestClient
+    return application
+
+
+class _CsrfTestClient(FlaskClient):
+    """Cliente de pruebas que inyecta el token CSRF real de la sesión en mutaciones sin apagar el middleware."""
+
+    def open(self, *args, **kwargs):
+        method = str(kwargs.get("method", "GET")).upper()
+        if method in UNSAFE_METHODS and not self._has_explicit_csrf(kwargs):
+            with self.session_transaction() as sess:
+                token = sess.get(CSRF_SESSION_KEY)
+                if not token:
+                    token = secrets.token_urlsafe(32)
+                    sess[CSRF_SESSION_KEY] = token
+            headers = dict(kwargs.get("headers") or {})
+            headers[CSRF_HEADER_NAME] = token
+            kwargs["headers"] = headers
+        return super().open(*args, **kwargs)
+
+    @staticmethod
+    def _has_explicit_csrf(kwargs: dict) -> bool:
+        headers = kwargs.get("headers") or {}
+        if any(str(k).lower() == CSRF_HEADER_NAME.lower() for k in headers):
+            return True
+        data = kwargs.get("data")
+        return isinstance(data, dict) and CSRF_FORM_FIELD in data
 
 
 @pytest.fixture

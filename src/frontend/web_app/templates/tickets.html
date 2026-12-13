@@ -20,6 +20,7 @@
   {% endif %}
   {% if entry.can_request_refund %}
   <form method="post" action="{{ url_for('purchase.request_refund', order_id=entry.order.order_id) }}">
+    {{ csrf_input() }}
     <input type="hidden" name="idempotency_key" value="{{ entry.refund_idempotency_key }}">
     <label>
       Motivo (opcional)

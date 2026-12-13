@@ -74,6 +74,19 @@ class GatewayPort(ABC):
     @abstractmethod
     def list_refunds(self, status: str | None = None, page: int = 1, page_size: int = 20) -> Any: ...
 
+    @abstractmethod
+    def approve_refund(self, refund_id: str, note: str | None = None) -> Any: ...
+
+    @abstractmethod
+    def reject_refund(self, refund_id: str, reason: str) -> Any: ...
+
+    # --- Identity: administración ---
+    @abstractmethod
+    def update_user_role(self, user_id: str, role: str) -> Any: ...
+
+    @abstractmethod
+    def update_user_status(self, user_id: str, is_active: bool) -> Any: ...
+
     # --- Recommendation (ADR 007 rev. 2) ---
     @abstractmethod
     def get_recommendations(self, q: str | None = None, limit: int = 5) -> Any: ...

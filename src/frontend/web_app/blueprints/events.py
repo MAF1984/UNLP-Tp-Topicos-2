@@ -3,6 +3,7 @@
 Para un cliente con sesión el detalle incluye además el formulario de selección de entradas (spec web-ticket-purchase).
 """
 
+import contextlib
 from dataclasses import dataclass, field
 from itertools import groupby
 
@@ -15,6 +16,7 @@ from web_app.purchase_state import new_idempotency_key
 from web_app.session_store import current_user
 
 bp = Blueprint("events", __name__)
+_LIST_EVENTS_ENDPOINT = "events.list_events"
 
 PAGE_SIZE = 20
 MAX_PAGE = 10_000
@@ -76,8 +78,8 @@ def list_events():
         reco_degraded=reco_degraded,
         personalization_enabled=personalization_enabled,
         user=user,
-        prev_url=url_for("events.list_events", page=page - 1, **filters) if page > 1 else None,
-        next_url=url_for("events.list_events", page=page + 1, **filters) if has_next else None,
+        prev_url=url_for(_LIST_EVENTS_ENDPOINT, page=page - 1, **filters) if page > 1 else None,
+        next_url=url_for(_LIST_EVENTS_ENDPOINT, page=page + 1, **filters) if has_next else None,
     )
 
 
@@ -86,22 +88,18 @@ def toggle_recommendation_preferences():
     if current_user() is None:
         return redirect(url_for("auth.login_form"))
     enabled = request.form.get("personalization_enabled", "").lower() in {"1", "true", "on", "yes"}
-    try:
+    with contextlib.suppress(ApiError):
         get_gateway().update_recommendation_preferences(enabled)
-    except ApiError:
-        pass
-    return redirect(url_for("events.list_events"))
+    return redirect(url_for(_LIST_EVENTS_ENDPOINT))
 
 
 @bp.post("/recommendations/preferences/history/delete")
 def clear_recommendation_history():
     if current_user() is None:
         return redirect(url_for("auth.login_form"))
-    try:
+    with contextlib.suppress(ApiError):
         get_gateway().delete_recommendation_history()
-    except ApiError:
-        pass
-    return redirect(url_for("events.list_events"))
+    return redirect(url_for(_LIST_EVENTS_ENDPOINT))
 
 
 def _seat_rows(seats: list[dict]) -> list[dict]:

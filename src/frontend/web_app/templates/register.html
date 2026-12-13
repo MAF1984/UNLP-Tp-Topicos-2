@@ -4,6 +4,7 @@
 <h1>Crear cuenta</h1>
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
 <form method="post" action="{{ url_for('auth.register') }}">
+  {{ csrf_input() }}
   <label>Email
     <input type="email" name="email" value="{{ email }}" required autocomplete="username">
   </label>

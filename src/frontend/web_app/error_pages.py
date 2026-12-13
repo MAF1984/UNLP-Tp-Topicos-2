@@ -8,6 +8,7 @@ from werkzeug.exceptions import HTTPException
 
 from web_app.access import expire_session_response
 from web_app.errors import ApiError, friendly_message
+from web_app.session_store import RefreshLockTimeout
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +45,15 @@ def register_error_pages(app: Flask) -> None:
         status = 503 if exc.code in _TRANSPORT_CODES else (exc.status if 400 <= exc.status <= 599 else 502)
         title = _API_TITLES.get(status, "No pudimos completar la operación")
         return render_error_page(status, title, friendly_message(exc))
+
+    @app.errorhandler(RefreshLockTimeout)
+    def _refresh_lock_timeout(exc: RefreshLockTimeout):
+        logger.warning("Contención en renovación de sesión: %s", exc)
+        return render_error_page(
+            503,
+            "Sesión ocupada",
+            "Tu sesión está renovando credenciales en este momento. Probá de nuevo en unos instantes.",
+        )
 
     @app.errorhandler(RedisError)
     def _redis_error(exc: RedisError):

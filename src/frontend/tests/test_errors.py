@@ -117,6 +117,9 @@ def test_mensaje_en_espanol_para_asiento_no_disponible():
         "IDEMPOTENCY_KEY_REUSED",
         "PAYMENTS_UNAVAILABLE",
         "SECTION_ALREADY_EXISTS",
+        "REFUND_INVALID_STATE",
+        "USER_NOT_FOUND",
+        "LAST_ADMIN_PROTECTED",
         "UPSTREAM_UNAVAILABLE",
         "UPSTREAM_TIMEOUT",
     ],
@@ -124,6 +127,16 @@ def test_mensaje_en_espanol_para_asiento_no_disponible():
 def test_los_codigos_conocidos_tienen_mensaje_propio(codigo):
     err = ApiError(400, codigo, "mensaje-original-del-backend", "r")
     assert "mensaje-original-del-backend" not in friendly_message(err)
+
+
+def test_mensaje_en_espanol_para_ultimo_administrador_activo():
+    texto = friendly_message(ApiError(409, "LAST_ADMIN_PROTECTED", "last admin", "r")).lower()
+    assert "último administrador" in texto
+
+
+def test_mensaje_en_espanol_para_usuario_no_encontrado():
+    texto = friendly_message(ApiError(404, "USER_NOT_FOUND", "not found", "r")).lower()
+    assert "usuario" in texto
 
 
 def test_codigo_desconocido_muestra_un_mensaje_generico_con_el_original():

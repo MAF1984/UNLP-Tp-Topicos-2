@@ -15,6 +15,8 @@ from web_app.deps import get_gateway
 from web_app.errors import ApiError, friendly_message
 
 bp = Blueprint("purchase", __name__)
+_NO_ACTIVE_HOLD_MSG = "No tenés una reserva activa."
+_EVENTS_LIST_ENDPOINT = "events.list_events"
 
 MAX_ZONE_QUANTITY = 100
 TRANSPORT_CODES = frozenset({"UPSTREAM_UNAVAILABLE", "UPSTREAM_TIMEOUT"})
@@ -118,6 +120,30 @@ def _limits_text(layout: EventLayout) -> str:
     return f"{base} Máximos por sección: {limits}." if limits else base
 
 
+def _build_hold_payload(event_id: str, seat_ids: list[str], zones: dict[str, int]) -> dict[str, Any]:
+    payload: dict[str, Any] = {"event_id": event_id}
+    if seat_ids:
+        payload["seat_ids"] = seat_ids
+    if zones:
+        payload["zones"] = [{"section_id": section_id, "quantity": quantity} for section_id, quantity in zones.items()]
+    return payload
+
+
+def _handle_create_hold_error(exc: ApiError, event_id: str, layout: EventLayout, selection_page):
+    if exc.code in ("SEAT_NOT_FOUND", "ZONE_NOT_FOUND"):
+        flash(friendly_message(exc), "warning")  # evento todavía no proyectado en Ticketing
+        return redirect(_event_url(event_id))
+    if exc.code == "IDEMPOTENCY_IN_PROGRESS":
+        return selection_page(_wait_text(exc, "La operación sigue en proceso."), 409, new_key=False)
+    if exc.code in TRANSPORT_CODES:  # resultado incierto: se conserva la clave para reintentar sin duplicar
+        return selection_page(f"{friendly_message(exc)} Podés reintentar con seguridad.", 503, new_key=False)
+    if exc.code == "LIMIT_EXCEEDED":
+        return selection_page(_limits_text(layout), 422, new_key=True)
+    if exc.status in (409, 422):
+        return selection_page(friendly_message(exc), exc.status, new_key=True)
+    raise exc
+
+
 @bp.post("/events/<event_id>/hold")
 @_client_only_with_event
 def create_hold(event_id: str):
@@ -140,11 +166,7 @@ def create_hold(event_id: str):
         if exc.status in (404, 422):
             return event_not_found()
         raise
-    payload: dict[str, Any] = {"event_id": layout.event.get("id", event_id)}
-    if seat_ids:
-        payload["seat_ids"] = seat_ids
-    if zones:
-        payload["zones"] = [{"section_id": section_id, "quantity": quantity} for section_id, quantity in zones.items()]
+    payload = _build_hold_payload(layout.event.get("id", event_id), seat_ids, zones)
 
     def selection_page(message: str, status: int, new_key: bool):
         return render_event_page(
@@ -159,18 +181,7 @@ def create_hold(event_id: str):
     try:
         hold = get_gateway().create_hold(payload, key)
     except ApiError as exc:
-        if exc.code in ("SEAT_NOT_FOUND", "ZONE_NOT_FOUND"):
-            flash(friendly_message(exc), "warning")  # evento todavía no proyectado en Ticketing
-            return redirect(_event_url(event_id))
-        if exc.code == "IDEMPOTENCY_IN_PROGRESS":
-            return selection_page(_wait_text(exc, "La operación sigue en proceso."), 409, new_key=False)
-        if exc.code in TRANSPORT_CODES:  # resultado incierto: se conserva la clave para reintentar sin duplicar
-            return selection_page(f"{friendly_message(exc)} Podés reintentar con seguridad.", 503, new_key=False)
-        if exc.code == "LIMIT_EXCEEDED":
-            return selection_page(_limits_text(layout), 422, new_key=True)
-        if exc.status in (409, 422):
-            return selection_page(friendly_message(exc), exc.status, new_key=True)
-        raise
+        return _handle_create_hold_error(exc, event_id, layout, selection_page)
 
     labels, lines, currency = _labels_and_lines(layout, seat_ids, zones)
     state.store_hold(
@@ -210,8 +221,8 @@ def _hold_page(hold: dict, *, status: int = 200, error: str | None = None, key: 
 def hold_page():
     hold = state.get_hold()
     if hold is None:
-        flash("No tenés una reserva activa.", "warning")
-        return redirect(url_for("events.list_events"))
+        flash(_NO_ACTIVE_HOLD_MSG, "warning")
+        return redirect(url_for(_EVENTS_LIST_ENDPOINT))
     if hold.get("order_id"):
         return redirect(url_for("purchase.order_page", order_id=hold["order_id"]))
     if state.seconds_left(hold) <= 0:
@@ -226,8 +237,8 @@ def hold_page():
 def confirm_hold():
     hold = state.get_hold()
     if hold is None:
-        flash("No tenés una reserva activa.", "warning")
-        return redirect(url_for("events.list_events"))
+        flash(_NO_ACTIVE_HOLD_MSG, "warning")
+        return redirect(url_for(_EVENTS_LIST_ENDPOINT))
     key = state.valid_idempotency_key(request.form.get("idempotency_key"))
     try:
         order = get_gateway().create_order(hold["hold_id"], key)
@@ -260,8 +271,8 @@ def confirm_hold():
 def release_hold():
     hold = state.get_hold()
     if hold is None:
-        flash("No tenés una reserva activa.", "warning")
-        return redirect(url_for("events.list_events"))
+        flash(_NO_ACTIVE_HOLD_MSG, "warning")
+        return redirect(url_for(_EVENTS_LIST_ENDPOINT))
     event_url = _event_url(hold["event_id"])
     try:
         get_gateway().release_hold(hold["hold_id"], hold["version"])
