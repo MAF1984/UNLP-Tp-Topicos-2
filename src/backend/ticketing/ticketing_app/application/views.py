@@ -1,4 +1,4 @@
-from ticketing_app.application.ports import OrderSummary
+from ticketing_app.application.ports import EventAvailability, OrderSummary
 from ticketing_app.domain.hold import Hold
 from ticketing_app.domain.order import Order
 from ticketing_app.domain.ticket import Ticket
@@ -52,3 +52,14 @@ def order_summary_view(summary: OrderSummary) -> dict:
         "created_at": summary.created_at.isoformat(),
         "version": summary.version,
     }
+
+
+def availability_view(availability: EventAvailability) -> dict:
+    """Cuerpo de GET /events/{id}/availability (y lo que se guarda en la caché)."""
+    sections = []
+    for s in availability.sections:
+        view = {"section_id": str(s.section_id), "type": s.type, "capacity": s.capacity, "available": s.available}
+        if s.unavailable_seat_ids is not None:
+            view["unavailable_seat_ids"] = [str(i) for i in s.unavailable_seat_ids]
+        sections.append(view)
+    return {"event_id": str(availability.event_id), "status": availability.status.value, "sections": sections}

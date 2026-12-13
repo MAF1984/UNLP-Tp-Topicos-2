@@ -48,6 +48,24 @@ services:
       - ticketera-network
 
   # =========================================================================
+  # Caché de lectura dedicada (ADR 004, change 07-cache-multicapa): instancia distinta del Redis de estado,
+  # con memoria acotada, evicción LRU y sin persistencia. Ningún dato cacheado es fuente de verdad.
+  # Sin puerto publicado: `docker compose exec redis-cache redis-cli`.
+  # =========================================================================
+  redis-cache:
+    image: redis:7-alpine
+    container_name: ticketera-redis-cache
+    restart: unless-stopped
+    command: ["redis-server", "--maxmemory", "${CACHE_MAXMEMORY:-128mb}", "--maxmemory-policy", "allkeys-lru", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - ticketera-network
+
+  # =========================================================================
   # Cache Distribuido y Soporte de Colas: Redis 7
   # =========================================================================
   redis:
@@ -152,10 +170,14 @@ services:
       RABBITMQ_USER: ${RABBITMQ_USER:-guest}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
       EVENTS_EXCHANGE: ${EVENTS_EXCHANGE:-ticketera.events}
+      CACHE_ENABLED: ${CACHE_ENABLED:-true}
+      CACHE_REDIS_URL: ${CACHE_REDIS_URL:-redis://redis-cache:6379/0}
     depends_on:
       postgres:
         condition: service_healthy
       rabbitmq:
+        condition: service_healthy
+      redis-cache:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
@@ -244,6 +266,9 @@ services:
       RABBITMQ_PORT: 5672
       RABBITMQ_USER: ${RABBITMQ_USER:-guest}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
+      # Caché de lectura (disponibilidad informativa, ADR 004): CACHE_ENABLED=false vuelve a leer siempre de PostgreSQL
+      CACHE_ENABLED: ${CACHE_ENABLED:-true}
+      CACHE_REDIS_URL: ${CACHE_REDIS_URL:-redis://redis-cache:6379/0}
     # Sin puertos publicados: solo alcanzable desde la red de servicios, por el Gateway (D2)
     expose:
       - "8000"
@@ -258,6 +283,8 @@ services:
       rabbitmq:
         condition: service_healthy
       identity:
+        condition: service_healthy
+      redis-cache:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
@@ -427,6 +454,7 @@ services:
       TEST_ADMIN_URL: postgresql+asyncpg://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-secret_password}@postgres:5432/postgres
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      CACHE_REDIS_URL: redis://redis-cache:6379/0
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PORT: 5672
     volumes:
@@ -437,6 +465,8 @@ services:
       db-roles:
         condition: service_completed_successfully
       redis:
+        condition: service_healthy
+      redis-cache:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy

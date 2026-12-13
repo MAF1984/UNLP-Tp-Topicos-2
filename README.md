@@ -167,6 +167,37 @@ envía a RabbitMQ; Ticketing lo proyecta y queda vendible en segundos (contrato 
   `docker compose exec postgres psql -U admin -d ticketera_db -c "SELECT seq, event_type, attempts, last_error FROM catalog.outbox WHERE published_at IS NULL ORDER BY seq"`.
 - Un mensaje inválido para Ticketing se reintenta 5 veces y termina en `ticketing.catalog-events.dlq` (consola de RabbitMQ en `:15672`).
 
+**Caché de lectura (Etapa II, ADR 004).** Catalog y Ticketing cachean sus lecturas públicas en una instancia Redis dedicada, `redis-cache`
+(`allkeys-lru`, memoria acotada, sin persistencia), y la invalidan con los eventos de Catalog. Ningún dato cacheado es fuente de verdad.
+
+| Variable | Servicio | Por defecto | Efecto |
+| :--- | :--- | :--- | :--- |
+| `CACHE_ENABLED` | `catalog`, `ticketing` | `true` en Compose | Con `false` no se abre conexión con la caché y todas las lecturas salen de PostgreSQL |
+| `CACHE_REDIS_URL` | `catalog`, `ticketing` | `redis://redis-cache:6379/0` | Instancia de caché |
+| `CACHE_SEARCH_TTL_S` | `catalog` | `30` | TTL base (segundos) de los resultados de `GET /events/search` |
+| `CACHE_MAXMEMORY` | `redis-cache` | `128mb` | Memoria máxima antes de expulsar entradas (LRU) |
+
+- **Ver si una respuesta salió de la caché:** la cabecera `X-Cache` vale `HIT`, `MISS`, `STALE` o `BYPASS`; por ejemplo,
+  `curl -si http://localhost:8000/events | grep -i x-cache` (la primera vez `MISS`, después `HIT`). El detalle de un evento, el
+  listado y la grilla de asientos de una sección publicada se sirven desde la caché; borradores, `GET /events/mine` y errores no.
+- **Métricas:** `cache_requests_total`, `cache_invalidations_total` y `cache_breaker_state` en `GET /metrics` de cada servicio.
+- **Vaciar la caché** (solo afecta a la caché, no a sesiones ni a datos): `docker compose exec redis-cache redis-cli FLUSHALL`.
+- **Inspeccionarla:** `docker compose exec redis-cache redis-cli --scan --pattern 'catalog:*'`.
+- **Redis caído:** las lecturas responden desde PostgreSQL, sin errores 5xx.
+
+**Búsqueda multicriterio (Etapa III, ADR 006 rev. 3).** `GET /events/search` es público y vive en Catalog: PostgreSQL Full-Text Search
+(`tsvector` con pesos, configuración `spanish` sin acentos) más `pg_trgm` para tolerar errores de tipeo. El índice se actualiza en la misma
+transacción que el evento (sin lag) y solo devuelve eventos `PUBLISHED` vigentes. Parámetros: `q` (hasta 100 caracteres), `category`, `city`,
+`from`, `to`, `min_price_cents`, `max_price_cents`, `organizer`, `participant`, `sort=relevance|date`, `page`, `page_size`.
+
+- **Probarla** (después de `docker compose up -d --build catalog gateway`, que aplica la migración `0003`):
+  `curl -s "http://localhost:8000/events/search?q=festival&city=La%20Plata&sort=relevance"`; con un typo (`q=Festival%20de%20Jaz`) encuentra igual.
+- **Ver la caché:** `curl -si "http://localhost:8000/events/search?q=festival" | grep -i x-cache` (la primera vez `MISS`, después `HIT`).
+  Los resultados se cachean 30 s con la versión de namespace de los listados: `published`, `updated` y `cancelled` los invalidan; `capacity_changed` no.
+- **Sin caché** (`CACHE_ENABLED=false` o Redis caído) responde igual desde PostgreSQL, con `X-Cache: BYPASS`.
+- Las extensiones `pg_trgm` y `unaccent` se instalan en el schema `catalog` (el rol `catalog_svc` no accede a `public`); el `downgrade` de la
+  migración no las desinstala.
+
 Para explorar y probar las APIs de forma interactiva también se incluyen colecciones ejecutables en [`bruno/01-auth-gateway/`](./bruno/01-auth-gateway/) y [`bruno/02-catalog-events/`](./bruno/02-catalog-events/).
 
 ---
@@ -190,7 +221,7 @@ Para explorar y probar las APIs de forma interactiva también se incluyen colecc
 | `recommendation` | FastAPI · SQLAlchemy 2 | interno (`8003`) | Recomendaciones semánticas RAG vectorial + perfil 30d + LLM Gemini opcional + Circuit Breaker (esquema `reco`) |
 | `db-roles` | PostgreSQL 16 (one-shot) | — | Aplica de forma idempotente los roles aislados por esquema en cada arranque |
 | `test-runner` | Python 3.12 (`profile: test`) | — | Runner efímero bajo demanda que espeja el CI (`ruff`, `lint-imports`, OpenAPI y `pytest`) |
-| `postgres` / `redis` / `rabbitmq` | Postgres 16 · Redis 7 · RabbitMQ 3 | `5432` / `6379` / `5672` (`15672` UI) | Persistencia por esquemas, sesiones/caché Look-Aside y mensajería de eventos/saga |
+| `postgres` / `redis` / `redis-cache` / `rabbitmq` | Postgres 16 · Redis 7 (×2) · RabbitMQ 3 | `5432` / `6379` / interno / `5672` (`15672` UI) | Persistencia por esquemas, sesiones BFF (`redis`), caché Look-Aside `allkeys-lru` (`redis-cache`) y mensajería de eventos/saga |
 | `grafana` / `loki` / `alloy` / `prometheus` | Grafana 11.4 · Loki 3.3 · Alloy 1.5 · Prometheus 3.0 | `3000` (Grafana) | Stack de observabilidad (ADR 013): métricas HTTP p50/p95/p99, tokens LLM y correlación de logs por `trace_id` |
 
 ### Stack Tecnológico y Versiones
@@ -267,7 +298,7 @@ Leyenda: ✅ implementado · 🟡 parcial · 🔜 planificado.
 | Sistema de recomendación | 007 (rev. 2) | II | ✅ | Spec `recommendation-engine` · microservicio `recommendation` (`:8003`, esquema `reco`), RAG vectorial + perfil + LLM, anti-alucinación, Circuit Breaker, opt-out e integración en Gateway y ByteTicket |
 | Soportar eventos masivos (colas de venta) | 003 | III | 🔜 | Ver [Roadmap](#-roadmap-del-proyecto) |
 | Gestionar devoluciones | 008, 009 | III | 🔜 | ADR 008 en estado *Propuesto* |
-| Búsquedas por múltiples criterios | 006 | III | 🔜 | Ver [Roadmap](#-roadmap-del-proyecto) |
+| Búsquedas por múltiples criterios | 006 (rev. 3) | III | ✅ | PR #24 (`10-search-multicriterio`): `GET /events/search` en Catalog con PostgreSQL FTS (`tsvector` + `unaccent` + `pg_trgm`) y caché 30 s |
 | Stress test y requisitos no funcionales | 012 | I y III | 🟡 | RNFs declarados en el ADR 012 (*Propuesto*); la validación con *stress test* es de la Etapa III |
 
 ---

@@ -7,6 +7,7 @@ from catalog.fakes import (
     InMemoryAuditLog,
     InMemoryEventRepository,
     InMemoryOutbox,
+    InMemoryReadServices,
     InMemorySectionRepository,
 )
 from catalog_app.application.event_service import EventService
@@ -14,6 +15,7 @@ from catalog_app.application.inventory_service import InventoryService
 from catalog_app.infrastructure.api.dependencies import (
     get_event_service,
     get_inventory_service,
+    get_read_services,
 )
 from catalog_app.infrastructure.security.jwks_verifier import CatalogJWKSVerifier
 from catalog_app.main import create_app
@@ -54,6 +56,7 @@ def build_test_catalog_app(
     app = create_app(token_verifier=verifier)
     app.dependency_overrides[get_event_service] = lambda: event_svc
     app.dependency_overrides[get_inventory_service] = lambda: inv_svc
+    app.dependency_overrides[get_read_services] = lambda: InMemoryReadServices(event_svc, inv_svc)
     return app, factory, event_repo, section_repo, audit_log, outbox
 
 
