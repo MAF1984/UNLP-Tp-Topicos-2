@@ -35,7 +35,7 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose --profile test run 
 
 ## 6. Gateway
 
-- [ ] 6.1 Tests en rojo de la tabla de rutas (las tres rutas del Waiting Room privadas, solo `client`, upstream `waiting-room`; 401 y 403 sin consultar al upstream; `X-Admission-Token` llega intacto a `ticketing`; el resto de las rutas no cambia); agregar las filas, el upstream `WAITING_ROOM_SERVICE_URL` y verificar en verde junto con la suite del Gateway.
+- [x] 6.1 Tests en rojo de la tabla de rutas (las tres rutas del Waiting Room privadas, solo `client`, upstream `waiting-room`; 401 y 403 sin consultar al upstream; `X-Admission-Token` llega intacto a `ticketing`; el resto de las rutas no cambia); agregar las filas, el upstream `WAITING_ROOM_SERVICE_URL` y verificar en verde junto con la suite del Gateway.
 
 ## 7. Verificación de integración y documentación
 

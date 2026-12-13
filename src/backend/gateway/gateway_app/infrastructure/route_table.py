@@ -130,6 +130,17 @@ ROUTE_TABLE: tuple[RoutePolicy, ...] = (
         public=True,
         upstream="catalog",
     ),
+    # --- Waiting Room (12-virtual-waiting-room, ADR 003 rev. 3): cola virtual solo para clientes ---
+    # `X-Admission-Token` no necesita una regla propia: el proxy reenvía todas las cabeceras salvo hop-by-hop y X-User-*.
+    RoutePolicy(
+        method="POST", template="/waiting-room/events/{event_id}/join", allowed_roles=CLIENT_ONLY, upstream="waiting-room"
+    ),
+    RoutePolicy(
+        method="GET", template="/waiting-room/events/{event_id}/position", allowed_roles=CLIENT_ONLY, upstream="waiting-room"
+    ),
+    RoutePolicy(
+        method="DELETE", template="/waiting-room/events/{event_id}/position", allowed_roles=CLIENT_ONLY, upstream="waiting-room"
+    ),
     # --- Recommendation Service (08-recommendations-service, ADR 007 rev. 2) ---
     RoutePolicy(method="GET", template="/recommendations", public=True, upstream="recommendation"),
     RoutePolicy(
