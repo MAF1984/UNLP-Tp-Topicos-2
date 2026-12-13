@@ -232,6 +232,160 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
+  /refunds:
+    post:
+      summary: Solicita la devolución de una orden paga (solo rol client, idempotente)
+      operationId: createRefund
+      tags: [Refunds]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/RequestId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CreateRefundRequest"}
+      responses:
+        "201":
+          description: Solicitud de devolución creada en estado REQUESTED (tickets siguen ISSUED)
+          headers:
+            Cache-Control: {$ref: "#/components/headers/CacheControlPrivateNoStore"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Refund"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: ORDER_NOT_FOUND (inexistente o de otro usuario)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "409":
+          description: REFUND_ALREADY_ACTIVE, ORDER_NOT_PAID, REFUND_WINDOW_CLOSED o IDEMPOTENCY_IN_PROGRESS
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "422": {$ref: "#/components/responses/HoldUnprocessable"}
+        "503": {$ref: "#/components/responses/IdentityUnavailable"}
+    get:
+      summary: Lista devoluciones paginadas (client ve las propias; admin ve todas con filtro opcional)
+      operationId: listRefunds
+      tags: [Refunds]
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema: {type: string, enum: [REQUESTED, REFUND_IN_PROGRESS, COMPLETED, REJECTED, FAILED]}
+        - name: page
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1, default: 1}
+        - name: page_size
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1, maximum: 50, default: 20}
+        - $ref: "#/components/parameters/RequestId"
+      responses:
+        "200":
+          description: Página de devoluciones
+          headers:
+            Cache-Control: {$ref: "#/components/headers/CacheControlPrivateNoStore"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RefundPage"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "422": {$ref: "#/components/responses/HoldUnprocessable"}
+        "503": {$ref: "#/components/responses/IdentityUnavailable"}
+  /refunds/{refund_id}:
+    get:
+      summary: Consulta el estado de una devolución (dueño o admin)
+      operationId: getRefund
+      tags: [Refunds]
+      parameters:
+        - {name: refund_id, in: path, required: true, schema: {type: string, format: uuid}}
+        - $ref: "#/components/parameters/RequestId"
+      responses:
+        "200":
+          description: Detalle de la devolución
+          headers:
+            Cache-Control: {$ref: "#/components/headers/CacheControlPrivateNoStore"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Refund"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: REFUND_NOT_FOUND (inexistente o de otro usuario)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "503": {$ref: "#/components/responses/IdentityUnavailable"}
+  /refunds/{refund_id}/approve:
+    post:
+      summary: Aprueba una solicitud de devolución e inicia la Saga hacia Payments (solo admin)
+      operationId: approveRefund
+      tags: [Refunds]
+      parameters:
+        - {name: refund_id, in: path, required: true, schema: {type: string, format: uuid}}
+        - $ref: "#/components/parameters/RequestId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ApproveRefundRequest"}
+      responses:
+        "200":
+          description: Devolución aprobada y encolada en Outbox (REFUND_IN_PROGRESS)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Refund"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: REFUND_NOT_FOUND
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "409":
+          description: REFUND_INVALID_STATE o STALE_VERSION
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "503": {$ref: "#/components/responses/IdentityUnavailable"}
+  /refunds/{refund_id}/reject:
+    post:
+      summary: Rechaza una solicitud de devolución manteniendo tickets válidos (solo admin)
+      operationId: rejectRefund
+      tags: [Refunds]
+      parameters:
+        - {name: refund_id, in: path, required: true, schema: {type: string, format: uuid}}
+        - $ref: "#/components/parameters/RequestId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RejectRefundRequest"}
+      responses:
+        "200":
+          description: Devolución rechazada (REJECTED)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Refund"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: REFUND_NOT_FOUND
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "409":
+          description: REFUND_INVALID_STATE o STALE_VERSION
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "422": {$ref: "#/components/responses/HoldUnprocessable"}
+        "503": {$ref: "#/components/responses/IdentityUnavailable"}
 components:
   securitySchemes:
     bearerAuth:
@@ -360,6 +514,11 @@ components:
             - IDEMPOTENCY_KEY_REQUIRED
             - IDEMPOTENCY_KEY_REUSED
             - PAYMENTS_UNAVAILABLE
+            - REFUND_NOT_FOUND
+            - REFUND_ALREADY_ACTIVE
+            - REFUND_WINDOW_CLOSED
+            - REFUND_INVALID_STATE
+            - ORDER_NOT_PAID
         message: {type: string}
         request_id: {type: string}
     ZoneRequest:
@@ -413,7 +572,7 @@ components:
         hold_id: {type: string, format: uuid}
         status:
           type: string
-          enum: [PENDING_PAYMENT, PAID, FAILED, EXPIRED, FAILED_LATE_PAYMENT]
+          enum: [PENDING_PAYMENT, PAID, FAILED, EXPIRED, FAILED_LATE_PAYMENT, REFUNDED]
         total_minor: {type: integer, minimum: 0}
         currency: {type: string, example: ARS}
         version: {type: integer, minimum: 1}
@@ -436,7 +595,7 @@ components:
         event_id: {type: string, format: uuid}
         status:
           type: string
-          enum: [PENDING_PAYMENT, PAID, FAILED, EXPIRED, FAILED_LATE_PAYMENT]
+          enum: [PENDING_PAYMENT, PAID, FAILED, EXPIRED, FAILED_LATE_PAYMENT, REFUNDED]
         total_minor: {type: integer, minimum: 0}
         currency: {type: string, example: ARS}
         created_at: {type: string, format: date-time}
@@ -451,6 +610,52 @@ components:
         total: {type: integer, minimum: 0}
         page: {type: integer, minimum: 1}
         page_size: {type: integer, minimum: 1, maximum: 100}
+    CreateRefundRequest:
+      type: object
+      required: [order_id]
+      properties:
+        order_id: {type: string, format: uuid}
+        reason: {type: string, maxLength: 500}
+    ApproveRefundRequest:
+      type: object
+      properties:
+        note: {type: string, maxLength: 500}
+    RejectRefundRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: {type: string, minLength: 1, maxLength: 500}
+    Refund:
+      type: object
+      required: [refund_id, order_id, payment_id, status, kind, version, created_at]
+      properties:
+        refund_id: {type: string, format: uuid}
+        order_id: {type: string, format: uuid}
+        payment_id: {type: string}
+        user_id: {type: string, format: uuid, nullable: true}
+        event_id: {type: string, format: uuid, nullable: true}
+        status:
+          type: string
+          enum: [REQUESTED, REFUND_IN_PROGRESS, COMPLETED, REJECTED, FAILED]
+        kind:
+          type: string
+          enum: [CUSTOMER_REQUEST, EVENT_CANCELLED, LATE_PAYMENT]
+        reason: {type: string, nullable: true}
+        decision_note: {type: string, nullable: true}
+        decided_by: {type: string, format: uuid, nullable: true}
+        decided_at: {type: string, format: date-time, nullable: true}
+        version: {type: integer, minimum: 1}
+        created_at: {type: string, format: date-time}
+    RefundPage:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Refund"}
+        total: {type: integer, minimum: 0}
+        page: {type: integer, minimum: 1}
+        page_size: {type: integer, minimum: 1, maximum: 50}
     SectionAvailability:
       type: object
       required: [section_id, type, capacity, available]

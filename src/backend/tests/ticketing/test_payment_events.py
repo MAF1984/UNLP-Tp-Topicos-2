@@ -13,7 +13,7 @@ from ticketing_app.domain.hold import HoldStatus
 from ticketing_app.domain.identity import Identity
 from ticketing_app.domain.ids import OrderId, SeatId, ZoneId
 from ticketing_app.domain.order import OrderStatus
-from ticketing_app.domain.refund import RefundStatus, refund_id_for
+from ticketing_app.domain.refund import RefundStatus
 
 EVENT = uuid.uuid4()
 ALICE, BOB = Identity(USER_A), Identity(USER_B)
@@ -192,10 +192,11 @@ async def test_pago_tardio_con_asiento_vendido_a_otro_falla_reembolsa_y_no_retie
     assert db.holds[hold.hold_id].status == HoldStatus.EXPIRED and db.tickets == []
     assert {k[1] for k in db.seat_active} == {hold.seat_ids[1]} and db.seat_active[(EVENT, hold.seat_ids[1])].hold_id == other.hold_id
     assert db.zone_available[db.zone] == 10
-    refund_id = refund_id_for(order.order_id)
-    assert db.refunds[refund_id].status == RefundStatus.REQUESTED
+    assert len(db.refunds) == 1
+    refund = next(iter(db.refunds.values()))
+    assert refund.status == RefundStatus.REFUND_IN_PROGRESS
     assert db.events("payments.refund.requested.v1") == [{
-        "payment_id": "pay-1", "refund_id": str(refund_id), "order_id": str(order.order_id)}]
+        "payment_id": "pay-1", "refund_id": str(refund.refund_id), "order_id": str(order.order_id)}]
     assert db.events("ticketing.order.paid.v1") == []
 
 
@@ -248,8 +249,10 @@ async def test_segundo_pago_exitoso_sobre_una_orden_paid_solo_pide_reembolso_y_l
 
     assert db.orders[order.order_id].status == OrderStatus.PAID and db.orders[order.order_id].payment_id == "pay-1"
     assert len(db.tickets) == tickets and db.seat_active == seats
+    assert len(db.refunds) == 1
+    refund = next(iter(db.refunds.values()))
     assert db.events("payments.refund.requested.v1") == [{
-        "payment_id": "pay-2", "refund_id": str(refund_id_for(order.order_id)), "order_id": str(order.order_id)}]
+        "payment_id": "pay-2", "refund_id": str(refund.refund_id), "order_id": str(order.order_id)}]
     assert any(str(order.order_id) in r.getMessage() and "pay-2" in r.getMessage() for r in caplog.records)
 
 
@@ -313,7 +316,7 @@ async def requested_refund(db, uow, clock, holds, handler):
     await expire(db, clock, holds)
     await holds.create_hold(BOB, event_id=EVENT, seat_ids=[hold.seat_ids[0]], zones=())
     await deliver(uow, handler, event("succeeded", order))
-    return order, refund_id_for(order.order_id)
+    return order, next(iter(db.refunds.keys()))
 
 
 def refund_event(kind, order, refund_id, message_id=None, **extra):

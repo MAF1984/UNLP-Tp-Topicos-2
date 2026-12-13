@@ -25,6 +25,9 @@ EXPECTED = {
     "refund": {
         "refund_id": ("uuid", "NO"), "order_id": ("uuid", "NO"), "payment_id": ("text", "NO"), "status": ("text", "NO"),
         "reason": ("text", "YES"), "created_at": ("timestamp with time zone", "NO"),
+        "user_id": ("uuid", "YES"), "event_id": ("uuid", "YES"), "kind": ("text", "NO"),
+        "version": ("integer", "NO"), "decided_by": ("uuid", "YES"),
+        "decided_at": ("timestamp with time zone", "YES"), "decision_note": ("text", "YES"),
     },
 }
 

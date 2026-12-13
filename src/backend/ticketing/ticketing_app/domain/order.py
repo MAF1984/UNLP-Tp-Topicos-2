@@ -15,6 +15,7 @@ class OrderStatus(StrEnum):
     FAILED = "FAILED"
     EXPIRED = "EXPIRED"
     FAILED_LATE_PAYMENT = "FAILED_LATE_PAYMENT"
+    REFUNDED = "REFUNDED"
 
 
 _S = OrderStatus
@@ -22,9 +23,10 @@ _ALLOWED = {
     _S.PENDING_PAYMENT: {_S.PAID, _S.FAILED, _S.EXPIRED, _S.FAILED_LATE_PAYMENT},
     # EXPIRED admite solo el pago tardío (D10): readquirir → PAID o reembolsar → FAILED_LATE_PAYMENT.
     _S.EXPIRED: {_S.PAID, _S.FAILED_LATE_PAYMENT},
-    _S.PAID: set(),
+    _S.PAID: {_S.REFUNDED},
     _S.FAILED: set(),
     _S.FAILED_LATE_PAYMENT: set(),
+    _S.REFUNDED: set(),
 }
 
 
@@ -84,7 +86,7 @@ class PaymentDecision(StrEnum):
     IGNORE = "IGNORE"  # redelivery del propio pago de una orden PAID
 
 
-_FINAL = {OrderStatus.PAID, OrderStatus.FAILED, OrderStatus.FAILED_LATE_PAYMENT}
+_FINAL = {OrderStatus.PAID, OrderStatus.FAILED, OrderStatus.FAILED_LATE_PAYMENT, OrderStatus.REFUNDED}
 
 
 def decide_on_payment_succeeded(

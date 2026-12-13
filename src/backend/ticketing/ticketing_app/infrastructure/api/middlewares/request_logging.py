@@ -41,6 +41,16 @@ HTTP_REQUESTS_TOTAL = Counter(
     labelnames=("service", "route", "method", "status_code", "outcome"),
     registry=METRICS_REGISTRY,
 )
+REFUNDS_TOTAL = Counter(
+    "ticketing_refunds_total",
+    "Total de transiciones de devoluciones en Ticketing (ADR 008 rev. 2).",
+    labelnames=("status", "kind"),
+    registry=METRICS_REGISTRY,
+)
+
+
+def record_refund_metric(status: str, kind: str) -> None:
+    REFUNDS_TOTAL.labels(status=status, kind=kind).inc()
 
 
 def _validate_request_id(raw: str | None) -> str:
