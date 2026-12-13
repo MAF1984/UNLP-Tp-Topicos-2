@@ -16,7 +16,7 @@
 
 - [x] 3.1 Documentar `GATEWAY_POOL_MAX_CONNECTIONS`, `GATEWAY_POOL_MAX_KEEPALIVE` y `GATEWAY_POOL_KEEPALIVE_EXPIRY_S` en `src/backend/gateway/README.md` y verificar que figuran con su valor por defecto.
 - [x] 3.2 Correr `bash scripts/test.sh` completo, sin filtrar la salida, y verificar ruff, backend y frontend en verde.
-- [ ] 3.3 Correr `bash scripts/e2e_waiting_room.sh` sobre este change con la rama del change 12 encima y registrar el p95 de `POST /holds` del evento sin cola; verificar que es menor a 400 ms (si no, no se mergea: investigar la causa real).
+- [x] 3.3 Correr `bash scripts/e2e_waiting_room.sh` sobre este change con la rama del change 12 encima y registrar el p95 de `POST /holds` del evento sin cola; verificar que es menor a 400 ms (si no, no se mergea: investigar la causa real).
 
 ## Workflow follow-up
 
