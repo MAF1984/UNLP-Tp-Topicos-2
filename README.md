@@ -265,7 +265,7 @@ Todos los servicios (`web`, `gateway`, `identity`, `catalog`, `ticketing`, `paym
 | # | Requisito | Estado | Evidencia |
 | :-: | :--- | :-: | :--- |
 | 1 | `CONTRIBUTE.md` con flujo de trabajo (feature branch, tests, CI) | ✅ | [`CONTRIBUTE.md`](./CONTRIBUTE.md) · [`.github/workflows/pr-pipeline.yml`](./.github/workflows/pr-pipeline.yml) |
-| 2 | Changes archivados con specs, design y tasks | ✅ | 10 changes en [`openspec/changes/archive/`](./openspec/changes/archive/), cada uno con `proposal.md`, `specs/`, `design.md` y `tasks.md` |
+| 2 | Changes archivados con specs, design y tasks | ✅ | 11 changes en [`openspec/changes/archive/`](./openspec/changes/archive/), cada uno con `proposal.md`, `specs/`, `design.md` y `tasks.md` |
 | 3 | Mockups, APIs funcionales y tests de unidad | ✅ | Mockups: [`docs/mockups/`](./docs/mockups/E1-byteticket-mockups.md) · APIs: [`docs/api/`](./docs/api/README.md), [`bruno/`](./bruno/) y `scripts/e2e_checkout.sh` · Demo: [`src/frontend/`](./src/frontend/) · Tests: `src/backend/tests/` y `src/frontend/tests/` (se corren con `scripts/test.sh` o `scripts\test.bat`) |
 | 4 | Bitácora de documentación | ✅ | [`docs/bitacora.md`](./docs/bitacora.md) |
 
@@ -337,6 +337,7 @@ El desarrollo se rige por **Spec-Driven Development (SDD)** con [OpenSpec](https
 | 07 | [`2026-12-12-07-cache-multicapa`](./openspec/changes/archive/2026-12-12-07-cache-multicapa/) | II | `cache-infrastructure`, `catalog-read-cache`, `catalog-cache-invalidation` (nuevas); `ticketing-availability`, `ticketing-holds`, `ticketing-orders-idempotency` (ampliadas) |
 | 08 | [`2026-12-12-08-recommendations-service`](./openspec/changes/archive/2026-12-12-08-recommendations-service/) | II | `recommendation-engine` |
 | 09 | [`2026-12-12-09-observability-logs-dashboard`](./openspec/changes/archive/2026-12-12-09-observability-logs-dashboard/) | II | `observability-stack` (nueva); `local-environment` (ampliada) |
+| 10 | [`2026-12-13-10-search-multicriterio`](./openspec/changes/archive/2026-12-13-10-search-multicriterio/) | III | `catalog-event-search`, `catalog-search-cache` (nuevas); `gateway-rbac` (ampliada) |
 
 ---
 
