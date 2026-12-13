@@ -42,6 +42,16 @@ jobs:
           --health-timeout 5s
           --health-retries 5
 
+      redis-cache:
+        image: redis:7-alpine
+        ports:
+          - 6380:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
       rabbitmq:
         image: rabbitmq:3-alpine
         ports:
@@ -87,6 +97,17 @@ jobs:
           openapi-spec-validator docs/api/ticketing.openapi.yaml
           openapi-spec-validator docs/api/payments.openapi.yaml
 
+      - name: Configure redis-cache (allkeys-lru, sin persistencia)
+        run: |
+          python -c '
+          import redis
+          r = redis.Redis(host="localhost", port=6380)
+          r.config_set("maxmemory", "134217728")
+          r.config_set("maxmemory-policy", "allkeys-lru")
+          r.config_set("appendonly", "no")
+          r.config_set("save", "")
+          '
+
       - name: Run Pytest with Coverage
         env:
           PYTHONPATH: src/backend/gateway:src/backend/identity:src/backend/catalog:src/backend/ticketing:src/backend/payments:src/backend/tests
@@ -103,6 +124,7 @@ jobs:
           CATALOG_DB_PASSWORD: catalog_svc_pass
           REDIS_HOST: localhost
           REDIS_PORT: 6379
+          CACHE_REDIS_URL: redis://localhost:6380/0
           RABBITMQ_HOST: localhost
           RABBITMQ_PORT: 5672
         run: |
