@@ -188,17 +188,17 @@ sequenceDiagram
 3. Activar `requires_queue` en el evento deseado (`PATCH /events/{id}`); el `updated` se proyecta en Ticketing y en el Waiting Room.
 4. **Rollback:** poner `requires_queue = false` (Ticketing deja de exigir el token) o quitar las rutas del Gateway; las migraciones son *expand-only* y no hace falta bajarlas.
 
-## Decisiones a confirmar
+## Decisiones confirmadas
 
-Valores asumidos que conviene confirmar antes de implementar (las marcadas con ★ cambiarían las specs):
+Las decisiones que estaban abiertas se confirmaron con Julián (valores por defecto):
 
-1. ★ **Dónde vive el flag:** `requires_queue` en Catalog con proyección en Ticketing y Waiting Room (D7), en lugar de una activación propia del Waiting Room. Es el cambio más ancho (toca Catalog y el contrato v1 de ADR 014).
-2. ★ **Dónde se exige el token:** solo en `POST /holds` (D6); el ADR 003 dice "endpoints de compra".
-3. ★ **Sin `queue_token`:** la posición se liga al `sub` del JWT y la reconexión funciona sin él; el ADR 003 prevé un `queue_token` firmado.
-4. ★ **Alcance recortado:** *polling* en lugar de SSE, sin orden aleatorio previo, sin CAPTCHA, sin límite por IP y sin capacidad dinámica (el ADR 003 los incluye).
-5. **Liberación de cupos:** por vencimiento y por `order.paid` / `order.failed`; sin eventos de hold liberado.
+1. **Flag:** `requires_queue` en Catalog, con proyección en Ticketing y en el Waiting Room (D7). Nota aditiva en el ADR 014.
+2. **Token:** solo en `POST /holds` (D6). El ADR 003 rev. 3 registra la diferencia.
+3. **Sin `queue_token`:** la posición se liga al `sub` del JWT.
+4. **Alcance recortado:** *polling* en lugar de SSE, sin orden aleatorio previo, sin CAPTCHA, sin límite por IP y sin capacidad dinámica. El ADR 003 rev. 3 deja explícito cada recorte y su motivo.
+5. **Liberación de cupos:** por vencimiento del token y por `order.paid` / `order.failed`; sin eventos de hold liberado.
 6. **Valores por defecto:** N = 10 por segundo, K = 100 compradores activos, token de 10 min, ausencia de 60 s, una consulta por segundo.
 7. **Persistencia:** `redis-queue` con AOF `everysec` y `noeviction`.
 8. **Token de admisión:** ES256 con clave propia del Waiting Room y JWKS interno; audiencia `ticketera-admission`.
-9. **Puerto y nombre del servicio:** `waiting-room` en el 8004; rutas bajo `/waiting-room/events/{event_id}`.
-10. **Simulación:** este change verifica con 1.000 usuarios simulados; los 10.000 del ADR 012 quedan para el change 14.
+9. **Puerto y nombre:** `waiting-room` en el 8004; rutas bajo `/waiting-room/events/{event_id}`.
+10. **Simulación:** 1.000 usuarios simulados aquí; los 10.000 del ADR 012 son del change 14.

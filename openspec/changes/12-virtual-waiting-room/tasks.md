@@ -6,7 +6,7 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose --profile test run 
 
 - [ ] 1.1 Tests en rojo de Catalog (`requires_queue` por defecto `false`; se crea y se edita por owner o admin y no por `client` (403); no se edita en un evento `CANCELLED`; se devuelve en las respuestas) y de la migración `0004` (`upgrade`, `downgrade` y reupgrade); implementar la migración expand-only, el modelo, las entidades y los esquemas, y verificar en verde.
 - [ ] 1.2 Tests en rojo de los payloads (`published` y `updated` llevan `requires_queue`; editarlo en un evento publicado registra `updated` con `changed_fields = ["requires_queue"]`; editarlo en un borrador o sin cambio no registra nada; los samples compartidos y la validación de contrato incluyen el campo); implementar y verificar en verde.
-- [ ] 1.3 Actualizar `docs/api/catalog.openapi.yaml` y verificar con `test_catalog_openapi_contract.py`, los samples de `tests/shared/catalog_event_samples.py` y `openapi-spec-validator`; agregar la nota aditiva al ADR 014 (campo `requires_queue` en v1).
+- [ ] 1.3 Actualizar `docs/api/catalog.openapi.yaml` y verificar con `test_catalog_openapi_contract.py`, los samples de `tests/shared/catalog_event_samples.py` y `openapi-spec-validator`; verificar que la nota aditiva del ADR 014 (campo `requires_queue` en v1) coincide con el contrato implementado.
 
 ## 2. Waiting Room: dominio y aplicación (sin infraestructura)
 
@@ -41,7 +41,7 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose --profile test run 
 
 - [ ] 7.1 Prueba de apertura simulada (`src/backend/e2e/waiting_room_smoke.py`) con 1.000 usuarios virtuales contra el stack real: las admisiones no superan N por segundo ni K activos, el orden es FIFO, quien no pasa por la cola recibe 403 `ADMISSION_REQUIRED`, otro evento sin cola mantiene su latencia (p95 de `POST /holds` menor a 400 ms) y un evento con `requires_queue = false` compra igual; medir y registrar los números.
 - [ ] 7.2 Prueba de degradación y de recuperación con el stack real: con `redis-queue` detenido el `join` responde 503 `QUEUE_UNAVAILABLE`, quien ya tenía token compra y los eventos sin cola no se ven afectados; al volver `redis-queue` la fila continúa; correr `scripts/e2e_checkout.sh` para confirmar que los 5 recorridos y la verificación de seguridad siguen pasando.
-- [ ] 7.3 Revisar el ADR 003 (rev. 3): corregir la premisa del token opcional, registrar qué se implementa (cola FIFO por evento, token ES256, controlador con N y K, *fail closed*) y qué se difiere (SSE, orden aleatorio previo, CAPTCHA, capacidad dinámica, límite por IP) con el motivo; actualizar ADR 001 (estado del servicio) y el README (variables `WR_*`, cómo ver la cola con `redis-cli` y cómo activar `requires_queue`).
+- [ ] 7.3 Revisar que el ADR 003 (rev. 3, ya redactado en el propose con el alcance recortado y su motivo) coincide con lo implementado y ajustarlo si algo cambió; actualizar ADR 001 (estado del servicio) y el README (variables `WR_*`, cómo ver la cola con `redis-cli` y cómo activar `requires_queue`).
 - [ ] 7.4 Ejecutar `ruff`, `lint-imports`, los `openapi-spec-validator` y la suite completa con cobertura sin filtrar la salida; verificar que todo está en verde y que la cobertura del código nuevo cumple el umbral del proyecto.
 
 ## Workflow follow-up
