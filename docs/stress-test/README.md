@@ -111,6 +111,18 @@ El tablero provisionado [`byteticket-stress-test-rnf.json`](../../docker/observa
 | **5. Compradores activos por evento** | `waiting_room_active` | Tope máximo `≤ K = 100` durante toda la apertura |
 | **6. Admisiones por segundo por evento** | `sum by (event) (rate(waiting_room_admitted_total[1m]))` | Media `~10/s` respetando `WR_ADMIT_PER_SECOND` |
 
+### Capturas reales de Grafana (ventana `14:55–15:15` — Contención, Caos y Resistencia)
+
+#### Tablero `ByteTicket — Stress test RNF`
+Se observa el pico controlado de latencia y `503 PAYMENTS_UNAVAILABLE` a las `14:59–15:00` durante `caos-payments-detenido` con retorno inmediato a `0 %` 5xx tras la recuperación, junto al hit ratio de `catalog event_detail` sosteniéndose en `95–100 %` *(los paneles de `waiting-room` se pueblan al ejecutar el escenario `apertura`)*.
+
+![Grafana — ByteTicket Stress test RNF](./assets/grafana-stress-rnf.png)
+
+#### Tablero `ByteTicket — HTTP Metrics & Salud`
+Se distinguen el pico inicial de respuestas `409` en `ticketing` durante `contencion` (`14:55`), las dos mesetas sostenidas de `resistencia` (`~20 req/s` en Gateway/Ticketing y `~10 req/s` en Payments entre `15:05` y `15:15`), y el panel **`Gateway: duration_ms vs auth_ms (p95)`** confirmando que el overhead de validación JWT (`auth_ms p95`) permanece plano cerca de **`0 ms`** (`< 2 ms`, ADR 012).
+
+![Grafana — ByteTicket HTTP Metrics y Salud](./assets/grafana-http-metrics.png)
+
 ---
 
 ## 5. Limitaciones del Entorno Local y Extrapolación

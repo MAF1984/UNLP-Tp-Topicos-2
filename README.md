@@ -159,6 +159,9 @@ bash scripts/stress.sh --full     # escala completa (10.000 VUs apertura, 30m re
 También hay colecciones HTTP ejecutables en [`bruno/`](./bruno/) (`01-auth-gateway`, `02-catalog-events` y `03-refunds`).
 
 #### 📈 Resumen de Pruebas de Estrés (ADR 012 — Validado)
+
+![Resumen de los 5 escenarios de estrés e integridad SQL](./docs/stress-test/assets/stress-scenarios-summary.svg)
+
 La suite `scripts/stress.sh` valida los 5 escenarios del [ADR 012](./docs/adr/012-Requisitos%20no%20funcionales%20cuantificados.md) (monitoreables en Grafana en el tablero **ByteTicket — Stress test RNF**):
 - **Apertura masiva:** `1.000` VUs en cola FIFO (`0` inversiones), `100 %` `403 ADMISSION_REQUIRED` sin token, `5xx < 1 %`.
 - **Contención extrema:** `100` VUs sobre 1 asiento → exacto `1×201` + `99×409 SEAT_UNAVAILABLE`; `200` VUs sobre zona de 50 → exacto `50×201` + `150×409 ZONE_SOLD_OUT`; **`0` dobles ventas** verificadas por `scripts/stress/integrity.sql`.
