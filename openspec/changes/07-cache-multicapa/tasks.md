@@ -48,9 +48,9 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose --profile test run 
 
 ## 7. Verificación de integración
 
-- [ ] 7.1 Ejecutar `ruff`, `lint-imports`, `openapi-spec-validator` de los 4 contratos y la suite completa con cobertura sin filtrar la salida; verificar que todo está en verde y que la cobertura del código nuevo cumple el umbral del proyecto.
-- [ ] 7.2 Prueba acotada de carga con el stack arriba (script de la biblioteca estándar): con la caché caliente, el detalle de un evento por el Gateway tiene p95 menor a 200 ms y un hit ratio de al menos 90 % según las métricas; registrar los números en el PR.
-- [ ] 7.3 Prueba de degradación de extremo a extremo: detener `redis-cache`, verificar que el detalle, el listado y la disponibilidad responden 200 desde PostgreSQL, volver a arrancarlo y verificar `HIT`; correr `scripts/e2e_checkout.sh` con la caché activa y verificar que los 5 recorridos y la verificación de seguridad pasan.
+- [x] 7.1 Ejecutar `ruff`, `lint-imports`, `openapi-spec-validator` de los 4 contratos y la suite completa con cobertura sin filtrar la salida; verificar que todo está en verde y que la cobertura del código nuevo cumple el umbral del proyecto.
+- [x] 7.2 Prueba acotada de carga con el stack arriba (script de la biblioteca estándar): con la caché caliente, el detalle de un evento por el Gateway tiene p95 menor a 200 ms y un hit ratio de al menos 90 % según las métricas; registrar los números en el PR.
+- [x] 7.3 Prueba de degradación de extremo a extremo: detener `redis-cache`, verificar que el detalle, el listado y la disponibilidad responden 200 desde PostgreSQL, volver a arrancarlo y verificar `HIT`; correr `scripts/e2e_checkout.sh` con la caché activa y verificar que los 5 recorridos y la verificación de seguridad pasan.
 
 ## Workflow follow-up
 
