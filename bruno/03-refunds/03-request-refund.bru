@@ -1,0 +1,39 @@
+meta {
+  name: 03 Request Refund (Client)
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/refunds
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{clientAccessToken}}
+}
+
+headers {
+  Idempotency-Key: {{$guid}}
+}
+
+body:json {
+  {
+    "order_id": "{{orderId}}",
+    "reason": "No puedo asistir al evento"
+  }
+}
+
+script:post-response {
+  if (res.getStatus() === 201) {
+    bru.setVar("refundId", res.getBody().refund_id);
+  }
+}
+
+tests {
+  test("status 201 REQUESTED", function() {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getBody().status).to.equal("REQUESTED");
+  });
+}

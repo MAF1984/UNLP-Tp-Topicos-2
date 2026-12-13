@@ -138,6 +138,17 @@ class HttpxGatewayClient(GatewayPort):
     def get_order(self, order_id):
         return self._request("GET", f"/orders/{_seg(order_id)}")
 
+    def create_refund(self, order_id, reason, idempotency_key):
+        return self._request(
+            "POST",
+            "/refunds",
+            json_body={"order_id": order_id, "reason": reason},
+            headers={"Idempotency-Key": idempotency_key},
+        )
+
+    def list_refunds(self, status=None, page=1, page_size=20):
+        return self._request("GET", "/refunds", params={"status": status, "page": page, "page_size": page_size})
+
     # --- Recommendation ---
     def get_recommendations(self, q=None, limit=5):
         params: dict[str, Any] = {"limit": limit}

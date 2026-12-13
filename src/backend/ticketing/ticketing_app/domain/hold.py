@@ -127,3 +127,9 @@ class Hold:
         """Pago confirmado: vale aun con held_until vencido si nadie tomó el inventario (D10)."""
         self._require_held("vender")
         self._bump(HoldStatus.SOLD)
+
+    def release_after_refund(self) -> None:
+        """Reembolso confirmado (ADR 008 rev. 2): libera un hold SOLD para mantener el invariante de inventario."""
+        if self.status != HoldStatus.SOLD:
+            raise InvalidTransition(f"Hold {self.status}: solo un hold SOLD se libera tras reembolso")
+        self._bump(HoldStatus.RELEASED)

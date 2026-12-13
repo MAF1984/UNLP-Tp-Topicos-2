@@ -1,0 +1,28 @@
+meta {
+  name: 06 Reject Refund (Admin)
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/refunds/{{refundId}}/reject
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminAccessToken}}
+}
+
+body:json {
+  {
+    "reason": "Solicitud fuera de política de devoluciones"
+  }
+}
+
+tests {
+  test("status 200 REJECTED", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().status).to.equal("REJECTED");
+  });
+}

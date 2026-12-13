@@ -12,7 +12,7 @@ from ticketing_app.domain.identity import Identity
 from ticketing_app.domain.ids import HoldId, OrderId, SeatId, UserId, ZoneId
 from ticketing_app.domain.models import ComponentStatus
 from ticketing_app.domain.order import Order, OrderStatus
-from ticketing_app.domain.refund import Refund
+from ticketing_app.domain.refund import Refund, RefundAuditEntry, RefundStatus
 from ticketing_app.domain.ticket import Ticket
 
 logger = logging.getLogger("ticketing.uow")
@@ -70,6 +70,11 @@ class InventoryStrategy(ABC):
     @abstractmethod
     async def release(self, hold: Hold, final_status: HoldStatus) -> None:
         """HELD -> RELEASED o EXPIRED, restituyendo el cupo de zona."""
+
+    @abstractmethod
+    async def release_sold(self, hold: Hold) -> None:
+        """Reembolso confirmado (ADR 008 rev. 2): SOLD -> RELEASED en seat_allocation y zone_hold,
+        restituyendo el cupo disponible en zone_inventory."""
 
     @abstractmethod
     async def reacquire(self, hold: Hold, now: datetime) -> None:
@@ -171,6 +176,12 @@ class OrderRepository(ABC):
     async def release_payment_attempt(self, order_id: OrderId, until: datetime) -> None:
         """Devuelve el intento reclamado (el breaker se abrió antes de llamar) y reprograma a `until`."""
 
+    @abstractmethod
+    async def list_paid_by_event_batch(
+        self, event_id: uuid.UUID, *, after_order_id: uuid.UUID | None, limit: int
+    ) -> list[Order]:
+        """Lote paginado por cursor de órdenes PAID del evento (cancelación masiva, ADR 008 rev. 2)."""
+
 
 class TicketRepository(ABC):
     @abstractmethod
@@ -179,17 +190,40 @@ class TicketRepository(ABC):
     @abstractmethod
     async def list_by_order(self, order_id: OrderId) -> list[Ticket]: ...
 
+    @abstractmethod
+    async def set_status_by_order(self, order_id: OrderId, status: str) -> None: ...
+
 
 class RefundRepository(ABC):
     @abstractmethod
     async def add(self, refund: Refund) -> bool:
-        """Inserta; devuelve False si ya existía el `refund_id` (ON CONFLICT DO NOTHING)."""
+        """Inserta; devuelve False si ya existe `refund_id` o un refund activo para `order_id`."""
 
     @abstractmethod
     async def get(self, refund_id: uuid.UUID) -> Refund | None: ...
 
     @abstractmethod
-    async def save(self, refund: Refund) -> None: ...
+    async def get_active_by_order(self, order_id: OrderId) -> Refund | None: ...
+
+    @abstractmethod
+    async def list_refunds(
+        self,
+        *,
+        user_id: UserId | None,
+        status: RefundStatus | None,
+        page: int,
+        page_size: int,
+    ) -> tuple[list[Refund], int]: ...
+
+    @abstractmethod
+    async def save(self, refund: Refund, expected_version: int | None = None) -> None:
+        """Persiste el refund; si `expected_version` no coincide, lanza StaleVersion."""
+
+    @abstractmethod
+    async def add_audit(self, entry: RefundAuditEntry) -> None: ...
+
+    @abstractmethod
+    async def list_audit(self, refund_id: uuid.UUID) -> list[RefundAuditEntry]: ...
 
 
 # --------------------------------------------------------------------------- idempotencia (D6)
@@ -320,6 +354,7 @@ class EventSale:
     status: EventSaleStatus
     last_event_at: datetime
     requires_queue: bool = False  # el evento exige token de admisión de la sala de espera (ADR 003)
+    starts_at: datetime | None = None  # proyectado para ventana de devoluciones (ADR 008 rev. 2)
 
 
 @dataclass(frozen=True)
@@ -378,13 +413,25 @@ class CatalogProjection(ABC):
     async def get_event_sale(self, event_id: uuid.UUID) -> EventSale | None: ...
 
     @abstractmethod
-    async def upsert_event_sale(self, event_id: uuid.UUID, status: EventSaleStatus, occurred_at: datetime) -> bool:
+    async def upsert_event_sale(
+        self,
+        event_id: uuid.UUID,
+        status: EventSaleStatus,
+        occurred_at: datetime,
+        *,
+        starts_at: datetime | None = None,
+    ) -> bool:
         """Crea o actualiza el estado de venta solo si `occurred_at` es más nuevo que el guardado (D7).
         Devuelve si se aplicó."""
 
     @abstractmethod
     async def set_requires_queue(
-        self, event_id: uuid.UUID, requires_queue: bool, occurred_at: datetime
+        self,
+        event_id: uuid.UUID,
+        requires_queue: bool,
+        occurred_at: datetime,
+        *,
+        starts_at: datetime | None = None,
     ) -> QueueFlagStatus:
         """Actualiza `requires_queue` solo si `occurred_at` es más nuevo que el último cambio del flag. Su línea de
         tiempo es independiente de la del estado de venta (`last_event_at`), para que un `updated` no vuelva

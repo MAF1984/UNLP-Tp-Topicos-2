@@ -19,9 +19,9 @@
 
 | Rol | Qué puede hacer | Dónde se usa |
 | :--- | :--- | :--- |
-| `client` | Explorar el catálogo, retener entradas (*hold* de 10 min), confirmar la orden con `Idempotency-Key` y seguir el estado del pago | Demo web y API |
+| `client` | Explorar el catálogo, retener entradas (*hold* de 10 min), confirmar la orden con `Idempotency-Key`, seguir el pago y solicitar devoluciones | Demo web y API |
 | `event_owner` | Crear eventos, definir secciones numeradas o generales, publicar y cancelar eventos | Demo web (panel del organizador) y API |
-| `admin` | Gestionar usuarios (cambio de rol y estado) y acceder a los endpoints administrativos | Solo API (la demo web no lo soporta) |
+| `admin` | Gestionar usuarios (cambio de rol y estado), aprobar/rechazar devoluciones y acceder a los endpoints administrativos | Solo API (la demo web no lo soporta) |
 
 ### Desafíos que resuelve la Etapa I
 
@@ -146,7 +146,12 @@ bash scripts/e2e_checkout.sh
 
 # Git Bash en Windows
 MSYS_NO_PATHCONV=1 bash scripts/e2e_checkout.sh
+
+# Flujo E2E de devoluciones (ADR 008 rev. 2): compra -> solicitud -> aprobación admin -> Saga COMPLETED -> recompra del asiento
+bash scripts/e2e_refund.sh
 ```
+
+También hay colecciones HTTP ejecutables en [`bruno/`](./bruno/) (`01-auth-gateway`, `02-catalog-events` y `03-refunds`).
 
 **Eventos de Catalog hacia Ticketing (operación).** Al publicar un evento, Catalog lo registra en `catalog.outbox` y su relay lo
 envía a RabbitMQ; Ticketing lo proyecta y queda vendible en segundos (contrato en el [ADR 014](./docs/adr/014-Contrato%20de%20eventos%20de%20Catalog%20y%20su%20consumo.md)).
@@ -443,7 +448,7 @@ UNLP-Tp-Topicos-2/
 ├── .github/
 │   ├── CODEOWNERS                 # Revisores: @jgelvez y @MAF1984
 │   └── workflows/pr-pipeline.yml  # CI: lint, OpenAPI, tests, Sonar y Gemini
-├── bruno/                         # Colecciones HTTP ejecutables (auth y catálogo)
+├── bruno/                         # Colecciones HTTP ejecutables (auth, catálogo y devoluciones)
 ├── docker/
 │   ├── init-db/                   # Esquemas y roles por servicio
 │   ├── observability/             # Loki, Alloy, Prometheus y dashboards de Grafana
@@ -459,7 +464,7 @@ UNLP-Tp-Topicos-2/
 │   ├── config.yaml                # Contexto y reglas SDD
 │   ├── changes/archive/           # 10 changes archivados
 │   └── specs/                     # 25 specs vigentes
-├── scripts/                       # setup, test, reset, seed_demo (.sh/.bat), e2e_checkout.sh, ci/
+├── scripts/                       # setup, test, reset, seed_demo (.sh/.bat), e2e_checkout.sh, e2e_refund.sh, ci/
 ├── src/
 │   ├── backend/                   # gateway, identity, catalog, ticketing, payments, recommendation, e2e y tests
 │   └── frontend/                  # ByteTicket (Flask + HTMX) y sus tests
@@ -493,7 +498,7 @@ UNLP-Tp-Topicos-2/
   - ✅ Relay de eventos de Catalog a Ticketing y disponibilidad en tiempo real (ADR 014, `06-catalog-ticketing-relay`).
   - ✅ Estrategia de caché multicapa Look-Aside en Redis con invalidación reactiva (`07-cache-multicapa`, ADR 004).
   - ✅ Motor de recomendaciones semánticas con RAG vectorial híbrido + perfil de compras + LLM con salida estructurada y degradación a top-k (`08-recommendations-service`, ADR 007 rev. 2).
-- 🚧 **Etapa III — Escalabilidad y Resiliencia:** ✅ búsqueda multicriterio FTS (`10-search-multicriterio`, ADR 006) y ✅ sala de espera virtual FIFO con tokens de admisión (`12-virtual-waiting-room`, ADR 003 rev. 3); pendientes: devoluciones con saga (ADR 008), asistente conversacional opcional (`10-assistant-agent`), frontend definitivo y stress test (ADR 012).
+- 🚧 **Etapa III — Escalabilidad y Resiliencia:** ✅ búsqueda multicriterio FTS (`10-search-multicriterio`, ADR 006), ✅ sala de espera virtual FIFO con tokens de admisión (`12-virtual-waiting-room`, ADR 003 rev. 3) y ✅ devoluciones con aprobación administrativa, auditoría y Saga (`11-refunds-saga`, ADR 008 rev. 2); pendientes: asistente conversacional opcional (`10-assistant-agent`), frontend definitivo y stress test (ADR 012).
 
 ---
 

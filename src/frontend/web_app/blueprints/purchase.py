@@ -18,7 +18,15 @@ bp = Blueprint("purchase", __name__)
 
 MAX_ZONE_QUANTITY = 100
 TRANSPORT_CODES = frozenset({"UPSTREAM_UNAVAILABLE", "UPSTREAM_TIMEOUT"})
-FINAL_STATUSES = frozenset({"PAID", "FAILED", "EXPIRED", "FAILED_LATE_PAYMENT"})
+FINAL_STATUSES = frozenset({"PAID", "FAILED", "EXPIRED", "FAILED_LATE_PAYMENT", "REFUNDED"})
+REFUND_STATUS_LABELS: dict[str, str] = {
+    "REQUESTED": "Devolución pendiente de aprobación",
+    "REFUND_IN_PROGRESS": "Devolución en curso",
+    "COMPLETED": "Devolución completada",
+    "REJECTED": "Devolución rechazada",
+    "FAILED": "Devolución fallida",
+}
+RE_REQUESTABLE_REFUND_STATUSES = frozenset({"REJECTED", "FAILED"})
 FAILURE_MESSAGES = {
     "PAYMENT_FAILED": "El pago fue rechazado. Los lugares fueron liberados.",
     "PAYMENTS_REJECTED": "El servicio de pagos rechazó la solicitud. Los lugares fueron liberados.",
@@ -303,6 +311,7 @@ def _order_context(order_id: str) -> dict[str, Any]:
         "EXPIRED": "El tiempo de la reserva venció antes de confirmarse el pago. Los lugares fueron liberados.",
         "FAILED_LATE_PAYMENT": "El pago llegó cuando el lugar ya no estaba disponible. Se solicitó el reembolso.",
         "FAILED": FAILURE_MESSAGES.get(order.get("failure_reason"), GENERIC_FAILURE),
+        "REFUNDED": "Esta compra fue reembolsada.",
     }.get(status)
     context["tickets"] = [_ticket_label(t, labels) for t in order.get("tickets", [])]
     context["final"] = status in FINAL_STATUSES
@@ -340,20 +349,70 @@ def order_status(order_id: str):
 # --- Mis tickets ---
 
 
+def _load_refunds_by_order() -> dict[str, dict[str, Any]]:
+    """Mapa order_id -> devolución más reciente del usuario; se degrada en silencio ante error transitorio."""
+    try:
+        payload = get_gateway().list_refunds(page=1, page_size=50)
+    except ApiError as exc:
+        if exc.status == 401:
+            raise
+        return {}
+    by_order: dict[str, dict[str, Any]] = {}
+    for item in (payload or {}).get("items", []):
+        order_id = item.get("order_id")
+        if order_id and order_id not in by_order:
+            by_order[order_id] = item
+    return by_order
+
+
 @bp.get("/tickets")
 @client_only
 def my_tickets():
-    entries, errors = [], 0
+    refunds_by_order = _load_refunds_by_order()
+    entries = []
     for record in state.orders()[: state.MAX_ORDERS]:
         try:
             order = get_gateway().get_order(record["order_id"])
         except ApiError as exc:
             if exc.status == 401:
                 raise
-            errors += 1
             entries.append({"record": record, "error": True, "tickets": []})
             continue
-        if order.get("status") == "PAID":
+        order_status = order.get("status")
+        if order_status in ("PAID", "REFUNDED"):
             tickets = [_ticket_label(t, record["labels"]) for t in order.get("tickets", [])]
-            entries.append({"record": record, "error": False, "order": order, "tickets": tickets})
+            refund = refunds_by_order.get(order.get("order_id", record["order_id"]))
+            refund_status = refund.get("status") if refund else None
+            can_request = order_status == "PAID" and (
+                refund_status is None or refund_status in RE_REQUESTABLE_REFUND_STATUSES
+            )
+            entries.append(
+                {
+                    "record": record,
+                    "error": False,
+                    "order": order,
+                    "tickets": tickets,
+                    "refund": refund,
+                    "refund_label": REFUND_STATUS_LABELS.get(refund_status, refund_status) if refund_status else None,
+                    "can_request_refund": can_request,
+                    "refund_idempotency_key": state.new_idempotency_key() if can_request else None,
+                }
+            )
     return render_template("tickets.html", entries=entries, has_orders=bool(state.orders()))
+
+
+@bp.post("/orders/<order_id>/refund")
+@client_only
+def request_refund(order_id: str):
+    order_id = _valid_order_id(order_id)
+    reason = (request.form.get("reason") or "").strip()[:500]
+    key = state.valid_idempotency_key(request.form.get("idempotency_key"))
+    try:
+        get_gateway().create_refund(order_id, reason, key)
+    except ApiError as exc:
+        if exc.status == 401:
+            raise
+        flash(friendly_message(exc), "error")
+        return redirect(url_for("purchase.my_tickets"))
+    flash("Solicitud de devolución enviada. Queda pendiente de aprobación administrativa.", "success")
+    return redirect(url_for("purchase.my_tickets"))

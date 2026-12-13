@@ -40,6 +40,13 @@ MESSAGES: dict[str, str] = {
     "IDEMPOTENCY_IN_PROGRESS": "La operación sigue en proceso. Esperá unos segundos y volvé a intentar.",
     "IDEMPOTENCY_KEY_REUSED": "Esta operación ya se envió con otros datos. Volvé a empezar.",
     "PAYMENTS_UNAVAILABLE": "No podemos aceptar compras en este momento. Volvé a intentar en unos segundos.",
+    "REFUND_NOT_FOUND": "No encontramos esa devolución.",
+    "REFUND_ALREADY_ACTIVE": "Ya existe una solicitud de devolución activa para esta compra.",
+    "REFUND_WINDOW_CLOSED": (
+        "Ya venció el plazo para solicitar la devolución (se requiere al menos 48 h antes del evento)."
+    ),
+    "REFUND_INVALID_STATE": "Esta devolución ya fue procesada.",
+    "ORDER_NOT_PAID": "Solo se pueden devolver compras pagadas.",
     "SECTION_ALREADY_EXISTS": "Ya existe una sección con ese nombre en el evento.",
     "UPSTREAM_UNAVAILABLE": "El servicio no está disponible en este momento. Probá de nuevo en unos instantes.",
     "UPSTREAM_TIMEOUT": "El servicio tardó demasiado en responder. Probá de nuevo.",
