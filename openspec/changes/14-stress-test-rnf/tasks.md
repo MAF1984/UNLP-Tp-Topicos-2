@@ -7,8 +7,8 @@
 
 ## 2. Verificación de integridad por SQL
 
-- [ ] 2.1 Tests en rojo (`src/backend/tests/`, contra Postgres) que siembran una base correcta y otra con una doble asignación, una zona que no cierra, filas de outbox sin publicar y un lag de publicación de 12 s, y exigen que `scripts/stress/integrity.sql` pase en la primera y falle nombrando evento, asiento, zona, tipo u outbox en las demás; verificar que fallan porque el archivo no existe.
-- [ ] 2.2 Escribir `scripts/stress/integrity.sql` con una consulta por esquema (sin JOINs entre esquemas), que imprime la consulta y su resultado; verificar que pasan los tests de 2.1.
+- [x] 2.1 Tests en rojo (`src/backend/tests/`, contra Postgres) que siembran una base correcta y otra con una doble asignación, una zona que no cierra, filas de outbox sin publicar y un lag de publicación de 12 s, y exigen que `scripts/stress/integrity.sql` pase en la primera y falle nombrando evento, asiento, zona, tipo u outbox en las demás; verificar que fallan porque el archivo no existe.
+- [x] 2.2 Escribir `scripts/stress/integrity.sql` con una consulta por esquema (sin JOINs entre esquemas), que imprime la consulta y su resultado; verificar que pasan los tests de 2.1.
 
 ## 3. Lanzador y perfil de Compose
 
