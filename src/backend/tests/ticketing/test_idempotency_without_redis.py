@@ -11,22 +11,51 @@ from tests.ticketing.support_ticketing import hold_payload, make_event, post_hol
 SERVICE_ROOT = service_root("ticketing")
 
 
-def test_ningun_modulo_del_servicio_importa_redis():
+CACHE_PACKAGE = "ticketing_app/infrastructure/cache/"  # caché de lectura de la disponibilidad (ADR 004)
+
+
+def _imports(path):
+    names = []
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            names += [a.name for a in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            names.append(node.module)
+    return names
+
+
+def test_solo_el_adaptador_de_cache_de_lectura_importa_redis():
     """
     GIVEN el código de Ticketing (ticketing_app/)
     WHEN se analizan sus imports
-    THEN ninguno importa redis (ni aioredis)
+    THEN ninguno importa redis (ni aioredis) salvo el paquete de la caché de lectura: la idempotencia vive en PostgreSQL
     """
     offenders = []
     for path in sorted((SERVICE_ROOT / "ticketing_app").rglob("*.py")):
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            names = []
-            if isinstance(node, ast.Import):
-                names = [a.name for a in node.names]
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                names = [node.module]
-            if any(n.split(".")[0] in {"redis", "aioredis"} for n in names):
-                offenders.append(str(path.relative_to(SERVICE_ROOT)))
+        relative = str(path.relative_to(SERVICE_ROOT))
+        if relative.startswith(CACHE_PACKAGE):
+            continue
+        if any(n.split(".")[0] in {"redis", "aioredis"} for n in _imports(path)):
+            offenders.append(relative)
+    assert offenders == []
+
+
+def test_el_camino_de_compra_no_importa_la_cache():
+    """
+    GIVEN los módulos de holds, órdenes, idempotencia y los adaptadores PostgreSQL de la compra
+    WHEN se analizan sus imports
+    THEN ninguno depende de la caché de lectura (ADR 004, regla 1: la compra nunca lee de caché)
+    """
+    purchase = [
+        "application/hold_service.py", "application/order_service.py", "application/idempotency.py",
+        "application/expiration_service.py", "application/payment_events_handler.py",
+        "infrastructure/api/idempotency.py", "infrastructure/api/routes/holds.py", "infrastructure/api/routes/orders.py",
+    ]
+    offenders = []
+    for name in purchase:
+        path = SERVICE_ROOT / "ticketing_app" / name
+        if any(".cache" in n or "cache_" in n or n.endswith("read_through") for n in _imports(path)):
+            offenders.append(name)
     assert offenders == []
 
 

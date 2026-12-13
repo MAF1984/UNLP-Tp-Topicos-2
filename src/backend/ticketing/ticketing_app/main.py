@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+from ticketing_app.application.availability_cache import AvailabilityCacheInvalidator
 from ticketing_app.application.availability_service import AvailabilityService
 from ticketing_app.application.catalog_events_handler import CatalogEventsHandler
 from ticketing_app.application.expiration_service import ExpirationService
@@ -12,6 +13,7 @@ from ticketing_app.application.order_service import OrderService
 from ticketing_app.application.payment_events_handler import PaymentEventsHandler
 from ticketing_app.application.payment_retry_service import PaymentRetryService
 from ticketing_app.application.ports import Clock, PaymentsClient, TokenVerifierPort
+from ticketing_app.application.read_through import ReadThrough
 from ticketing_app.infrastructure.adapters.circuit_breaker import CircuitBreaker, CircuitBreakerPaymentsClient
 from ticketing_app.infrastructure.adapters.jwks_verifier import JWKSVerifier
 from ticketing_app.infrastructure.adapters.payments_http_client import PaymentsHttpClient
@@ -20,12 +22,16 @@ from ticketing_app.infrastructure.adapters.postgres.idempotency import PostgresI
 from ticketing_app.infrastructure.adapters.postgres.uow import PostgresUnitOfWork
 from ticketing_app.infrastructure.adapters.system_clock import SystemClock
 from ticketing_app.infrastructure.api.errors import register_error_handlers
+from ticketing_app.infrastructure.api.middlewares.cache_control import PurchaseCacheControlMiddleware
 from ticketing_app.infrastructure.api.middlewares.request_logging import (
     RequestLoggingMiddleware,
     metrics_response,
 )
 from ticketing_app.infrastructure.api.routes import availability, health, holds, orders
 from ticketing_app.infrastructure.background import BackgroundTasks, background_enabled
+from ticketing_app.infrastructure.cache import factory as cache_factory
+from ticketing_app.infrastructure.cache.config import CacheSettings
+from ticketing_app.infrastructure.cache.metrics import PrometheusCacheObserver
 from ticketing_app.infrastructure.payments_settings import PaymentsClientSettings
 
 SERVICE_SCHEMA = "ticketing"
@@ -46,6 +52,8 @@ def create_app(
     token_verifier: TokenVerifierPort | None = None,
     engine: AsyncEngine | None = None,
     payments_client: PaymentsClient | None = None,
+    read_through: ReadThrough | None = None,
+    cache_settings: CacheSettings | None = None,
 ) -> FastAPI:
     """Fábrica de la app: los puertos se inyectan (adaptadores reales en runtime, fakes en tests)."""
     clock = clock or SystemClock()
@@ -92,11 +100,23 @@ def create_app(
         app.state.order_service = OrderService(uow_factory=uow_factory, payments=payments_client, clock=clock)
         app.state.payment_retry_service = PaymentRetryService(uow_factory, payments_client, clock)
         app.state.payment_events_handler = PaymentEventsHandler(uow_factory, clock)
-        app.state.catalog_events_handler = CatalogEventsHandler()
-        app.state.availability_service = AvailabilityService(PostgresAvailabilityReader(engine), clock)
+        cache_settings = cache_settings or cache_factory.get_settings()
+        read_through = read_through or cache_factory.get_read_through()
+        invalidator = None
+        if cache_settings.enabled:
+            invalidator = AvailabilityCacheInvalidator(read_through.cache, PrometheusCacheObserver())
+        app.state.catalog_events_handler = CatalogEventsHandler(invalidator)
+        app.state.availability_service = AvailabilityService(
+            PostgresAvailabilityReader(engine),
+            clock,
+            read_through,
+            ttl_s=cache_settings.availability_ttl_s,
+            grace_s=cache_settings.grace_s,
+        )
         app.state.expiration_service = ExpirationService(uow_factory, clock)
 
     # Middleware transversal: X-Request-ID, traceparent, bitácora HTTP y métricas (ADR 005 & ADR 013)
+    app.add_middleware(PurchaseCacheControlMiddleware)
     app.add_middleware(RequestLoggingMiddleware)
     register_error_handlers(app)
     app.add_api_route("/metrics", metrics_response, methods=["GET"], include_in_schema=False)

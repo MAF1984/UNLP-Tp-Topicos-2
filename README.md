@@ -166,6 +166,23 @@ envía a RabbitMQ; Ticketing lo proyecta y queda vendible en segundos (contrato 
   `docker compose exec postgres psql -U admin -d ticketera_db -c "SELECT seq, event_type, attempts, last_error FROM catalog.outbox WHERE published_at IS NULL ORDER BY seq"`.
 - Un mensaje inválido para Ticketing se reintenta 5 veces y termina en `ticketing.catalog-events.dlq` (consola de RabbitMQ en `:15672`).
 
+**Caché de lectura (Etapa II, ADR 004).** Catalog y Ticketing cachean sus lecturas públicas en una instancia Redis dedicada, `redis-cache`
+(`allkeys-lru`, memoria acotada, sin persistencia), y la invalidan con los eventos de Catalog. Ningún dato cacheado es fuente de verdad.
+
+| Variable | Servicio | Por defecto | Efecto |
+| :--- | :--- | :--- | :--- |
+| `CACHE_ENABLED` | `catalog`, `ticketing` | `true` en Compose | Con `false` no se abre conexión con la caché y todas las lecturas salen de PostgreSQL |
+| `CACHE_REDIS_URL` | `catalog`, `ticketing` | `redis://redis-cache:6379/0` | Instancia de caché |
+| `CACHE_MAXMEMORY` | `redis-cache` | `128mb` | Memoria máxima antes de expulsar entradas (LRU) |
+
+- **Ver si una respuesta salió de la caché:** la cabecera `X-Cache` vale `HIT`, `MISS`, `STALE` o `BYPASS`; por ejemplo,
+  `curl -si http://localhost:8000/events | grep -i x-cache` (la primera vez `MISS`, después `HIT`). El detalle de un evento, el
+  listado y la grilla de asientos de una sección publicada se sirven desde la caché; borradores, `GET /events/mine` y errores no.
+- **Métricas:** `cache_requests_total`, `cache_invalidations_total` y `cache_breaker_state` en `GET /metrics` de cada servicio.
+- **Vaciar la caché** (solo afecta a la caché, no a sesiones ni a datos): `docker compose exec redis-cache redis-cli FLUSHALL`.
+- **Inspeccionarla:** `docker compose exec redis-cache redis-cli --scan --pattern 'catalog:*'`.
+- **Redis caído:** las lecturas responden desde PostgreSQL, sin errores 5xx.
+
 Para explorar y probar las APIs de forma interactiva también se incluyen colecciones ejecutables en [`bruno/01-auth-gateway/`](./bruno/01-auth-gateway/) y [`bruno/02-catalog-events/`](./bruno/02-catalog-events/).
 
 ---

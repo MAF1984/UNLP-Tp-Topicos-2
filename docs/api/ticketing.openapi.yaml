@@ -38,6 +38,8 @@ paths:
       responses:
         "201":
           description: Hold creado en estado HELD
+          headers:
+            Cache-Control: {$ref: "#/components/headers/CacheControlNoStore"}
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Hold"}
@@ -64,6 +66,8 @@ paths:
       responses:
         "200":
           description: Hold liberado (RELEASED)
+          headers:
+            Cache-Control: {$ref: "#/components/headers/CacheControlNoStore"}
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Hold"}
@@ -105,6 +109,8 @@ paths:
       responses:
         "202":
           description: Orden creada en PENDING_PAYMENT; el pago se resuelve de forma asíncrona
+          headers:
+            Cache-Control: {$ref: "#/components/headers/CacheControlPrivateNoStore"}
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Order"}
@@ -150,7 +156,7 @@ paths:
         "200":
           description: Página de órdenes del cliente autenticado, sin tickets
           headers:
-            Cache-Control: {description: "private, no-store", schema: {type: string}}
+            Cache-Control: {$ref: "#/components/headers/CacheControlPrivateNoStore"}
           content:
             application/json:
               schema: {$ref: "#/components/schemas/OrderPage"}
@@ -173,6 +179,8 @@ paths:
       responses:
         "200":
           description: Estado actual de la orden (con tickets si está PAID)
+          headers:
+            Cache-Control: {$ref: "#/components/headers/CacheControlPrivateNoStore"}
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Order"}
@@ -203,7 +211,9 @@ paths:
         - $ref: "#/components/parameters/RequestId"
       responses:
         "200":
-          description: Disponibilidad por sección
+          description: "Disponibilidad por sección (informativa; con la caché activa puede tener hasta 5 s de antigüedad)"
+          headers:
+            X-Cache: {$ref: "#/components/headers/XCache"}
           content:
             application/json:
               schema: {$ref: "#/components/schemas/EventAvailability"}
@@ -249,6 +259,17 @@ components:
     RetryAfter:
       description: Segundos que el cliente debe esperar antes de reintentar
       schema: {type: integer, minimum: 1}
+    XCache:
+      description: >-
+        Cómo se resolvió la lectura respecto de la caché de disponibilidad (ADR 004): `HIT`, `MISS`, `STALE` o `BYPASS`
+        (caché desactivada o no disponible). Es informativa y no cambia el contenido de la respuesta.
+      schema: {type: string, enum: [HIT, MISS, STALE, BYPASS]}
+    CacheControlNoStore:
+      description: Las respuestas de holds no se almacenan en ninguna caché (ADR 004, regla 1)
+      schema: {type: string, enum: [no-store]}
+    CacheControlPrivateNoStore:
+      description: Las respuestas de órdenes son personales y no se almacenan en ninguna caché (ADR 004, regla 1)
+      schema: {type: string, enum: ["private, no-store"]}
   responses:
     Unauthorized:
       description: UNAUTHENTICATED (falta el token Bearer o es inválido por firma, emisor, audiencia, vencimiento, claims o rol desconocido)

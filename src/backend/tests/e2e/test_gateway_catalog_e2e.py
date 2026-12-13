@@ -8,6 +8,7 @@ from catalog.fakes import (
     InMemoryAuditLog,
     InMemoryEventRepository,
     InMemoryOutbox,
+    InMemoryReadServices,
     InMemorySectionRepository,
 )
 from catalog_app.application.event_service import EventService
@@ -15,6 +16,7 @@ from catalog_app.application.inventory_service import InventoryService
 from catalog_app.infrastructure.api.dependencies import (
     get_event_service,
     get_inventory_service,
+    get_read_services,
 )
 from catalog_app.infrastructure.security.jwks_verifier import CatalogJWKSVerifier
 from catalog_app.main import create_app as create_catalog_app
@@ -47,18 +49,11 @@ async def test_e2e_gateway_identity_and_catalog_full_lifecycle(caplog):
     audit_log = InMemoryAuditLog()
     outbox = InMemoryOutbox()
     catalog_app = create_catalog_app(token_verifier=CatalogJWKSVerifier(jwks_fetcher=_fetch_jwks))
-    catalog_app.dependency_overrides[get_event_service] = lambda: EventService(
-        event_repo=event_repo,
-        section_repo=section_repo,
-        audit_log=audit_log,
-        outbox=outbox,
-    )
-    catalog_app.dependency_overrides[get_inventory_service] = lambda: InventoryService(
-        event_repo=event_repo,
-        section_repo=section_repo,
-        audit_log=audit_log,
-        outbox=outbox,
-    )
+    event_svc = EventService(event_repo=event_repo, section_repo=section_repo, audit_log=audit_log, outbox=outbox)
+    inv_svc = InventoryService(event_repo=event_repo, section_repo=section_repo, audit_log=audit_log, outbox=outbox)
+    catalog_app.dependency_overrides[get_event_service] = lambda: event_svc
+    catalog_app.dependency_overrides[get_inventory_service] = lambda: inv_svc
+    catalog_app.dependency_overrides[get_read_services] = lambda: InMemoryReadServices(event_svc, inv_svc)
     catalog_transport = ASGITransport(app=catalog_app)
 
     gateway_app = create_gateway_app(
