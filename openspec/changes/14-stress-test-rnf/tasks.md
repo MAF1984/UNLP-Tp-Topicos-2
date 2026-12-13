@@ -2,8 +2,8 @@
 
 ## 1. Observabilidad para la prueba
 
-- [ ] 1.1 Tests en rojo en `src/backend/tests/` que leen `prometheus.yml` y los tableros provisionados y exigen: el job `waiting-room` apunta a `waiting-room:8004`, existe el tablero "ByteTicket — Stress test RNF" con sus paneles mínimos y, como guarda, el panel "Gateway: duration_ms vs auth_ms" multiplica ambas series por 1000 (ya lo hace); verificar con `bash scripts/test.sh` que fallan por esa razón.
-- [ ] 1.2 Agregar el job `waiting-room` a `docker/observability/prometheus/prometheus.yml` y crear el tablero provisionado; verificar que pasan los tests de 1.1 y que `up{job="waiting-room"}` vale 1 con el stack levantado.
+- [x] 1.1 Tests en rojo en `src/backend/tests/` que leen `prometheus.yml` y los tableros provisionados y exigen: el job `waiting-room` apunta a `waiting-room:8004`, existe el tablero "ByteTicket — Stress test RNF" con sus paneles mínimos y, como guarda, el panel "Gateway: duration_ms vs auth_ms" multiplica ambas series por 1000 (ya lo hace); verificar con `bash scripts/test.sh` que fallan por esa razón.
+- [x] 1.2 Agregar el job `waiting-room` a `docker/observability/prometheus/prometheus.yml` y crear el tablero provisionado; verificar que pasan los tests de 1.1 y que `up{job="waiting-room"}` vale 1 con el stack levantado.
 
 ## 2. Verificación de integridad por SQL
 

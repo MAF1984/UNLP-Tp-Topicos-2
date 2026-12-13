@@ -1,0 +1,190 @@
+{
+  "uid": "byteticket-stress-test-rnf",
+  "title": "ByteTicket — Stress test RNF",
+  "tags": [
+    "byteticket",
+    "prometheus",
+    "adr-012",
+    "stress-test"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Latencia p95 por servicio (ms)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, service) (rate(http_server_duration_seconds_bucket[1m]))) * 1000",
+          "legendFormat": "p95 {{service}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "description": "ADR 012: detalle de evento < 200 ms, crear hold < 400 ms, búsqueda < 500 ms."
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Tasa de respuestas 5xx (%)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "targets": [
+        {
+          "expr": "100 * sum by (service) (rate(http_requests_total{status_code=~\"5..\"}[1m])) / sum by (service) (rate(http_requests_total[1m]))",
+          "legendFormat": "5xx {{service}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "description": "ADR 012: menos del 1 % durante una apertura."
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Hit ratio de la caché (%)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "targets": [
+        {
+          "expr": "100 * sum by (service, cache) (rate(cache_requests_total{outcome=\"hit\"}[1m])) / sum by (service, cache) (rate(cache_requests_total{outcome=~\"hit|miss\"}[1m]))",
+          "legendFormat": "{{service}} {{cache}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "description": "ADR 004 y 012: al menos 90 % con la caché caliente."
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Longitud de la cola por evento",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "targets": [
+        {
+          "expr": "waiting_room_queue_length",
+          "legendFormat": "cola {{event}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "description": "Personas esperando en la sala de espera (ADR 003)."
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Compradores activos por evento",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      },
+      "targets": [
+        {
+          "expr": "waiting_room_active",
+          "legendFormat": "activos {{event}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "description": "Tope K de compradores activos a la vez."
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Admisiones por segundo por evento",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      },
+      "targets": [
+        {
+          "expr": "sum by (event) (rate(waiting_room_admitted_total[1m]))",
+          "legendFormat": "admisiones/s {{event}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "description": "Tasa N de admisión por evento."
+    }
+  ]
+}

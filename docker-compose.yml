@@ -622,6 +622,7 @@ services:
       - ./docker/observability/grafana/provisioning/dashboards/dashboards.yml:/etc/grafana/provisioning/dashboards/dashboards.yml:ro
       - ./docker/observability/grafana/provisioning/dashboards/byteticket-http-metrics.json:/etc/grafana/dashboards/byteticket-http-metrics.json:ro
       - ./docker/observability/grafana/provisioning/dashboards/byteticket-trace-logs.json:/etc/grafana/dashboards/byteticket-trace-logs.json:ro
+      - ./docker/observability/grafana/provisioning/dashboards/byteticket-stress-test-rnf.json:/etc/grafana/dashboards/byteticket-stress-test-rnf.json:ro
       - grafana_data:/var/lib/grafana
     depends_on:
       loki:
