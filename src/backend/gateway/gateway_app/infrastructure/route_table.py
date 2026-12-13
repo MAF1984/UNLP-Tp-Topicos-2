@@ -46,7 +46,11 @@ ROUTE_TABLE: tuple[RoutePolicy, ...] = (
     RoutePolicy(method="POST", template="/holds", allowed_roles=CLIENT_ONLY, upstream="ticketing"),
     RoutePolicy(method="DELETE", template="/holds/{hold_id}", allowed_roles=CLIENT_ONLY, upstream="ticketing"),
     RoutePolicy(method="POST", template="/orders", allowed_roles=CLIENT_ONLY, upstream="ticketing"),
+    RoutePolicy(method="GET", template="/orders", allowed_roles=CLIENT_ONLY, upstream="ticketing"),
     RoutePolicy(method="GET", template="/orders/{order_id}", allowed_roles=CLIENT_ONLY, upstream="ticketing"),
+    # Disponibilidad informativa (06-catalog-ticketing-relay): pública y de Ticketing. El matcheo es por segmentos, así
+    # que no choca con /events/{event_id} ni /events/{event_id}/sections, que siguen en Catalog.
+    RoutePolicy(method="GET", template="/events/{event_id}/availability", public=True, upstream="ticketing"),
     RoutePolicy(
         method="GET",
         template="/admin/ping",
@@ -63,6 +67,9 @@ ROUTE_TABLE: tuple[RoutePolicy, ...] = (
         allowed_roles=EVENT_MANAGERS,
         upstream="catalog",
     ),
+    # Búsqueda multicriterio (10-search-multicriterio): pública y de Catalog. Se declara ANTES de /events/{event_id}
+    # para que "search" no se interprete como un identificador de evento.
+    RoutePolicy(method="GET", template="/events/search", public=True, upstream="catalog"),
     # Declarado ANTES de /events/{event_id} para evitar que "mine" haga match como {event_id}
     RoutePolicy(
         method="GET",
@@ -125,5 +132,28 @@ ROUTE_TABLE: tuple[RoutePolicy, ...] = (
         template="/events/{event_id}/sections/{section_id}/seats",
         public=True,
         upstream="catalog",
+    ),
+    # --- Recommendation Service (08-recommendations-service, ADR 007 rev. 2) ---
+    RoutePolicy(method="GET", template="/recommendations", public=True, upstream="recommendation"),
+    RoutePolicy(
+        method="GET",
+        template="/recommendations/preferences",
+        public=False,
+        allowed_roles=ALL_AUTHENTICATED_ROLES,
+        upstream="recommendation",
+    ),
+    RoutePolicy(
+        method="PATCH",
+        template="/recommendations/preferences",
+        public=False,
+        allowed_roles=ALL_AUTHENTICATED_ROLES,
+        upstream="recommendation",
+    ),
+    RoutePolicy(
+        method="DELETE",
+        template="/recommendations/preferences/history",
+        public=False,
+        allowed_roles=ALL_AUTHENTICATED_ROLES,
+        upstream="recommendation",
     ),
 )

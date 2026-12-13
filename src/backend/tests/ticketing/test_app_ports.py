@@ -19,6 +19,7 @@ PORT_NAMES = [
     "TokenVerifierPort",
     "Outbox",
     "InboxGuard",
+    "CatalogProjection",
     "Clock",
 ]
 
@@ -57,3 +58,15 @@ def test_unit_of_work_expone_repositorios_outbox_e_inventario():
     declared = set(ports.UnitOfWork.__annotations__)
     assert {"holds", "orders", "refunds", "outbox", "inbox", "idempotency", "inventory"} <= declared
     assert {"commit", "rollback"} <= ports.UnitOfWork.__abstractmethods__
+
+
+def test_el_unit_of_work_expone_la_proyeccion_de_catalog():
+    """
+    GIVEN el puerto UnitOfWork
+    WHEN se inspeccionan sus atributos declarados
+    THEN incluye `catalog` (CatalogProjection) y el puerto declara las cuatro operaciones de design D6
+    """
+    assert ports.UnitOfWork.__annotations__["catalog"] is ports.CatalogProjection
+    assert ports.CatalogProjection.__abstractmethods__ == {
+        "get_event_sale", "upsert_event_sale", "project_sections", "change_zone_capacity",
+    }

@@ -1,6 +1,7 @@
+import logging
 import uuid
 from abc import ABC, abstractmethod
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -8,11 +9,13 @@ from enum import StrEnum
 
 from ticketing_app.domain.hold import Hold, HoldStatus
 from ticketing_app.domain.identity import Identity
-from ticketing_app.domain.ids import HoldId, OrderId, SeatId, ZoneId
+from ticketing_app.domain.ids import HoldId, OrderId, SeatId, UserId, ZoneId
 from ticketing_app.domain.models import ComponentStatus
-from ticketing_app.domain.order import Order
+from ticketing_app.domain.order import Order, OrderStatus
 from ticketing_app.domain.refund import Refund
 from ticketing_app.domain.ticket import Ticket
+
+logger = logging.getLogger("ticketing.uow")
 
 
 class InfrastructureHealthPort(ABC):
@@ -113,9 +116,30 @@ class HoldRepository(ABC):
         Outbox. Es la MISMA expiración que ejecuta la reserva perezosa de D5. Devuelve los ids expirados."""
 
 
+@dataclass(frozen=True)
+class OrderSummary:
+    """Fila del listado de órdenes propias (GET /orders): sin tickets; `event_id` sale del hold."""
+
+    order_id: OrderId
+    hold_id: uuid.UUID
+    event_id: uuid.UUID
+    status: OrderStatus
+    total_minor: int
+    currency: str
+    created_at: datetime
+    version: int
+
+
 class OrderRepository(ABC):
     @abstractmethod
     async def add(self, order: Order) -> None: ...
+
+    @abstractmethod
+    async def list_by_user(
+        self, user_id: UserId, status: OrderStatus | None, page: int, page_size: int
+    ) -> tuple[list[OrderSummary], int]:
+        """Órdenes del usuario, de la más reciente a la más antigua (desempate por order_id descendente), y el total
+        que cumple el filtro."""
 
     @abstractmethod
     async def get(self, order_id: OrderId) -> Order | None: ...
@@ -284,6 +308,102 @@ class InboxGuard(ABC):
         """True la primera vez que se ve (message_id, consumer); False en una redelivery."""
 
 
+# --------------------------------------------------------------------------- proyección de Catalog (design D6-D9)
+class EventSaleStatus(StrEnum):
+    ON_SALE = "ON_SALE"
+    CANCELLED = "CANCELLED"
+
+
+@dataclass(frozen=True)
+class EventSale:
+    event_id: uuid.UUID
+    status: EventSaleStatus
+    last_event_at: datetime
+
+
+@dataclass(frozen=True)
+class ProjectedSeat:
+    seat_id: uuid.UUID
+    row: str
+    number: int
+
+
+@dataclass(frozen=True)
+class ProjectedSection:
+    """Sección de un evento publicado, ya traducida al vocabulario de Ticketing (capa anticorrupción).
+
+    `seats` solo aplica a `NUMBERED`; `capacity` solo a `GENERAL` (la sección es una zona: zone_id = section_id)."""
+
+    section_id: uuid.UUID
+    type: str
+    price_minor: int
+    currency: str
+    seats: tuple[ProjectedSeat, ...] = ()
+    capacity: int | None = None
+
+
+class CapacityChangeStatus(StrEnum):
+    APPLIED = "APPLIED"
+    STALE = "STALE"  # un cambio de capacidad más nuevo (o igual) ya se aplicó
+    NOT_PROJECTED = "NOT_PROJECTED"  # la zona todavía no existe
+
+
+@dataclass(frozen=True)
+class CapacityChange:
+    status: CapacityChangeStatus
+    capacity: int = 0  # capacidad resultante (puede superar la pedida si hay held + sold)
+    available: int = 0
+
+
+class CatalogProjection(ABC):
+    """Proyección local de lo que Catalog publica: estado de venta del evento, secciones, asientos y zonas."""
+
+    @abstractmethod
+    async def get_event_sale(self, event_id: uuid.UUID) -> EventSale | None: ...
+
+    @abstractmethod
+    async def upsert_event_sale(self, event_id: uuid.UUID, status: EventSaleStatus, occurred_at: datetime) -> bool:
+        """Crea o actualiza el estado de venta solo si `occurred_at` es más nuevo que el guardado (D7).
+        Devuelve si se aplicó."""
+
+    @abstractmethod
+    async def project_sections(self, event_id: uuid.UUID, sections: Sequence[ProjectedSection]) -> None:
+        """Materializa secciones, asientos y zonas. Idempotente (ON CONFLICT DO NOTHING)."""
+
+    @abstractmethod
+    async def change_zone_capacity(
+        self, zone_id: uuid.UUID, new_capacity: int, occurred_at: datetime
+    ) -> CapacityChange:
+        """Fija la capacidad de la zona preservando `capacity = available + held + sold` (D8): si `new_capacity` es
+        menor que `held + sold`, la capacidad queda en `held + sold` y `available` en 0."""
+
+
+@dataclass(frozen=True)
+class SectionAvailability:
+    section_id: uuid.UUID
+    type: str
+    capacity: int
+    available: int
+    unavailable_seat_ids: tuple[uuid.UUID, ...] | None = None  # solo NUMBERED y solo con include=seats
+
+
+@dataclass(frozen=True)
+class EventAvailability:
+    event_id: uuid.UUID
+    status: EventSaleStatus
+    sections: tuple[SectionAvailability, ...]
+
+
+class AvailabilityReader(ABC):
+    """Lectura informativa de la disponibilidad desde el esquema propio (design D10); el camino de compra no la usa."""
+
+    @abstractmethod
+    async def get_availability(
+        self, event_id: uuid.UUID, now: datetime, include_seats: bool
+    ) -> EventAvailability | None:
+        """None si no hay `event_sale`. Un hold vencido que el job aún no expiró cuenta como disponible."""
+
+
 # --------------------------------------------------------------------------- unidad de trabajo
 class UnitOfWork(ABC):
     """Transacción corta. Expone los repositorios y el Outbox ligados a ella."""
@@ -294,6 +414,7 @@ class UnitOfWork(ABC):
     tickets: TicketRepository
     outbox: Outbox
     inbox: InboxGuard
+    catalog: CatalogProjection
     idempotency: IdempotencyStore
     inventory: Sequence[InventoryStrategy]
 
@@ -308,11 +429,26 @@ class UnitOfWork(ABC):
     async def try_advisory_lock(self, key: int) -> bool:
         """Bloqueo consultivo de transacción (pg_try_advisory_xact_lock): True si esta instancia lo obtuvo."""
 
+    def after_commit(self, action: Callable[[], Awaitable[None]]) -> None:
+        """Registra una acción que corre solo si la transacción se confirma (p. ej. invalidar una caché: hacerlo antes
+        dejaría que un lector repoblara el valor anterior con la transacción todavía abierta). Si una acción falla se
+        registra: no deshace la transacción ni corta a las demás."""
+        self.__dict__.setdefault("_after_commit_actions", []).append(action)
+
     async def __aexit__(self, exc_type, exc, tb) -> None:
         if exc_type is None:
             await self.commit()
+            await self._run_after_commit()
         else:
             await self.rollback()
+            self.__dict__.pop("_after_commit_actions", None)
+
+    async def _run_after_commit(self) -> None:
+        for action in self.__dict__.pop("_after_commit_actions", []):
+            try:
+                await action()
+            except Exception:  # noqa: BLE001 - la transacción ya está confirmada: no se deshace por una acción posterior
+                logger.warning("Falló una acción after_commit; la transacción ya estaba confirmada", exc_info=True)
 
     @abstractmethod
     async def commit(self) -> None: ...

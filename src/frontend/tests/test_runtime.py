@@ -149,17 +149,39 @@ def test_las_respuestas_dinamicas_llevan_no_store(client):
 
 
 def test_una_linea_json_por_request_sin_secretos(client, access_log):
-    """WHEN llega un request con credenciales THEN se registra una línea JSON sin tokens ni cookies."""
-    client.get(
+    """WHEN llega un request con credenciales THEN se registra una línea JSON ADR 005 sin tokens ni cookies."""
+    tp = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+    resp = client.get(
         "/health?token=secreto-query-789",
-        headers={"Authorization": "Bearer secreto-token-123", "Cookie": "otra=secreto-cookie-456"},
+        headers={
+            "Authorization": "Bearer secreto-token-123",
+            "Cookie": "otra=secreto-cookie-456",
+            "traceparent": tp,
+        },
     )
+    assert resp.headers["traceparent"] == tp
     assert len(access_log) == 1
     entry = json.loads(access_log[0])
-    assert set(entry) == {"request_id", "method", "route", "status", "duration_ms", "user_role"}
+    assert set(entry) == {
+        "timestamp",
+        "service",
+        "request_id",
+        "trace_id",
+        "method",
+        "path",
+        "route",
+        "status_code",
+        "duration_ms",
+        "role",
+        "outcome",
+    }
+    assert entry["service"] == "web"
+    assert entry["trace_id"] == "4bf92f3577b34da6a3ce929d0e0e4736"
     assert entry["method"] == "GET"
+    assert entry["path"] == "/health"
     assert entry["route"] == "/health"
-    assert entry["status"] == 200
+    assert entry["status_code"] == 200
+    assert entry["outcome"] == "OK"
     assert entry["duration_ms"] >= 0
     for secreto in ("secreto-token-123", "secreto-cookie-456", "secreto-query-789"):
         assert secreto not in access_log[0]
@@ -169,5 +191,17 @@ def test_tambien_se_registra_una_linea_por_request_en_errores(client, access_log
     client.get("/no-existe")
     assert len(access_log) == 1
     entry = json.loads(access_log[0])
-    assert entry["status"] == 404
+    assert entry["status_code"] == 404
+    assert entry["outcome"] == "CLIENT_ERROR"
     assert entry["route"] == "unmatched"
+
+
+def test_metrics_expone_prometheus_sin_generar_log_de_acceso(client, access_log):
+    client.get("/health")
+    access_log.clear()
+    resp = client.get("/metrics")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert 'http_server_duration_seconds_bucket{' in body
+    assert 'service="web"' in body
+    assert access_log == []

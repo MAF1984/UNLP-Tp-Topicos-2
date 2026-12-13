@@ -158,3 +158,10 @@ class OutboxModel(SQLModel, table=True):
         default_factory=_utcnow,
         sa_column=sa.Column(sa.DateTime(timezone=True), nullable=False),
     )
+    # `seq` lo genera la base (IDENTITY, migración 0002): no se declara aquí para que el INSERT no lo envíe.
+    trace_id: str | None = Field(default=None, sa_column=sa.Column(sa.Text(), nullable=True))
+    attempts: int = Field(
+        default=0,
+        sa_column=sa.Column(sa.Integer(), nullable=False, server_default=sa.text("0")),
+    )
+    last_error: str | None = Field(default=None, sa_column=sa.Column(sa.Text(), nullable=True))

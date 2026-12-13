@@ -18,6 +18,7 @@ from gateway_app.domain.route_policy import (
     RoutePolicy,
     match_route,
 )
+from gateway_app.infrastructure.api.metrics import record_request_metrics
 
 logger = logging.getLogger("gateway.access")
 logger.setLevel(logging.INFO)
@@ -245,7 +246,18 @@ class GatewayMiddleware:
             if not response_started:
                 await send_error(500, "INTERNAL_ERROR", "Error interno del servidor.")
         finally:
-            duration_ms = round((time.perf_counter() - start_time) * 1000.0, 2)
+            duration_s = time.perf_counter() - start_time
+            duration_ms = round(duration_s * 1000.0, 2)
+            outcome = _classify_outcome(status_code, aborted=aborted)
+            record_request_metrics(
+                service="gateway",
+                route=route_template,
+                method=method,
+                status_code=status_code,
+                duration_seconds=duration_s,
+                outcome=outcome,
+                auth_seconds=(auth_ms / 1000.0) if auth_ms > 0.0 else None,
+            )
             log_record: dict[str, object] = {
                 "timestamp": datetime.now(UTC).isoformat(),
                 "service": "gateway",
@@ -259,7 +271,7 @@ class GatewayMiddleware:
                 "status_code": status_code,
                 "duration_ms": duration_ms,
                 "auth_ms": auth_ms,
-                "outcome": _classify_outcome(status_code, aborted=aborted),
+                "outcome": outcome,
             }
             if error_class is not None:
                 log_record["error_class"] = error_class

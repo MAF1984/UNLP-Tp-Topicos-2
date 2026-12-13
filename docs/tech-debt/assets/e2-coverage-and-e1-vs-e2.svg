@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 340" width="920" height="340" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, Roboto, sans-serif">
+  <rect width="920" height="340" rx="12" fill="#0f172a"/>
+  <text x="460" y="34" text-anchor="middle" fill="#f8fafc" font-size="18" font-weight="700">Cobertura en Código Nuevo (Etapa II) y Comparativa Etapa I vs. Etapa II</text>
+
+  <!-- Panel Izquierdo: Cobertura por PR de código -->
+  <rect x="24" y="54" width="424" height="264" rx="10" fill="#1e293b" stroke="#334155"/>
+  <text x="236" y="80" text-anchor="middle" fill="#e2e8f0" font-size="14" font-weight="600">Cobertura de Tests en PRs de Código (Meta ≥ 80%)</text>
+
+  <!-- Línea de meta 80%: x = 90 + 0.80 * 280 = 314 -->
+  <line x1="314" y1="96" x2="314" y2="274" stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="4 3"/>
+  <text x="314" y="292" text-anchor="middle" fill="#fbbf24" font-size="10" font-weight="600">Meta 80%</text>
+
+  <!-- PR #13: 93.8% -> 263px -->
+  <text x="40" y="128" fill="#e2e8f0" font-size="12" font-weight="600">PR #13</text>
+  <rect x="90" y="114" width="280" height="20" rx="4" fill="#334155"/>
+  <rect x="90" y="114" width="263" height="20" rx="4" fill="#22c55e"/>
+  <text x="378" y="128" fill="#86efac" font-size="12" font-weight="700">93.8%</text>
+
+  <!-- PR #15: 96.1% -> 269px -->
+  <text x="40" y="170" fill="#e2e8f0" font-size="12" font-weight="600">PR #15</text>
+  <rect x="90" y="156" width="280" height="20" rx="4" fill="#334155"/>
+  <rect x="90" y="156" width="269" height="20" rx="4" fill="#22c55e"/>
+  <text x="378" y="170" fill="#86efac" font-size="12" font-weight="700">96.1%</text>
+
+  <!-- PR #19: 79.7% -> 223px -->
+  <text x="40" y="212" fill="#e2e8f0" font-size="12" font-weight="600">PR #19</text>
+  <rect x="90" y="198" width="280" height="20" rx="4" fill="#334155"/>
+  <rect x="90" y="198" width="223" height="20" rx="4" fill="#f97316"/>
+  <text x="378" y="212" fill="#fdba74" font-size="12" font-weight="700">79.7%</text>
+
+  <!-- PR #20: 98.0% -> 274px -->
+  <text x="40" y="254" fill="#e2e8f0" font-size="12" font-weight="600">PR #20</text>
+  <rect x="90" y="240" width="280" height="20" rx="4" fill="#334155"/>
+  <rect x="90" y="240" width="274" height="20" rx="4" fill="#22c55e"/>
+  <text x="378" y="254" fill="#86efac" font-size="12" font-weight="700">98.0%</text>
+
+  <!-- Panel Derecho: Comparativa E1 vs E2 -->
+  <rect x="472" y="54" width="424" height="264" rx="10" fill="#1e293b" stroke="#334155"/>
+  <text x="684" y="80" text-anchor="middle" fill="#e2e8f0" font-size="14" font-weight="600">Evolución Etapa I → Etapa II</text>
+
+  <g transform="translate(590, 92)" font-size="11" fill="#e2e8f0">
+    <rect x="0" y="0" width="12" height="10" rx="2" fill="#64748b"/><text x="16" y="9">Etapa I</text>
+    <rect x="85" y="0" width="12" height="10" rx="2" fill="#38bdf8"/><text x="101" y="9">Etapa II</text>
+  </g>
+
+  <!-- Issues Totales: 80 vs 32 -->
+  <text x="490" y="138" fill="#e2e8f0" font-size="11" font-weight="600">Issues</text>
+  <rect x="575" y="122" width="220" height="12" rx="3" fill="#64748b"/><text x="802" y="132" fill="#cbd5e1" font-size="11">80</text>
+  <rect x="575" y="138" width="88" height="12" rx="3" fill="#38bdf8"/><text x="670" y="148" fill="#7dd3fc" font-size="11" font-weight="700">32 (−60%)</text>
+
+  <!-- Vulns: 43 vs 10 -->
+  <text x="490" y="188" fill="#e2e8f0" font-size="11" font-weight="600">Vulns</text>
+  <rect x="575" y="172" width="118" height="12" rx="3" fill="#64748b"/><text x="700" y="182" fill="#cbd5e1" font-size="11">43</text>
+  <rect x="575" y="188" width="28" height="12" rx="3" fill="#38bdf8"/><text x="610" y="198" fill="#7dd3fc" font-size="11" font-weight="700">10 (−77%)</text>
+
+  <!-- Smells: 36 vs 18 -->
+  <text x="490" y="238" fill="#e2e8f0" font-size="11" font-weight="600">Smells</text>
+  <rect x="575" y="222" width="99" height="12" rx="3" fill="#64748b"/><text x="681" y="232" fill="#cbd5e1" font-size="11">36</text>
+  <rect x="575" y="238" width="50" height="12" rx="3" fill="#38bdf8"/><text x="632" y="248" fill="#7dd3fc" font-size="11" font-weight="700">18 (−50%)</text>
+
+  <!-- Esfuerzo: 35.8h vs 8.9h -->
+  <text x="490" y="288" fill="#e2e8f0" font-size="11" font-weight="600">Esfuerzo</text>
+  <rect x="575" y="272" width="220" height="12" rx="3" fill="#64748b"/><text x="802" y="282" fill="#cbd5e1" font-size="11">35h 49m</text>
+  <rect x="575" y="288" width="55" height="12" rx="3" fill="#38bdf8"/><text x="637" y="298" fill="#7dd3fc" font-size="11" font-weight="700">8h 52m (−75%)</text>
+</svg>
+

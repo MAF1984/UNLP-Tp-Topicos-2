@@ -77,3 +77,19 @@ class FakeGateway(GatewayPort):
 
     def get_order(self, order_id):
         return self._call("get_order", order_id=order_id)
+
+    def get_recommendations(self, q=None, limit=5):
+        if "get_recommendations" not in self.responses:
+            return {"items": [], "personalized": False, "degraded": False, "strategy": "popularity"}
+        return self._call("get_recommendations", q=q, limit=limit)
+
+    def get_recommendation_preferences(self):
+        if "get_recommendation_preferences" not in self.responses:
+            return {"user_id": "u-1", "personalization_enabled": True, "updated_at": "2026-12-12T00:00:00+00:00"}
+        return self._call("get_recommendation_preferences")
+
+    def update_recommendation_preferences(self, personalization_enabled):
+        return self._call("update_recommendation_preferences", personalization_enabled=personalization_enabled)
+
+    def delete_recommendation_history(self):
+        return self._call("delete_recommendation_history")

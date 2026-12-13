@@ -1,7 +1,9 @@
 """Recorrido de compra de punta a punta contra el Gateway (tarea 12.1). Solo biblioteca estándar.
 
 Uso (dentro de la red de Compose, lo lanza scripts/e2e_checkout.sh):
-    python checkout_flow.py <escenario> <n_asiento>
+    python checkout_flow.py setup                      # crea, dota de secciones y publica un evento por el Gateway,
+                                                       # espera a que Ticketing lo proyecte e imprime su JSON
+    E2E_EVENT='<json de setup>' python checkout_flow.py <escenario> <n_asiento>
 Imprime una línea `OK <escenario> ...` y sale con 0, o `FALLO <escenario>: <motivo>` y sale con 1.
 """
 
@@ -12,9 +14,11 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from datetime import UTC, datetime, timedelta
 
 GATEWAY = os.getenv("GATEWAY_URL", "http://gateway:8000")
-EVENT_ID = "11111111-1111-4111-8111-111111111111"
+EVENT = json.loads(os.getenv("E2E_EVENT", "{}"))  # {"event_id", "seats": [...]}: lo arma el comando `setup`
+EVENT_ID = EVENT.get("event_id", "")
 PASSWORD = "E2e-Password-123!"
 # escenario -> (estado final esperado de la orden, hay tickets)
 EXPECTED = {"success": ("PAID", True), "reject": ("FAILED", False), "timeout": ("PAID", True),
@@ -46,6 +50,60 @@ def sign_up_and_log_in(scenario: str) -> str:
     return tokens["access_token"]
 
 
+def sign_up_owner_and_log_in() -> str:
+    email = f"e2e-owner-{uuid.uuid4().hex[:8]}@example.com"
+    status, body = call("POST", "/auth/register", {"email": email, "password": PASSWORD, "role": "event_owner"})
+    if status != 201:
+        fail("setup", f"POST /auth/register (event_owner) devolvió {status}: {body}")
+    status, tokens = call("POST", "/auth/login", {"email": email, "password": PASSWORD})
+    if status != 200:
+        fail("setup", f"POST /auth/login (event_owner) devolvió {status}: {tokens}")
+    return tokens["access_token"]
+
+
+def setup_event() -> None:
+    """Crea un evento, lo dota de una sección numerada (6 asientos) y una general, lo publica por el Gateway y espera a
+    que Ticketing lo proyecte (GET /events/{id}/availability). Sin siembra manual: el inventario llega por RabbitMQ."""
+    token = sign_up_owner_and_log_in()
+    starts = datetime.now(UTC) + timedelta(days=30)
+    status, event = call("POST", "/events", {
+        "title": f"E2E {uuid.uuid4().hex[:6]}", "description": "Recorrido de punta a punta", "category": "MUSIC",
+        "starts_at": starts.isoformat(), "ends_at": (starts + timedelta(hours=3)).isoformat(),
+        "venue": {"name": "Estadio E2E", "address": "Av. 25 y 532", "city": "La Plata"},
+        "participants": [{"name": "Banda E2E", "role": "ARTIST"}],
+    }, token=token)
+    if status != 201:
+        fail("setup", f"POST /events devolvió {status}: {event}")
+    event_id = event["id"]
+    status, numbered = call("POST", f"/events/{event_id}/sections", {
+        "name": "Platea", "section_type": "NUMBERED", "price_cents": 150000, "rows": [{"row_label": "A", "count": 6}],
+    }, token=token)
+    if status != 201:
+        fail("setup", f"POST sección NUMBERED devolvió {status}: {numbered}")
+    status, general = call("POST", f"/events/{event_id}/sections", {
+        "name": "Campo", "section_type": "GENERAL", "price_cents": 80000, "capacity": 100,
+    }, token=token)
+    if status != 201:
+        fail("setup", f"POST sección GENERAL devolvió {status}: {general}")
+    status, published = call("POST", f"/events/{event_id}/publish", token=token)
+    if status != 200:
+        fail("setup", f"POST /publish devolvió {status}: {published}")
+
+    deadline = time.monotonic() + 40
+    while time.monotonic() < deadline:  # relay de Catalog -> RabbitMQ -> consumidor de Ticketing
+        status, availability = call("GET", f"/events/{event_id}/availability")
+        if status == 200 and availability.get("status") == "ON_SALE":
+            break
+        time.sleep(1)
+    else:
+        fail("setup", f"Ticketing no proyectó el evento a tiempo (último estado {status}: {availability})")
+    status, seats = call("GET", f"/events/{event_id}/sections/{numbered['id']}/seats")
+    if status != 200:
+        fail("setup", f"GET asientos devolvió {status}: {seats}")
+    items = seats["items"] if isinstance(seats, dict) else seats
+    print(json.dumps({"event_id": event_id, "seats": [seat["id"] for seat in items]}))
+
+
 def hold_seat(seat: str, token: str):
     body = {"event_id": EVENT_ID, "seat_ids": [seat]}
     return call("POST", "/holds", body, {"Idempotency-Key": str(uuid.uuid4())}, token)
@@ -58,7 +116,7 @@ def fail(scenario: str, reason: str):
 
 def main(scenario: str, seat_number: int) -> None:
     expected_status, expects_tickets = EXPECTED[scenario]
-    seat = f"a0000000-0000-4000-8000-{seat_number:012d}"
+    seat = EVENT["seats"][seat_number]
     token = sign_up_and_log_in(scenario)
     status, me = call("GET", "/auth/me", token=token)
     if status != 200 or me.get("role") != "client":
@@ -113,7 +171,9 @@ def security_checks() -> None:
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "seguridad":
+    if sys.argv[1] == "setup":
+        setup_event()
+    elif sys.argv[1] == "seguridad":
         security_checks()
     else:
         main(sys.argv[1], int(sys.argv[2]))

@@ -38,6 +38,8 @@ paths:
       responses:
         "201":
           description: Hold creado en estado HELD
+          headers:
+            Cache-Control: {$ref: "#/components/headers/CacheControlNoStore"}
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Hold"}
@@ -64,6 +66,8 @@ paths:
       responses:
         "200":
           description: Hold liberado (RELEASED)
+          headers:
+            Cache-Control: {$ref: "#/components/headers/CacheControlNoStore"}
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Hold"}
@@ -105,6 +109,8 @@ paths:
       responses:
         "202":
           description: Orden creada en PENDING_PAYMENT; el pago se resuelve de forma asíncrona
+          headers:
+            Cache-Control: {$ref: "#/components/headers/CacheControlPrivateNoStore"}
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Order"}
@@ -134,6 +140,34 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
+    get:
+      summary: Listar las órdenes propias (paginado, más recientes primero)
+      operationId: listOrders
+      tags: [Orders]
+      parameters:
+        - {name: page, in: query, required: false, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: page_size, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+        - name: status
+          in: query
+          required: false
+          schema: {type: string, enum: [PENDING_PAYMENT, PAID, FAILED, EXPIRED, FAILED_LATE_PAYMENT]}
+        - $ref: "#/components/parameters/RequestId"
+      responses:
+        "200":
+          description: Página de órdenes del cliente autenticado, sin tickets
+          headers:
+            Cache-Control: {$ref: "#/components/headers/CacheControlPrivateNoStore"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/OrderPage"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "503": {$ref: "#/components/responses/IdentityUnavailable"}
+        "422":
+          description: VALIDATION_ERROR (page, page_size o status inválidos)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
   /orders/{order_id}:
     get:
       summary: Consultar el estado de una orden propia
@@ -145,6 +179,8 @@ paths:
       responses:
         "200":
           description: Estado actual de la orden (con tickets si está PAID)
+          headers:
+            Cache-Control: {$ref: "#/components/headers/CacheControlPrivateNoStore"}
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Order"}
@@ -153,6 +189,41 @@ paths:
         "503": {$ref: "#/components/responses/IdentityUnavailable"}
         "404":
           description: ORDER_NOT_FOUND (inexistente o de otro usuario)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+  /events/{event_id}/availability:
+    get:
+      summary: Disponibilidad informativa de un evento (pública)
+      description: >-
+        Calculada desde el esquema propio de Ticketing, sin consultar a Catalog ni a Redis; un hold vencido que el job
+        de expiración todavía no procesó cuenta como disponible. No la usa el camino de compra.
+      operationId: getAvailability
+      tags: [Availability]
+      security: []
+      parameters:
+        - {name: event_id, in: path, required: true, schema: {type: string, format: uuid}}
+        - name: include
+          in: query
+          required: false
+          description: Con `seats` agrega `unavailable_seat_ids` a las secciones NUMBERED
+          schema: {type: string, enum: [seats]}
+        - $ref: "#/components/parameters/RequestId"
+      responses:
+        "200":
+          description: "Disponibilidad por sección (informativa; con la caché activa puede tener hasta 5 s de antigüedad)"
+          headers:
+            X-Cache: {$ref: "#/components/headers/XCache"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EventAvailability"}
+        "404":
+          description: EVENT_NOT_FOUND (Ticketing no tiene proyectado el evento)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "422":
+          description: VALIDATION_ERROR (event_id o include inválidos)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -188,6 +259,17 @@ components:
     RetryAfter:
       description: Segundos que el cliente debe esperar antes de reintentar
       schema: {type: integer, minimum: 1}
+    XCache:
+      description: >-
+        Cómo se resolvió la lectura respecto de la caché de disponibilidad (ADR 004): `HIT`, `MISS`, `STALE` o `BYPASS`
+        (caché desactivada o no disponible). Es informativa y no cambia el contenido de la respuesta.
+      schema: {type: string, enum: [HIT, MISS, STALE, BYPASS]}
+    CacheControlNoStore:
+      description: Las respuestas de holds no se almacenan en ninguna caché (ADR 004, regla 1)
+      schema: {type: string, enum: [no-store]}
+    CacheControlPrivateNoStore:
+      description: Las respuestas de órdenes son personales y no se almacenan en ninguna caché (ADR 004, regla 1)
+      schema: {type: string, enum: ["private, no-store"]}
   responses:
     Unauthorized:
       description: UNAUTHENTICATED (falta el token Bearer o es inválido por firma, emisor, audiencia, vencimiento, claims o rol desconocido)
@@ -210,7 +292,7 @@ components:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
     HoldConflict:
-      description: SEAT_UNAVAILABLE, ZONE_SOLD_OUT o IDEMPOTENCY_IN_PROGRESS (con Retry-After)
+      description: SEAT_UNAVAILABLE, ZONE_SOLD_OUT, EVENT_NOT_ON_SALE (evento cancelado) o IDEMPOTENCY_IN_PROGRESS (con Retry-After)
       headers:
         Retry-After: {$ref: "#/components/headers/RetryAfter"}
       content:
@@ -239,8 +321,10 @@ components:
             - ZONE_NOT_FOUND
             - HOLD_NOT_FOUND
             - ORDER_NOT_FOUND
+            - EVENT_NOT_FOUND
             - SEAT_UNAVAILABLE
             - ZONE_SOLD_OUT
+            - EVENT_NOT_ON_SALE
             - STALE_VERSION
             - HOLD_EXPIRED
             - HOLD_ALREADY_EXTENDED
@@ -318,3 +402,48 @@ components:
         tickets:
           type: array
           items: {$ref: "#/components/schemas/Ticket"}
+    OrderSummary:
+      type: object
+      required: [order_id, hold_id, event_id, status, total_minor, currency, created_at, version]
+      properties:
+        order_id: {type: string, format: uuid}
+        hold_id: {type: string, format: uuid}
+        event_id: {type: string, format: uuid}
+        status:
+          type: string
+          enum: [PENDING_PAYMENT, PAID, FAILED, EXPIRED, FAILED_LATE_PAYMENT]
+        total_minor: {type: integer, minimum: 0}
+        currency: {type: string, example: ARS}
+        created_at: {type: string, format: date-time}
+        version: {type: integer, minimum: 1}
+    OrderPage:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/OrderSummary"}
+        total: {type: integer, minimum: 0}
+        page: {type: integer, minimum: 1}
+        page_size: {type: integer, minimum: 1, maximum: 100}
+    SectionAvailability:
+      type: object
+      required: [section_id, type, capacity, available]
+      properties:
+        section_id: {type: string, format: uuid}
+        type: {type: string, enum: [NUMBERED, GENERAL]}
+        capacity: {type: integer, minimum: 0}
+        available: {type: integer, minimum: 0}
+        unavailable_seat_ids:
+          type: array
+          description: Solo en secciones NUMBERED y con include=seats (asientos HELD vigentes o SOLD)
+          items: {type: string, format: uuid}
+    EventAvailability:
+      type: object
+      required: [event_id, status, sections]
+      properties:
+        event_id: {type: string, format: uuid}
+        status: {type: string, enum: [ON_SALE, CANCELLED]}
+        sections:
+          type: array
+          items: {$ref: "#/components/schemas/SectionAvailability"}

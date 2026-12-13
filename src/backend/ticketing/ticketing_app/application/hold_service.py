@@ -1,9 +1,9 @@
 import uuid
 from collections.abc import Callable, Sequence
 
-from ticketing_app.application.ports import Clock, IdempotencyRequest, UnitOfWork
+from ticketing_app.application.ports import Clock, EventSaleStatus, IdempotencyRequest, UnitOfWork
 from ticketing_app.application.views import hold_view
-from ticketing_app.domain.errors import HoldHasOrder, HoldNotFound
+from ticketing_app.domain.errors import EventNotOnSale, HoldHasOrder, HoldNotFound
 from ticketing_app.domain.hold import Hold, HoldStatus
 from ticketing_app.domain.identity import Identity
 from ticketing_app.domain.ids import HoldId, SeatId, UserId, ZoneId
@@ -30,6 +30,10 @@ class HoldService:
     ) -> Hold:
         now = self._clock.now()
         async with self._uow_factory() as uow:
+            # Solo un evento cancelado rechaza ventas; sin event_sale (inventario sin proyección) no cambia nada (D9).
+            sale = await uow.catalog.get_event_sale(event_id)
+            if sale is not None and sale.status == EventSaleStatus.CANCELLED:
+                raise EventNotOnSale()
             # Copia del precio vigente del catálogo: el total del hold sale de acá en adelante (D4).
             quotes = [await strategy.quote(event_id, seat_ids, zones) for strategy in uow.inventory]
             currencies = {q.currency for q in quotes if q.unit_prices}

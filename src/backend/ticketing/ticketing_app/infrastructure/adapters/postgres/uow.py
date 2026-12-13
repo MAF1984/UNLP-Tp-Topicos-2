@@ -4,6 +4,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncTransaction
 
 from ticketing_app.application.ports import Clock, UnitOfWork
+from ticketing_app.infrastructure.adapters.postgres.catalog_projection import PostgresCatalogProjection
 from ticketing_app.infrastructure.adapters.postgres.hold_repository import PostgresHoldRepository
 from ticketing_app.infrastructure.adapters.postgres.idempotency import PostgresIdempotencyStore
 from ticketing_app.infrastructure.adapters.postgres.inventory import PostgresSeatInventory, PostgresZoneInventory
@@ -35,6 +36,7 @@ class PostgresUnitOfWork(UnitOfWork):
         self.idempotency = PostgresIdempotencyStore(self._engine, conn=self._conn)
         self.outbox = PostgresOutbox(self._conn, self._clock)
         self.inbox = PostgresInboxGuard(self._conn, self._clock)
+        self.catalog = PostgresCatalogProjection(self._conn, self._clock)
         self.inventory = (
             PostgresSeatInventory(self._conn, self._clock),
             PostgresZoneInventory(self._conn, self._clock),

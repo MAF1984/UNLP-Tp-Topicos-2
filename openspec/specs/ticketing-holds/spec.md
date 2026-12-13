@@ -170,3 +170,28 @@ El sistema SHALL resolver `POST /holds` con p95 menor a 400 ms medido sin la pas
 #### Scenario: Medición de latencia
 - **WHEN** se ejecutan holds en la suite de rendimiento del change
 - **THEN** el p95 es menor a 400 ms
+
+### Requirement: Un evento cancelado no admite holds nuevos
+El servicio Ticketing SHALL rechazar con 409 `EVENT_NOT_ON_SALE`, sin crear hold ni consumir inventario, todo `POST /holds` sobre un evento cuyo `event_sale` esté en `CANCELLED`. Los holds y las órdenes ya existentes SHALL no verse afectados por la cancelación.
+
+#### Scenario: Hold sobre evento cancelado
+- **GIVEN** un evento con `event_sale` en `CANCELLED` y un asiento libre
+- **WHEN** un cliente envía `POST /holds` sobre ese asiento
+- **THEN** responde 409 con `code = "EVENT_NOT_ON_SALE"` y el asiento sigue sin asignación
+
+#### Scenario: Hold previo a la cancelación
+- **GIVEN** un cliente con un hold `HELD` vigente y el evento recién cancelado
+- **WHEN** el cliente envía `POST /orders` con ese hold
+- **THEN** la orden se crea con el flujo normal de pago (los reembolsos por cancelación corresponden al ADR 008)
+
+### Requirement: Los holds no usan ni se guardan en caché
+Ticketing SHALL resolver la creación y la liberación de holds consultando siempre PostgreSQL, sin leer disponibilidad cacheada, y SHALL responder `POST /holds` y `DELETE /holds/{hold_id}` con `Cache-Control: no-store`.
+
+#### Scenario: Disponibilidad cacheada desactualizada
+- **GIVEN** una entrada de disponibilidad en caché que muestra un asiento libre y ese asiento ya vendido en PostgreSQL
+- **WHEN** un cliente envía `POST /holds` sobre ese asiento
+- **THEN** responde HTTP 409 con `code = "SEAT_UNAVAILABLE"` y no crea el hold
+
+#### Scenario: Cabecera en la respuesta
+- **WHEN** un cliente crea un hold con `POST /holds`
+- **THEN** la respuesta HTTP 201 incluye `Cache-Control: no-store`

@@ -6,7 +6,7 @@ Para un cliente con sesión el detalle incluye además el formulario de selecci�
 from dataclasses import dataclass, field
 from itertools import groupby
 
-from flask import Blueprint, render_template, request, url_for
+from flask import Blueprint, redirect, render_template, request, url_for
 
 from web_app.deps import get_gateway
 from web_app.error_pages import render_error_page
@@ -33,21 +33,75 @@ def _filter(name: str) -> str | None:
     return request.args.get(name, "").strip() or None
 
 
+def _load_recommendations_safe(query: str | None) -> tuple[list[dict], bool]:
+    """Obtiene recomendaciones del Gateway; si el servicio falla o excede timeout, degrada silenciosamente."""
+    try:
+        res = get_gateway().get_recommendations(q=query, limit=5)
+        if isinstance(res, dict):
+            return list(res.get("items") or []), bool(res.get("degraded", False))
+    except Exception:
+        return [], True
+    return [], False
+
+
+def _load_personalization_pref_safe(user) -> bool | None:
+    if user is None:
+        return None
+    try:
+        pref = get_gateway().get_recommendation_preferences()
+        if isinstance(pref, dict) and "personalization_enabled" in pref:
+            return bool(pref["personalization_enabled"])
+    except Exception:
+        return None
+    return None
+
+
 @bp.get("/")
 def list_events():
-    page, category, city = _page_param(), _filter("category"), _filter("city")
+    page, category, city, query = _page_param(), _filter("category"), _filter("city"), _filter("q")
     data = get_gateway().list_events(page=page, page_size=PAGE_SIZE, category=category, city=city)
     size = int(data.get("page_size") or PAGE_SIZE)
     has_next = page * size < int(data.get("total", 0))
     filters = {name: value for name, value in (("category", category), ("city", city)) if value}
+    user = current_user()
+    recommendations, reco_degraded = _load_recommendations_safe(query)
+    personalization_enabled = _load_personalization_pref_safe(user)
     return render_template(
         "events.html",
         events=data.get("items", []),
         category=category or "",
         city=city or "",
+        query=query or "",
+        recommendations=recommendations,
+        reco_degraded=reco_degraded,
+        personalization_enabled=personalization_enabled,
+        user=user,
         prev_url=url_for("events.list_events", page=page - 1, **filters) if page > 1 else None,
         next_url=url_for("events.list_events", page=page + 1, **filters) if has_next else None,
     )
+
+
+@bp.post("/recommendations/preferences")
+def toggle_recommendation_preferences():
+    if current_user() is None:
+        return redirect(url_for("auth.login_form"))
+    enabled = request.form.get("personalization_enabled", "").lower() in {"1", "true", "on", "yes"}
+    try:
+        get_gateway().update_recommendation_preferences(enabled)
+    except ApiError:
+        pass
+    return redirect(url_for("events.list_events"))
+
+
+@bp.post("/recommendations/preferences/history/delete")
+def clear_recommendation_history():
+    if current_user() is None:
+        return redirect(url_for("auth.login_form"))
+    try:
+        get_gateway().delete_recommendation_history()
+    except ApiError:
+        pass
+    return redirect(url_for("events.list_events"))
 
 
 def _seat_rows(seats: list[dict]) -> list[dict]:

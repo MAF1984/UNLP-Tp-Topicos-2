@@ -4,7 +4,13 @@ from datetime import datetime, timedelta
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from ticketing_app.application.ports import Clock, OrderRepository, RefundRepository, TicketRepository
+from ticketing_app.application.ports import (
+    Clock,
+    OrderRepository,
+    OrderSummary,
+    RefundRepository,
+    TicketRepository,
+)
 from ticketing_app.domain.errors import StaleVersion
 from ticketing_app.domain.ids import HoldId, OrderId, SeatId, UserId, ZoneId
 from ticketing_app.domain.money import Money
@@ -43,6 +49,27 @@ class PostgresOrderRepository(OrderRepository):
              "n": order.next_payment_attempt_at, "fr": order.failure_reason, "fd": order.failure_detail,
              "v": order.version, "now": self._clock.now()},
         )
+
+    async def list_by_user(
+        self, user_id: UserId, status: OrderStatus | None, page: int, page_size: int
+    ) -> tuple[list[OrderSummary], int]:
+        params = {"u": user_id.value, "s": status.value if status else None}
+        where = "o.user_id = :u AND (CAST(:s AS text) IS NULL OR o.status = CAST(:s AS text))"
+        total = await self._conn.scalar(text(f"SELECT count(*) FROM orders o WHERE {where}"), params)
+        rows = await self._conn.execute(
+            text(
+                "SELECT o.order_id, o.hold_id, h.event_id, o.status, o.total_minor, o.currency, o.created_at, o.version "
+                f"FROM orders o JOIN hold h ON h.hold_id = o.hold_id WHERE {where} "
+                "ORDER BY o.created_at DESC, o.order_id DESC LIMIT :limit OFFSET :offset"
+            ),
+            {**params, "limit": page_size, "offset": (page - 1) * page_size},
+        )
+        items = [
+            OrderSummary(OrderId(r.order_id), r.hold_id, r.event_id, OrderStatus(r.status), int(r.total_minor),
+                         r.currency.strip(), r.created_at, r.version)
+            for r in rows
+        ]
+        return items, int(total)
 
     async def get(self, order_id: OrderId) -> Order | None:
         row = (await self._conn.execute(text("SELECT * FROM orders WHERE order_id = :id"), {"id": order_id.value})).first()

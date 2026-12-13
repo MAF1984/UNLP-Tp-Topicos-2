@@ -106,11 +106,7 @@
 
 1. **Levantar el stack** (`bash scripts/setup.sh` en macOS/Linux o `scripts\setup.bat` en Windows) y abrir <http://localhost:8080>.
 2. **Flujo Organizador:** Registrarse como *Organizador de eventos*, crear un evento en `/owner/events/new`, agregar una sección numerada (`Platea`) y una general (`Campo`), y presionar **Publicar evento**.
-3. **Puente de inventario (Etapa I):** Sembrar el evento publicado en Ticketing (hasta implementar el relay de Catalog en Etapa II):
-   ```bash
-   docker compose run --rm -T web python -m scripts.catalog_to_seed <event_id> \
-     | docker compose run --rm -T ticketing sh -c 'cat > /tmp/seed.json && python -m scripts.seed_catalog /tmp/seed.json'
-   ```
+3. **Proyección del inventario:** al publicar, el relay de Catalog entrega el evento a Ticketing, que proyecta asientos y zonas solo (comprobable en `GET /events/<event_id>/availability`); no hay paso de siembra.
 4. **Flujo Cliente (Camino feliz):** Registrarse como *Cliente*, abrir el evento, seleccionar asientos/zona, presionar **Retener entradas** (cuenta regresiva de 10 min) y luego **Confirmar compra** observando el polling HTMX hasta `PAID` y la emisión en `/tickets`.
 5. **Prueba de concurrencia (`409 Conflict`):** En una ventana privada con otro cliente, intentar retener un asiento ya retenido; ByteTicket muestra el conflicto sin perder la selección.
 6. **Prueba de compensación de Saga:** Reiniciar `payments` con `MOCK_GATEWAY_BEHAVIOR=reject docker compose up -d payments` y repetir la compra para observar el estado `FAILED` y la liberación automática de los asientos.

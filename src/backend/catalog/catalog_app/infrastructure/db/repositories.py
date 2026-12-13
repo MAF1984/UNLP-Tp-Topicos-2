@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -10,6 +11,8 @@ from catalog_app.application.ports import (
     AuditLogPort,
     EventRepositoryPort,
     OutboxPort,
+    OutboxRelayStorePort,
+    PendingOutboxMessage,
     SectionRepositoryPort,
 )
 from catalog_app.domain.entities import (
@@ -361,9 +364,11 @@ class PostgresOutboxRepository(OutboxPort):
         event_type: str,
         aggregate_id: UUID,
         payload: dict,
+        trace_id: str | None = None,
     ) -> None:
         entry = OutboxModel(
             id=uuid4(),
+            trace_id=trace_id,
             event_type=event_type,
             aggregate_id=aggregate_id,
             payload=payload,
@@ -372,3 +377,43 @@ class PostgresOutboxRepository(OutboxPort):
         )
         self._session.add(entry)
         await self._session.flush()
+
+
+class PostgresOutboxRelayStore(OutboxRelayStorePort):
+    """Lectura/marca de `catalog.outbox` para el relay, dentro de la transacción de la corrida."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def claim_pending(self, limit: int) -> list[PendingOutboxMessage]:
+        rows = await self._session.execute(
+            sa.text(
+                "SELECT id, aggregate_id, event_type, payload, trace_id, created_at, attempts "
+                "FROM catalog.outbox WHERE published_at IS NULL ORDER BY seq LIMIT :n FOR UPDATE SKIP LOCKED"
+            ),
+            {"n": limit},
+        )
+        return [
+            PendingOutboxMessage(
+                message_id=str(r.id),
+                event_type=r.event_type,
+                aggregate_id=str(r.aggregate_id),
+                payload=json.loads(r.payload) if isinstance(r.payload, str) else r.payload,
+                trace_id=r.trace_id,
+                created_at=r.created_at,
+                attempts=r.attempts,
+            )
+            for r in rows.all()
+        ]
+
+    async def mark_published(self, message_id: str, now: datetime) -> None:
+        await self._session.execute(
+            sa.text("UPDATE catalog.outbox SET published_at = :now WHERE id = :id"),
+            {"now": now, "id": UUID(message_id)},
+        )
+
+    async def record_failure(self, message_id: str, error: str) -> None:
+        await self._session.execute(
+            sa.text("UPDATE catalog.outbox SET attempts = attempts + 1, last_error = :e WHERE id = :id"),
+            {"e": error[:1000], "id": UUID(message_id)},
+        )

@@ -97,3 +97,31 @@ El Gateway SHALL reenviar las rutas de Catalog al upstream `catalog` usando el p
 #### Scenario: Catalog caído o lento
 - **WHEN** el upstream `catalog` rechaza la conexión o excede el timeout de 5 s
 - **THEN** el Gateway responde HTTP 503 `UPSTREAM_UNAVAILABLE` o HTTP 504 `UPSTREAM_TIMEOUT` sin exponer detalles internos
+
+### Requirement: Rutas de lectura de Ticketing en la tabla declarativa
+La tabla de rutas del Gateway SHALL declarar `GET /events/{event_id}/availability` como pública hacia el upstream `ticketing` y `GET /orders` como exclusiva del rol `client` hacia el upstream `ticketing`, sin alterar el enrutamiento de las rutas de Catalog que comparten el prefijo `/events/{event_id}`.
+
+#### Scenario: Disponibilidad pública hacia Ticketing
+- **WHEN** un visitante anónimo invoca `GET /events/{event_id}/availability`
+- **THEN** el Gateway reenvía la solicitud a `ticketing` sin exigir JWT y devuelve su respuesta
+
+#### Scenario: Detalle del evento sigue en Catalog
+- **WHEN** un visitante invoca `GET /events/{event_id}`
+- **THEN** el Gateway lo reenvía a `catalog`, no a `ticketing`
+
+#### Scenario: Listado de órdenes por rol
+- **GIVEN** un usuario con rol `event_owner`
+- **WHEN** invoca `GET /orders`
+- **THEN** el Gateway responde 403 sin contactar a Ticketing
+- **AND** con rol `client` reenvía a `ticketing` con las cabeceras de identidad reescritas
+
+### Requirement: Ruta pública de búsqueda de eventos
+La tabla declarativa de rutas del Gateway SHALL declarar `GET /events/search` como pública hacia el upstream `catalog`, antes de `GET /events/{event_id}`, de modo que `search` no se interprete como un identificador de evento ni se altere el enrutamiento de las demás rutas de Catalog.
+
+#### Scenario: Búsqueda anónima hacia Catalog
+- **WHEN** un visitante anónimo invoca `GET /events/search?q=jazz&page=2`
+- **THEN** el Gateway reenvía la solicitud a `catalog` con su path y su query, sin exigir JWT, y devuelve su respuesta con `X-Cache`
+
+#### Scenario: El detalle sigue en Catalog
+- **WHEN** un visitante invoca `GET /events/{event_id}` con un UUID válido
+- **THEN** el Gateway lo reenvía a `catalog` como antes

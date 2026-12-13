@@ -48,6 +48,24 @@ services:
       - ticketera-network
 
   # =========================================================================
+  # Caché de lectura dedicada (ADR 004, change 07-cache-multicapa): instancia distinta del Redis de estado,
+  # con memoria acotada, evicción LRU y sin persistencia. Ningún dato cacheado es fuente de verdad.
+  # Sin puerto publicado: `docker compose exec redis-cache redis-cli`.
+  # =========================================================================
+  redis-cache:
+    image: redis:7-alpine
+    container_name: ticketera-redis-cache
+    restart: unless-stopped
+    command: ["redis-server", "--maxmemory", "${CACHE_MAXMEMORY:-128mb}", "--maxmemory-policy", "allkeys-lru", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - ticketera-network
+
+  # =========================================================================
   # Cache Distribuido y Soporte de Colas: Redis 7
   # =========================================================================
   redis:
@@ -146,8 +164,20 @@ services:
       IDENTITY_SERVICE_URL: ${IDENTITY_SERVICE_URL:-http://identity:8001}
       JWT_ISSUER: ${JWT_ISSUER:-ticketera-identity}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-ticketera-api}
+      CATALOG_BACKGROUND_ENABLED: "true"
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
+      EVENTS_EXCHANGE: ${EVENTS_EXCHANGE:-ticketera.events}
+      CACHE_ENABLED: ${CACHE_ENABLED:-true}
+      CACHE_REDIS_URL: ${CACHE_REDIS_URL:-redis://redis-cache:6379/0}
     depends_on:
       postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis-cache:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
@@ -184,6 +214,12 @@ services:
       JWT_ISSUER: ${JWT_ISSUER:-ticketera-identity}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-ticketera-api}
       TICKETING_SERVICE_URL: ${TICKETING_SERVICE_URL:-http://ticketing:8000}
+      RECOMMENDATION_SERVICE_URL: ${RECOMMENDATION_SERVICE_URL:-http://recommendation:8003}
+      RECOMMENDATION_TIMEOUT_S: ${RECOMMENDATION_TIMEOUT_S:-3.5}
+      METRICS_SERVER_ENABLED: "true"
+      METRICS_PORT: "9100"
+    expose:
+      - "9100"
     ports:
       - "${GATEWAY_PORT:-8000}:8000"
     depends_on:
@@ -230,6 +266,9 @@ services:
       RABBITMQ_PORT: 5672
       RABBITMQ_USER: ${RABBITMQ_USER:-guest}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
+      # Caché de lectura (disponibilidad informativa, ADR 004): CACHE_ENABLED=false vuelve a leer siempre de PostgreSQL
+      CACHE_ENABLED: ${CACHE_ENABLED:-true}
+      CACHE_REDIS_URL: ${CACHE_REDIS_URL:-redis://redis-cache:6379/0}
     # Sin puertos publicados: solo alcanzable desde la red de servicios, por el Gateway (D2)
     expose:
       - "8000"
@@ -244,6 +283,8 @@ services:
       rabbitmq:
         condition: service_healthy
       identity:
+        condition: service_healthy
+      redis-cache:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
@@ -299,6 +340,51 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    networks:
+      - ticketera-network
+
+  # =========================================================================
+  # Recommendation Service: RAG vectorial + perfil + LLM (ADR 007 rev. 2)
+  # =========================================================================
+  recommendation:
+    build:
+      context: .
+      dockerfile: src/backend/recommendation/Dockerfile
+    container_name: ticketera-recommendation
+    restart: unless-stopped
+    expose:
+      - "8003"
+    environment:
+      PORT: 8003
+      RECO_DATABASE_MIGRATION_URL: ${RECO_DATABASE_MIGRATION_URL:-postgresql+asyncpg://admin:secret_password@postgres:5432/ticketera_db}
+      RECO_DATABASE_URL: ${RECO_DATABASE_URL:-postgresql+asyncpg://reco_svc:reco_svc_pass@postgres:5432/ticketera_db}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
+      IDENTITY_JWKS_URL: ${IDENTITY_JWKS_URL:-http://identity:8001/.well-known/jwks.json}
+      JWT_ISSUER: ${JWT_ISSUER:-ticketera-identity}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-ticketera-api}
+      # Opcional: vacía = modo local/offline determinístico sin llamadas externas
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-text-embedding-004}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      db-roles:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8003/health"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -363,9 +449,12 @@ services:
       CATALOG_DATABASE_MIGRATION_URL: postgresql+asyncpg://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-secret_password}@postgres:5432/${POSTGRES_DB:-ticketera_db}
       CATALOG_DATABASE_URL: postgresql+asyncpg://catalog_svc:${CATALOG_DB_PASSWORD:-catalog_svc_pass}@postgres:5432/${POSTGRES_DB:-ticketera_db}
       CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:-catalog_svc_pass}
+      RECO_DATABASE_MIGRATION_URL: postgresql+asyncpg://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-secret_password}@postgres:5432/${POSTGRES_DB:-ticketera_db}
+      RECO_DATABASE_URL: postgresql+asyncpg://reco_svc:${RECO_DB_PASSWORD:-reco_svc_pass}@postgres:5432/${POSTGRES_DB:-ticketera_db}
       TEST_ADMIN_URL: postgresql+asyncpg://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-secret_password}@postgres:5432/postgres
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      CACHE_REDIS_URL: redis://redis-cache:6379/0
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PORT: 5672
     volumes:
@@ -377,8 +466,104 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
+      redis-cache:
+        condition: service_healthy
       rabbitmq:
         condition: service_healthy
+    networks:
+      - ticketera-network
+
+  # =========================================================================
+  # Observabilidad (ADR 005 & ADR 013): Loki + Alloy + Prometheus + Grafana
+  # Activos por defecto en scripts/setup; excluidos de scripts/test.
+  # =========================================================================
+  loki:
+    image: grafana/loki:3.3.2
+    container_name: ticketera-loki
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/loki-config.yaml"]
+    volumes:
+      - ./docker/observability/loki/loki-config.yaml:/etc/loki/loki-config.yaml:ro
+      - loki_data:/loki
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3100/ready | grep -q ready || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - ticketera-network
+
+  # =========================================================================
+  # Grafana Alloy: colector de logs Docker (proyecto byteticket-tp2) -> Loki
+  # =========================================================================
+  alloy:
+    image: grafana/alloy:v1.5.1
+    container_name: ticketera-alloy
+    restart: unless-stopped
+    command: ["run", "/etc/alloy/config.alloy"]
+    volumes:
+      - ./docker/observability/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      loki:
+        condition: service_healthy
+    networks:
+      - ticketera-network
+
+  # =========================================================================
+  # Prometheus: scrape interno de métricas HTTP (/metrics) de los 6 servicios
+  # =========================================================================
+  prometheus:
+    image: prom/prometheus:v3.0.1
+    container_name: ticketera-prometheus
+    restart: unless-stopped
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=7d"
+    volumes:
+      - ./docker/observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9090/-/ready || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - ticketera-network
+
+  # =========================================================================
+  # Grafana (:3000): dashboards pre-provisionados con acceso anónimo Viewer
+  # =========================================================================
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: ticketera-grafana
+    restart: unless-stopped
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: "Viewer"
+      GF_AUTH_DISABLE_LOGIN_FORM: "false"
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: "/etc/grafana/dashboards/byteticket-http-metrics.json"
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+    volumes:
+      - ./docker/observability/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./docker/observability/grafana/provisioning/dashboards/dashboards.yml:/etc/grafana/provisioning/dashboards/dashboards.yml:ro
+      - ./docker/observability/grafana/provisioning/dashboards/byteticket-http-metrics.json:/etc/grafana/dashboards/byteticket-http-metrics.json:ro
+      - ./docker/observability/grafana/provisioning/dashboards/byteticket-trace-logs.json:/etc/grafana/dashboards/byteticket-trace-logs.json:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      loki:
+        condition: service_healthy
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/api/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
     networks:
       - ticketera-network
 
@@ -390,3 +575,6 @@ volumes:
   postgres_data:
   redis_data:
   rabbitmq_data:
+  loki_data:
+  prometheus_data:
+  grafana_data:
