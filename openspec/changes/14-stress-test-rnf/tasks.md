@@ -12,9 +12,9 @@
 
 ## 3. Lanzador y perfil de Compose
 
-- [ ] 3.1 Agregar el servicio de la herramienta de carga bajo el perfil `stress` de `docker-compose.yml` y verificar que `docker compose up -d` sin el perfil no lo inicia y que `docker compose --profile stress config` es válido.
-- [ ] 3.2 Escribir `scripts/stress.sh` (y su `.bat`) con los preajustes reducido y completo, `STRESS_USERS` y `STRESS_DURATION`, el resumen con la escala real y el código de salida según umbrales e integridad; verificar con una corrida de un escenario que un umbral estricto produce código distinto de 0 y uno razonable produce 0.
-- [ ] 3.3 Escribir el *setup* de datos (usuarios con registro y login reales y los eventos de cada escenario por el Gateway) y verificar que deja un evento con cola, uno sin cola, uno con asiento numerado y uno con zona general de capacidad 50.
+- [x] 3.1 Agregar el servicio de la herramienta de carga bajo el perfil `stress` de `docker-compose.yml` y verificar que `docker compose up -d` sin el perfil no lo inicia y que `docker compose --profile stress config` es válido.
+- [x] 3.2 Escribir `scripts/stress.sh` (y su `.bat`) con los preajustes reducido y completo, `STRESS_USERS` y `STRESS_DURATION`, el resumen con la escala real y el código de salida según umbrales e integridad; verificar con una corrida de un escenario que un umbral estricto produce código distinto de 0 y uno razonable produce 0.
+- [x] 3.3 Escribir el *setup* de datos (usuarios con registro y login reales y los eventos de cada escenario por el Gateway) y verificar que deja un evento con cola, uno sin cola, uno con asiento numerado y uno con zona general de capacidad 50.
 
 ## 4. Escenarios de carga
 
