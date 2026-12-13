@@ -114,6 +114,8 @@ El script espera a que todos los servicios estén `healthy` y aplica automática
 - **RabbitMQ Management UI:** <http://localhost:15672>
 
 > Para borrar volúmenes y empezar de cero (pide confirmación y solo afecta al proyecto `byteticket-tp2`): `bash scripts/reset.sh` / `scripts\reset.bat`. Para apagar sin borrar datos: `docker compose down`. Guion paso a paso de la demo en [`src/frontend/README.md`](./src/frontend/README.md).
+>
+> **Cargar eventos ficticios de demo (idempotente):** una vez levantado el stack, ejecutá `bash scripts/seed_demo.sh` (macOS/Linux) o `scripts\seed_demo.bat` (Windows) para publicar 20 eventos variados vía API Gateway (disparando automáticamente los eventos RabbitMQ hacia Ticketing y Recommendation).
 
 > **API Key de Gemini (opcional para recomendaciones con LLM):** el ecosistema funciona **100% sin credenciales** (`scripts/setup` y `scripts/test` no requieren `.env`). Sin `GEMINI_API_KEY`, el servicio `recommendation` usa embeddings locales determinísticos y degradación automática a top-k. Para activar el LLM real (`gemini-2.5-flash`) con explicaciones personalizadas en local, copiar `.env.example` a `.env` (ignorado por Git), definir `GEMINI_API_KEY=<tu_key>` y reiniciar `docker compose up -d recommendation`. Nunca subir API keys al repositorio.
 

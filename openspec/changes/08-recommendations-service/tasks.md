@@ -39,5 +39,6 @@
 ## 7. Docker Compose, Observabilidad y Cierre
 
 - [x] 7.1 Agregar el servicio `recommendation` a `docker-compose.yml` (migración automática `alembic upgrade head && exec uvicorn`, soporte opcional de `GEMINI_API_KEY`), sumar `recommendation:8003` en `docker/observability/prometheus/prometheus.yml` y `recommendation` en `byteticket-trace-logs.json`, y actualizar `docker/test-runner.Dockerfile` + `.github/workflows/pr-pipeline.yml`.
-- [ ] 7.2 Correr `scripts/test.sh` / `scripts\test.bat` completo (Ruff, `import-linter`, 5 contratos OpenAPI, suite completa de backend y frontend en verde) y verificar arranque con `scripts/setup.sh` / `scripts\setup.bat`.
-- [ ] 7.3 Actualizar `README.md` y `docs/bitacora.md`, crear el Issue de GitHub (*Lane Code*) y archivar el change antes del PR a `Development`.
+- [x] 7.2 Correr `scripts/test.sh` / `scripts\test.bat` completo (Ruff, `import-linter`, 5 contratos OpenAPI, suite completa de backend y frontend en verde) y verificar arranque con `scripts/setup.sh` / `scripts\setup.bat`.
+- [x] 7.3 Crear script de carga de eventos ficticios de demo (`scripts/seed_demo_events.py`, `scripts/seed_demo.sh` y `scripts/seed_demo.bat`) que registre/loguee un `event_owner` y publique ~10 eventos variados contra el API Gateway real (disparando `catalog.event.published.v1` vía RabbitMQ hacia Ticketing y Recommendation) con documentación en `README.md`.
+- [ ] 7.4 Actualizar `README.md` y `docs/bitacora.md`, crear el Issue de GitHub (*Lane Code*) y archivar el change antes del PR a `Development`.
