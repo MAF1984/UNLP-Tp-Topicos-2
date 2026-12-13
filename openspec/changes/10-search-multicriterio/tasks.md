@@ -21,8 +21,8 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose --profile test run 
 
 ## 4. Caché de los resultados
 
-- [ ] 4.1 Tests de API en rojo con la caché en memoria (`MISS` y luego `HIT` con el mismo cuerpo, texto equivalente comparte entrada, parámetros distintos no, los 422 no se guardan, `BYPASS` con la caché caída o desactivada, TTL base de 30 s); implementar la clave en `cache_keys.py`, la carga con sesión propia en `ReadServices` y el uso de `ReadThrough` con el nombre de caché `event_search`, y verificar en verde.
-- [ ] 4.2 Tests de integración en rojo con PostgreSQL, RabbitMQ y `redis-cache` (patrón del change 07): un evento publicado aparece y uno cancelado desaparece de la búsqueda en menos de 5 s tras su evento, `updated` cambia el resultado, `capacity_changed` conserva `HIT`; verificar en verde y documentar en el README cómo ver `X-Cache` en la búsqueda con un `curl` que corra tal cual.
+- [x] 4.1 Tests de API en rojo con la caché en memoria (`MISS` y luego `HIT` con el mismo cuerpo, texto equivalente comparte entrada, parámetros distintos no, los 422 no se guardan, `BYPASS` con la caché caída o desactivada, TTL base de 30 s); implementar la clave en `cache_keys.py`, la carga con sesión propia en `ReadServices` y el uso de `ReadThrough` con el nombre de caché `event_search`, y verificar en verde.
+- [x] 4.2 Tests de integración en rojo con PostgreSQL, RabbitMQ y `redis-cache` (patrón del change 07): un evento publicado aparece y uno cancelado desaparece de la búsqueda en menos de 5 s tras su evento, `updated` cambia el resultado, `capacity_changed` conserva `HIT`; verificar en verde y documentar en el README cómo ver `X-Cache` en la búsqueda con un `curl` que corra tal cual.
 
 ## 5. Gateway
 
