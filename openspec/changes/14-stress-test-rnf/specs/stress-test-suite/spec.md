@@ -24,14 +24,14 @@ Cuando se ejecute el comando de la suite, la suite SHALL correr los escenarios p
 - **THEN** no se inicia ningún contenedor de la suite
 
 ### Requirement: Escala y duración parametrizables
-La suite SHALL aceptar la cantidad de usuarios virtuales y la duración de cada escenario como parámetros, con un valor por defecto reducido para una corrida rápida y un valor completo (10.000 usuarios virtuales en la apertura y 30 minutos en la resistencia), y SHALL informar en su resumen la escala realmente ejecutada.
+La suite SHALL aceptar la cantidad de usuarios virtuales y la duración de cada escenario como parámetros, con un valor por defecto reducido para una corrida rápida y un valor completo opcional (10.000 usuarios virtuales en la apertura y 30 minutos en la resistencia) que SHALL pedirse de forma explícita, y SHALL informar en su resumen la escala realmente ejecutada.
 
 #### Scenario: Corrida reducida por defecto
 - **WHEN** se ejecuta la suite sin parámetros
 - **THEN** usa la escala reducida y el resumen indica cuántos usuarios y cuánto tiempo se ejecutaron
 
 #### Scenario: Escala completa pedida
-- **WHEN** se ejecuta la suite con la escala completa
+- **WHEN** se ejecuta la suite pidiendo de forma explícita la escala completa
 - **THEN** la apertura usa 10.000 usuarios virtuales y la resistencia dura 30 minutos
 
 ### Requirement: Apertura masiva con sala de espera

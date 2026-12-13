@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define las comprobaciones SQL que se ejecutan tras cada corrida de la prueba de estrés para demostrar que la carga no produjo dobles ventas ni pérdida de eventos, el criterio de éxito del ADR 012.
+Define las comprobaciones SQL que se ejecutan tras cada corrida de la prueba de estrés para demostrar que la carga no produjo dobles ventas ni pérdida o retraso excesivo de eventos, el criterio de éxito del ADR 012.
 
 ## ADDED Requirements
 
@@ -44,6 +44,19 @@ Tras la recuperación de los servicios, la suite SHALL esperar un plazo configur
 - **GIVEN** filas que siguen sin `published_at` al vencer el plazo
 - **WHEN** la suite evalúa la comprobación
 - **THEN** falla e informa la cantidad de filas pendientes por tipo de evento
+
+### Requirement: Lag de publicación del outbox
+Tras cada corrida, la suite SHALL calcular con SQL, por cada outbox de Catalog, Ticketing y Payments, el p95 de la diferencia entre `published_at` y `created_at` de las filas publicadas durante la corrida, y SHALL fallar si supera los 10 s. Esta medida aproxima el lag de consumidores del ADR 012 desde el lado del productor: mide el retraso hasta la publicación, no el consumo.
+
+#### Scenario: Lag dentro del límite
+- **GIVEN** filas publicadas cuyo p95 de `published_at − created_at` es de 2 s
+- **WHEN** la suite ejecuta la comprobación
+- **THEN** pasa e informa el p95 de cada outbox
+
+#### Scenario: Lag por encima del límite
+- **GIVEN** filas publicadas cuyo p95 de `published_at − created_at` es de 12 s en el outbox de Ticketing
+- **WHEN** la suite ejecuta la comprobación
+- **THEN** falla e informa el outbox y su p95
 
 ### Requirement: Comprobaciones por esquema, sin cruzar servicios
 Cada comprobación SHALL consultar un solo esquema de servicio, sin JOINs entre esquemas de servicios distintos, y SHALL imprimir la consulta ejecutada y su resultado en el resumen.
