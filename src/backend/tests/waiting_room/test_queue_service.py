@@ -144,7 +144,7 @@ async def test_quien_ya_fue_admitido_recibe_el_mismo_token_y_no_vuelve_a_la_cola
     await env.publish()
     await env.service.join("a", EVENT)
     admitted = await env.store.admit(
-        EVENT, env.clock.now_ms(), limit=1, max_active=10, token_ttl_ms=600_000, presence_timeout_ms=60_000
+        EVENT, env.clock.now_ms(), limit=1, max_active=10, token_ttl_ms=600_000, presence_timeout_ms=60_000, cycle_ms=900
     )
     assert [a.user_id for a in admitted.admitted] == ["a"]
     env.clock.advance(1)

@@ -32,6 +32,7 @@ class InMemoryQueueStore(QueueStore):
         self.active: dict[str, dict[str, int]] = {}  # evento -> {usuario: vence (ms)}
         self.tokens: dict[tuple[str, str], str] = {}
         self.last_poll: dict[tuple[str, str], int] = {}
+        self.last_cycle: dict[str, int] = {}
         self.fail = False
 
     def _check(self) -> None:
@@ -57,18 +58,18 @@ class InMemoryQueueStore(QueueStore):
 
     async def poll(self, event_id: str, user_id: str, now_ms: int, min_interval_ms: int) -> PollResult:
         self._check()
+        active = self.active.get(event_id, {})
+        admitted = user_id in active and active[user_id] > now_ms
+        if not admitted and user_id not in self.queue.get(event_id, {}):
+            return PollResult(PollKind.ABSENT)
         last = self.last_poll.get((event_id, user_id))
         if last is not None and now_ms - last < min_interval_ms:
             return PollResult(PollKind.LIMITED, retry_after_ms=min_interval_ms - (now_ms - last))
-        active = self.active.get(event_id, {})
-        if user_id in active and active[user_id] > now_ms:
-            self.last_poll[(event_id, user_id)] = now_ms
-            return PollResult(PollKind.ADMITTED, expires_at_ms=active[user_id])
-        queue = self.queue.get(event_id, {})
-        if user_id not in queue:
-            return PollResult(PollKind.ABSENT)
         self.last_poll[(event_id, user_id)] = now_ms
+        if admitted:
+            return PollResult(PollKind.ADMITTED, expires_at_ms=active[user_id])
         self.seen.setdefault(event_id, {})[user_id] = now_ms
+        queue = self.queue[event_id]
         return PollResult(PollKind.WAITING, position=self._rank(event_id, user_id), queue_length=len(queue))
 
     async def leave(self, event_id: str, user_id: str) -> None:
@@ -77,9 +78,21 @@ class InMemoryQueueStore(QueueStore):
         self.seen.get(event_id, {}).pop(user_id, None)
 
     async def admit(
-        self, event_id: str, now_ms: int, *, limit: int, max_active: int, token_ttl_ms: int, presence_timeout_ms: int
+        self,
+        event_id: str,
+        now_ms: int,
+        *,
+        limit: int,
+        max_active: int,
+        token_ttl_ms: int,
+        presence_timeout_ms: int,
+        cycle_ms: int,
     ) -> AdmissionReport:
         self._check()
+        last = self.last_cycle.get(event_id)
+        if last is not None and now_ms - last < cycle_ms:
+            return AdmissionReport((), 0, 0)
+        self.last_cycle[event_id] = now_ms
         queue, seen, active = self.queue.setdefault(event_id, {}), self.seen.setdefault(event_id, {}), self.active.setdefault(event_id, {})
         abandoned = [u for u in queue if seen.get(u, 0) < now_ms - presence_timeout_ms]
         for user in abandoned:

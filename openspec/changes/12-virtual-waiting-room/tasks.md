@@ -16,9 +16,9 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose --profile test run 
 
 ## 3. Waiting Room: Redis, token y JWKS
 
-- [ ] 3.1 Tests de integración en rojo contra un Redis real (`redis-queue` de pruebas) del adaptador `RedisQueueStore`: orden FIFO por contador, una posición por usuario, `join` y `leave` atómicos, aislamiento entre eventos, purga de ausentes y vencidos, y admisión que respeta N y K con dos controladores corriendo a la vez (sin sobreadmitir); implementar el adaptador con scripts Lua y verificar en verde.
-- [ ] 3.2 Tests en rojo del firmador y verificador del token (ES256, claims `iss`, `aud`, `sub`, `evt`, `exp` de 10 min, `jti` y `kid`; JWKS sin material privado; rotación con clave anterior; arranque que falla sin clave si `WR_ALLOW_EPHEMERAL_KEY = false`); implementar `AdmissionTokenSigner` y `GET /.well-known/jwks.json` y verificar en verde.
-- [ ] 3.3 Tests en rojo de degradación (`redis-queue` caído devuelve `QUEUE_UNAVAILABLE` sin tumbar `/health` ni el JWKS) y de la reconexión (la posición se recupera tras reiniciar el cliente); implementar el manejo de errores del adaptador y verificar en verde.
+- [x] 3.1 Tests de integración en rojo contra un Redis real (`redis-queue` de pruebas) del adaptador `RedisQueueStore`: orden FIFO por contador, una posición por usuario, `join` y `leave` atómicos, aislamiento entre eventos, purga de ausentes y vencidos, y admisión que respeta N y K con dos controladores corriendo a la vez (sin sobreadmitir); implementar el adaptador con scripts Lua y verificar en verde.
+- [x] 3.2 Tests en rojo del firmador y verificador del token (ES256, claims `iss`, `aud`, `sub`, `evt`, `exp` de 10 min, `jti` y `kid`; JWKS sin material privado; rotación con clave anterior; arranque que falla sin clave si `WR_ALLOW_EPHEMERAL_KEY = false`); implementar `AdmissionTokenSigner` y `GET /.well-known/jwks.json` y verificar en verde.
+- [x] 3.3 Tests en rojo de degradación (`redis-queue` caído devuelve `QUEUE_UNAVAILABLE` sin tumbar `/health` ni el JWKS) y de la reconexión (la posición se recupera tras reiniciar el cliente); implementar el manejo de errores del adaptador y verificar en verde.
 
 ## 4. Waiting Room: API, consumidores y Compose
 

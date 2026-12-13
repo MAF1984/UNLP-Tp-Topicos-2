@@ -40,9 +40,12 @@ def test_pyproject_declara_los_contratos_de_arquitectura_del_servicio():
 
 @pytest.mark.asyncio
 async def test_el_servicio_responde_health():
+    from waiting_room_app.infrastructure.security.admission_tokens import AdmissionTokenSigner
     from waiting_room_app.main import create_app
 
-    async with AsyncClient(transport=ASGITransport(app=create_app()), base_url="http://wr") as client:
+    async with AsyncClient(
+        transport=ASGITransport(app=create_app(signer=AdmissionTokenSigner(allow_ephemeral=True))), base_url="http://wr"
+    ) as client:
         response = await client.get("/health")
 
     assert response.status_code == 200 and response.json()["service"] == "waiting-room"

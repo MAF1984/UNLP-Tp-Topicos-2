@@ -57,6 +57,7 @@ class AdmissionController:
                 max_active=capacity.max_active,
                 token_ttl_ms=self._settings.token_ttl_s * 1000,
                 presence_timeout_ms=self._settings.presence_timeout_s * 1000,
+                cycle_ms=self._settings.cycle_ms,
             )
             for admitted in report.admitted:
                 token = self._signer.sign(admitted.user_id, event_id, admitted.expires_at_ms)

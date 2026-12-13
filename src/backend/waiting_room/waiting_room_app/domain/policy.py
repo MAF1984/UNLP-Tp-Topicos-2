@@ -7,6 +7,7 @@ class WaitingRoomSettings:
     """Valores por defecto del ADR 003 (supuestos del TP, ajustables con `WR_*`)."""
 
     admit_per_second: int = 10  # N: admisiones por ciclo (1 s) y por evento
+    cycle_ms: int = 900  # ventana mínima entre ciclos de un mismo evento (entre todas las instancias)
     max_active: int = 100  # K: compradores activos en checkout por evento
     token_ttl_s: int = 600  # vida del token de admisión
     presence_timeout_s: int = 60  # sin heartbeat durante este tiempo se libera la posición

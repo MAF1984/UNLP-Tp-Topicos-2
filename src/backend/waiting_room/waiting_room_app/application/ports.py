@@ -68,9 +68,20 @@ class QueueStore(ABC):
 
     @abstractmethod
     async def admit(
-        self, event_id: str, now_ms: int, *, limit: int, max_active: int, token_ttl_ms: int, presence_timeout_ms: int
+        self,
+        event_id: str,
+        now_ms: int,
+        *,
+        limit: int,
+        max_active: int,
+        token_ttl_ms: int,
+        presence_timeout_ms: int,
+        cycle_ms: int,
     ) -> AdmissionReport:
-        """Purga ausentes y vencidos y mueve a los primeros `min(limit, max_active - activos)` a activos."""
+        """Purga ausentes y vencidos y mueve a los primeros `min(limit, max_active - activos)` a activos.
+
+        Como mucho un ciclo cada `cycle_ms` por evento, aunque lo llamen varias instancias: así N es por segundo
+        del evento y no por instancia. Un llamado dentro de la ventana no hace nada."""
 
     @abstractmethod
     async def release(self, event_id: str, user_id: str) -> bool:
