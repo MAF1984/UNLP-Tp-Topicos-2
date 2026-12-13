@@ -67,3 +67,16 @@ class GatewayPort(ABC):
 
     @abstractmethod
     def get_order(self, order_id: str) -> Any: ...
+
+    # --- Recommendation (ADR 007 rev. 2) ---
+    @abstractmethod
+    def get_recommendations(self, q: str | None = None, limit: int = 5) -> Any: ...
+
+    @abstractmethod
+    def get_recommendation_preferences(self) -> Any: ...
+
+    @abstractmethod
+    def update_recommendation_preferences(self, personalization_enabled: bool) -> Any: ...
+
+    @abstractmethod
+    def delete_recommendation_history(self) -> Any: ...

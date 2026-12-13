@@ -137,3 +137,23 @@ class HttpxGatewayClient(GatewayPort):
 
     def get_order(self, order_id):
         return self._request("GET", f"/orders/{_seg(order_id)}")
+
+    # --- Recommendation ---
+    def get_recommendations(self, q=None, limit=5):
+        params: dict[str, Any] = {"limit": limit}
+        if q:
+            params["q"] = q
+        return self._request("GET", "/recommendations", params=params)
+
+    def get_recommendation_preferences(self):
+        return self._request("GET", "/recommendations/preferences")
+
+    def update_recommendation_preferences(self, personalization_enabled):
+        return self._request(
+            "PATCH",
+            "/recommendations/preferences",
+            json_body={"personalization_enabled": bool(personalization_enabled)},
+        )
+
+    def delete_recommendation_history(self):
+        return self._request("DELETE", "/recommendations/preferences/history")

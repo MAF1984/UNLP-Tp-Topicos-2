@@ -95,7 +95,8 @@ async def test_pago_exitoso_a_tiempo_vende_el_hold_paga_la_orden_emite_tickets_y
     assert len(db.tickets) == 4 and {t.order_id for t in db.tickets} == {order.order_id}
     assert db.events("ticketing.order.paid.v1") == [{
         "order_id": str(order.order_id), "hold_id": str(hold.hold_id), "payment_id": "pay-1",
-        "total_minor": 4600, "currency": "ARS"}]
+        "total_minor": 4600, "currency": "ARS",
+        "user_id": str(order.user_id), "event_id": str(hold.event_id)}]
     assert len(db.seat_active) == 2 and db.zone_available[db.zone] == 8
 
 

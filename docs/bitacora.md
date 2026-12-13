@@ -1,4 +1,4 @@
-# 📓 Bitácora de Proyecto — ByteTicket (Etapa I)
+# 📓 Bitácora de Proyecto — ByteTicket (Etapas I y II)
 
 > **Proyecto:** ByteTicket — Plataforma de Venta de Tickets para Eventos  
 > **Carrera:** Maestría y Especialización en Ingeniería de Software (UNLP)  
@@ -12,7 +12,7 @@
 
 ## 1. Propósito de esta Bitácora
 
-Este documento registra de manera cronológica y trazable las decisiones metodológicas, arquitectónicas, de infraestructura y de ingeniería tomadas durante la **Etapa I (Core del Negocio)** de **ByteTicket**. Combina el registro vivo mantenido durante el desarrollo con la evidencia verificable en el repositorio (ADRs, *changes* archivados de OpenSpec, Pull Requests, contratos OpenAPI y análisis estático en SonarCloud).
+Este documento registra de manera cronológica y trazable las decisiones metodológicas, arquitectónicas, de infraestructura y de ingeniería tomadas durante el desarrollo de **ByteTicket** (**Etapa I — Core del Negocio** y **Etapa II — Observabilidad, Caché e Inteligencia**). Combina el registro vivo mantenido durante el desarrollo con la evidencia verificable en el repositorio (ADRs, *changes* archivados de OpenSpec, Pull Requests, contratos OpenAPI y análisis estático en SonarCloud).
 
 ---
 
@@ -42,7 +42,7 @@ Desde el inicio se configuraron reglas estrictas de gobernanza (formalizadas en 
 
 ## 3. Definición de Arquitectura y Trazabilidad de ADRs
 
-Antes de codificar el core de negocio se realizó una fase de exploración arquitectónica que dio origen a los **12 Architecture Decision Records (ADRs)** ubicados en [`docs/adr/`](./adr/):
+Antes de codificar el core de negocio se realizó una fase de exploración arquitectónica que dio origen a los **12 Architecture Decision Records (ADRs)** iniciales, a los que en la Etapa II se sumó el **ADR 013** y la **rev. 2 del ADR 007**, todos ubicados en [`docs/adr/`](./adr/):
 
 | ADR | Decisión Arquitectónica | Etapa | Desafío del Enunciado |
 | :---: | :--- | :---: | :--- |
@@ -52,13 +52,14 @@ Antes de codificar el core de negocio se realizó una fase de exploración arqui
 | [004](./adr/004-Estrategia%20de%20caché%20multicapa.md) | Estrategia de caché multicapa (Look-Aside en Redis) | II | Estrategias de caché |
 | [005](./adr/005-Observabilidad,%20bitácora%20de%20solicitudes%20HTTP%20y%20auditoría.md) | Observabilidad, bitácora HTTP (`X-Request-ID`, latencia) y auditoría | I | Bitácora de solicitudes HTTP con medición de tiempos |
 | [006](./adr/006-Búsqueda%20multicriterio.md) | Búsqueda multicriterio (modelo de datos en E1, FTS en E3) | I / III | Búsquedas por múltiples criterios |
-| [007](./adr/007-Sistema%20de%20recomendaciones.md) | Sistema de recomendaciones desacoplado por puerto/adaptador | II | Sistema de recomendación |
+| [007](./adr/007-Sistema%20de%20recomendaciones.md) | Sistema de recomendaciones semánticas (rev. 2: RAG vectorial híbrido + perfil + LLM con degradación a top-k) | II | Sistema de recomendación |
 | [008](./adr/008-Devoluciones.md) | Devoluciones con aprobación administrativa y saga | III | Gestionar devoluciones |
 | [009](./adr/009-Pagos,%20Saga%20y%20Outbox.md) | Pagos asíncronos, Saga compensatoria, Outbox e Inbox | I / III | Pagos y consistencia distribuida |
 | [010](./adr/010-Autenticación%20y%20autorización.md) | Autenticación JWT (ES256/JWKS), refresh rotation y RBAC | I | Autenticación y roles |
 | [011](./adr/011-Modelo%20de%20inventario%20numerado%20y%20no%20numerado.md) | Modelo de inventario numerado (asientos) y no numerado (zonas) | I | Entradas numeradas y no numeradas |
 | [012](./adr/012-Requisitos%20no%20funcionales%20cuantificados.md) | Requisitos no funcionales cuantificados y plan de stress test | I / III | Stress test y RNFs |
 | [013](./adr/013-Stack%20de%20agregación%20de%20logs,%20métricas%20y%20dashboard%20de%20observabilidad.md) | Stack de agregación de logs, métricas y dashboard (**Grafana + Loki + Alloy + Prometheus**) | II | Observabilidad centralizada y métricas HTTP (complementa ADR 005) |
+| [014](./adr/014-Contrato%20de%20eventos%20de%20Catalog%20y%20su%20consumo.md) | Contrato de eventos de Catalog (`published`, `updated`, `cancelled`) y su consumo | II | Desacoplamiento Catalog → Ticketing / Recommendation |
 
 ---
 
@@ -158,3 +159,32 @@ Al finalizar el desarrollo funcional de la Etapa I se realizó un relevamiento c
    - Endpoint de disponibilidad de asientos/zonas e historial persistente de órdenes por usuario.
    - Bloqueo distribuido en Redis para escalado multi-worker del BFF y token CSRF explícito en el frontend definitivo (Etapa III).
    - Estrategias de caché multicapa (ADR 004) y motor de recomendaciones (ADR 007) en Etapa II.
+
+---
+
+## 7. Avance de Etapa II — Observabilidad, Caché e Inteligencia
+
+Al igual que en la Etapa I, el trabajo de Etapa II se organizó en **2 rondas en paralelo** para evitar bloqueos entre los integrantes:
+
+- **Ronda 1:**
+  - `E2-feature/06-catalog-ticketing-relay` (Julián): publicación de eventos `catalog.event.{published,updated,cancelled}.v1` en `ticketera.events` y relay hacia Ticketing.
+  - `E2-feature/09-observability-logs-dashboard` (Mariano): observabilidad transversal y dashboards pre-provisionados en Grafana (ADR 013).
+- **Ronda 2:**
+  - `E2-feature/07-cache-multicapa` (Julián): caché Look-Aside en Redis con invalidación reactiva (ADR 004).
+  - `E2-feature/08-recommendations-service` (Mariano): microservicio de recomendaciones semánticas RAG vectorial + perfil + LLM (ADR 007 rev. 2).
+
+### Hito 7 — `09-observability-logs-dashboard` (Observabilidad Transversal y Grafana)
+- **Archivo histórico:** [`openspec/changes/archive/2026-12-12-09-observability-logs-dashboard/`](../openspec/changes/archive/2026-12-12-09-observability-logs-dashboard/)
+- **Logros:**
+  - Formalización del [ADR 013](./adr/013-Stack%20de%20agregación%20de%20logs,%20métricas%20y%20dashboard%20de%20observabilidad.md) complementando ADR 005.
+  - Unificación de logs JSON estructurados, propagación W3C `traceparent` + `X-Request-ID` y métricas Prometheus `/metrics` (con `CollectorRegistry` aislado por servicio y puerto interno `9100` en Gateway) en los 6 servicios (`web`, `gateway`, `identity`, `catalog`, `ticketing`, `payments`).
+  - Incorporación de `loki`, `alloy`, `prometheus` y `grafana` (`:3000`, acceso anónimo de solo lectura) en `docker-compose.yml` con 2 dashboards pre-provisionados en [`docker/observability/`](../docker/observability/) (*Service Overview* y *Trace & Log Explorer*).
+  - Verificación completa con `scripts/test.bat` (**642 tests backend + 411 tests frontend**, Ruff, 12/12 contratos `import-linter` y 4/4 OpenAPI) y validación en vivo de trazas y métricas en Grafana.
+
+### Hito 8 — `08-recommendations-service` (Motor de Recomendaciones Semánticas RAG + Perfil)
+- **Archivo histórico:** [`openspec/changes/archive/2026-12-12-08-recommendations-service/`](../openspec/changes/archive/2026-12-12-08-recommendations-service/)
+- **Logros y alineación con clase (RAG y Agentes):**
+  - Actualización del [ADR 007](./adr/007-Sistema%20de%20recomendaciones.md) a **rev. 2**, incorporando la matriz comparativa de enfoques (colaborativo vs. RAG vectorial + perfil vs. GraphRAG) y adoptando un pipeline RAG fijo: índice vectorial alimentado por eventos de RabbitMQ (`catalog.event.{published,updated,cancelled}.v1` y `ticketing.order.paid.v1` enriquecido con `user_id` y `event_id`), búsqueda híbrida + perfil de compras, re-ranking con LLM rápido (`gemini-2.5-flash`) y salida estructurada Pydantic (`event_id`, `motivo <= 140`, `afinidad 0..1`).
+  - Guardrails de resiliencia y seguridad: filtro anti-alucinación sobre `event_id` recuperados, *Circuit Breaker* con degradación transparente a top-k vectorial (`degraded: true`), caché en Redis (TTL 10 min), modo offline/CI sin credenciales (`LocalHashEmbeddingAdapter` + `NoopLLMReranker`), métricas `llm_ms` / `llm_tokens` en logs/Prometheus y configuración opcional de `GEMINI_API_KEY` vía `.env` local.
+  - Integración completa en API Gateway (`GET /recommendations`, `GET/PATCH/DELETE /recommendations/preferences`), ByteTicket Web (caja *"¿Qué tenés ganas de hacer?"*, tarjetas con `motivo`, degradación silenciosa y controles de privacidad/opt-out), Prometheus, Grafana y script idempotente de carga de 20 eventos de demo (`scripts/seed_demo.{sh,bat}`).
+  - Separación explícita del futuro asistente conversacional con Deep Agents (`10-assistant-agent`) para no acoplarlo al motor de recomendaciones.

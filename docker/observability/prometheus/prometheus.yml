@@ -26,3 +26,7 @@ scrape_configs:
   - job_name: web
     static_configs:
       - targets: ["web:8080"]
+
+  - job_name: recommendation
+    static_configs:
+      - targets: ["recommendation:8003"]

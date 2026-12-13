@@ -107,6 +107,7 @@ class PaymentEventsHandler:
             {
                 "order_id": str(order.order_id), "hold_id": str(order.hold_id), "payment_id": payment_id,
                 "total_minor": order.total.amount_minor, "currency": order.total.currency,
+                "user_id": str(order.user_id), "event_id": str(hold.event_id),
             },
         )
 

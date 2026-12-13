@@ -13,10 +13,10 @@
         "name": "service",
         "label": "Servicio",
         "type": "custom",
-        "query": "Todos : web|gateway|identity|catalog|ticketing|payments,web,gateway,identity,catalog,ticketing,payments",
+        "query": "Todos : web|gateway|identity|catalog|ticketing|payments|recommendation,web,gateway,identity,catalog,ticketing,payments,recommendation",
         "current": {
           "text": "Todos",
-          "value": "web|gateway|identity|catalog|ticketing|payments"
+          "value": "web|gateway|identity|catalog|ticketing|payments|recommendation"
         }
       },
       {
