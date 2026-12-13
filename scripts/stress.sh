@@ -7,10 +7,12 @@
 #
 # Uso: scripts/stress.sh [--full] [--print-config] [--help] [escenario ...]
 #
-# Escenarios: apertura  apertura masiva con sala de espera (1.000 usuarios en la escala reducida)
-#             lectura   lectura intensiva del catálogo con caché caliente, búsqueda y caché detenida
-#             humo      comprobación mínima del lanzador y del Gateway (no se corre por defecto)
-#             (contención, caos y resistencia: pendientes, tareas 4.2, 4.4 y 4.5 del change)
+# Escenarios: apertura     apertura masiva con sala de espera (1.000 usuarios en la escala reducida)
+#             contencion   100 clientes por 1 asiento numerado y 200 por una zona de capacidad 50
+#             lectura      lectura intensiva del catálogo con caché caliente, búsqueda y caché detenida
+#             caos         caída y recuperación de Redis, Payments y RabbitMQ bajo carga de compra
+#             resistencia  carga sostenida con evaluación de 5xx por ventanas de 5 minutos (5m reducida, 30m completa)
+#             humo         comprobación mínima del lanzador y del Gateway (no se corre por defecto)
 #
 # Escala: por defecto la REDUCIDA (1.000 usuarios, 2 minutos); `--full` pide la COMPLETA del ADR 012 (10.000 usuarios,
 # resistencia de 30 minutos), que necesita bastante memoria. Se puede afinar con variables de entorno:
@@ -26,8 +28,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-AVAILABLE_SCENARIOS="apertura lectura humo"
-DEFAULT_SCENARIOS="apertura lectura"
+AVAILABLE_SCENARIOS="apertura contencion lectura caos resistencia humo"
+DEFAULT_SCENARIOS="apertura contencion lectura caos resistencia"
 
 usage() {
   sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
@@ -89,6 +91,7 @@ done
 
 # ----------------------------------------------------------------------------------------------- ejecución
 export COMPOSE_PROGRESS=plain
+PYTHON_BIN="$(command -v python3 || command -v python)"
 RESULTS=scripts/stress/results
 PGUSER_="${POSTGRES_USER:-admin}"
 PGDB_="${POSTGRES_DB:-ticketera_db}"
@@ -96,7 +99,17 @@ FAILED=0
 SUMMARY=""
 UNMET=""   # umbrales incumplidos (métrica, límite y valor medido), tomados de la salida de k6
 
-trap 'docker compose start redis-cache >/dev/null 2>&1 || true' EXIT   # un escenario puede detenerla
+trap 'docker compose start redis-cache payments rabbitmq >/dev/null 2>&1 || true' EXIT   # caos/lectura pueden detenerlos
+
+wait_service_healthy() {
+  local container="$1"
+  for _ in $(seq 1 60); do
+    [ "$(docker inspect -f '{{.State.Health.Status}}' "$container" 2>/dev/null || true)" = healthy ] && return 0
+    sleep 1
+  done
+  echo "FALLO: $container no volvió a healthy a tiempo" >&2
+  return 1
+}
 
 psql_exec() { docker compose exec -T postgres psql -U "$PGUSER_" -d "$PGDB_" -v ON_ERROR_STOP=1 -At -F ' | ' "$@"; }
 psql_checks() {  # integrity.sql por stdin; los parámetros viajan como GUC de la sesión (ver el encabezado del SQL)
@@ -139,7 +152,7 @@ mkdir -p "$RESULTS"
 SINCE=$(psql_exec -c "SELECT to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')" </dev/null)
 
 needs_state=0
-for scenario in $SELECTED; do case "$scenario" in apertura|lectura) needs_state=1 ;; esac; done
+for scenario in $SELECTED; do case "$scenario" in apertura|contencion|lectura|caos) needs_state=1 ;; esac; done
 if [ "$needs_state" = 1 ]; then
   echo "==> Preparación: usuarios y eventos publicados por el Gateway"
   rm -f "$RESULTS/state.json"
@@ -152,14 +165,65 @@ for scenario in $SELECTED; do
   case "$scenario" in
     apertura)
       run_k6_scenario apertura apertura
-      code=0; python3 scripts/stress/fifo_check.py "$RESULTS/apertura.console.log" || code=$?
+      code=0; "$PYTHON_BIN" scripts/stress/fifo_check.py "$RESULTS/apertura.console.log" || code=$?
       record "apertura: orden FIFO de la admisión" "$code"
+      ;;
+    contencion)
+      run_k6_scenario contencion contencion
       ;;
     lectura)
       PHASE=warm run_k6_scenario lectura lectura lectura-cache-caliente
       docker compose stop redis-cache >/dev/null
       PHASE=bypass run_k6_scenario lectura lectura lectura-cache-detenida
       docker compose start redis-cache >/dev/null
+      wait_service_healthy ticketera-redis-cache || true
+      ;;
+    caos)
+      # 1) Redis (caché)
+      docker compose stop redis-cache >/dev/null
+      PHASE=redis_down run_k6_scenario caos caos caos-redis-detenido
+      docker compose start redis-cache >/dev/null
+      wait_service_healthy ticketera-redis-cache
+      PHASE=redis_recover run_k6_scenario caos caos caos-redis-recuperado
+
+      # 2) Payments (Circuit Breaker 503 PAYMENTS_UNAVAILABLE + Retry-After + Idempotency-Key intacta)
+      rm -f "$RESULTS/chaos_retry.json"
+      docker compose stop payments >/dev/null
+      PHASE=payments_down run_k6_scenario caos caos caos-payments-detenido
+      "$PYTHON_BIN" - "$RESULTS/caos-payments-detenido.console.log" "$RESULTS/chaos_retry.json" <<'PY' || true
+import json, re, sys
+pat = re.compile(r'msg="CHAOS_RETRY (.*)"\s*$')
+with open(sys.argv[1], encoding="utf-8", errors="replace") as fh:
+    for line in fh:
+        m = pat.search(line)
+        if m:
+            data = json.loads(json.loads('"' + m.group(1) + '"'))
+            with open(sys.argv[2], "w", encoding="utf-8") as out:
+                json.dump(data, out)
+            break
+PY
+      docker compose start payments >/dev/null
+      wait_service_healthy ticketera-payments
+      PHASE=payments_recover run_k6_scenario caos caos caos-payments-recuperado
+
+      # 3) RabbitMQ (compras normales + outbox acumulando + drenaje al levantar sin reiniciar el resto)
+      docker compose stop rabbitmq >/dev/null
+      PHASE=rabbitmq_down run_k6_scenario caos caos caos-rabbitmq-detenido
+      pending_outbox=$(psql_exec -c "SELECT (SELECT count(*) FROM ticketing.outbox WHERE published_at IS NULL) + (SELECT count(*) FROM payments.outbox WHERE published_at IS NULL)" </dev/null || echo 0)
+      echo "Outbox pendientes con RabbitMQ detenido: $pending_outbox"
+      if [ "${pending_outbox:-0}" -gt 0 ]; then
+        record "caos-rabbitmq: outbox acumula eventos" 0
+      else
+        record "caos-rabbitmq: outbox acumula eventos" 1
+      fi
+      docker compose start rabbitmq >/dev/null
+      wait_service_healthy ticketera-rabbitmq
+      PHASE=rabbitmq_recover run_k6_scenario caos caos caos-rabbitmq-recuperado
+      ;;
+    resistencia)
+      run_k6_scenario resistencia resistencia
+      code=0; "$PYTHON_BIN" scripts/stress/window_check.py "$RESULTS/resistencia.console.log" || code=$?
+      record "resistencia: ventanas de 5m <= 1 % de 5xx" "$code"
       ;;
     humo) run_k6_scenario humo humo ;;
   esac

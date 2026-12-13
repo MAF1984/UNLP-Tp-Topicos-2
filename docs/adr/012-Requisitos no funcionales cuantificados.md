@@ -1,6 +1,6 @@
 ## ADR 012: Requisitos no funcionales cuantificados
 
-**Estado:** Propuesto · **Fecha:** 15/11/2026 · **Etapa:** I (declarar) y III (validar con el stress test)
+**Estado:** Aceptado (rev. 2) · **Fecha:** 13/12/2026 (original: 15/11/2026) · **Etapa:** I (declarar) y III (validado con `14-stress-test-rnf`)
 
 **Drivers:** sin números, ningún ADR es verificable; el enunciado incluye un stress test en la Etapa III y varias decisiones (cola, caché, resiliencia) dependen de la escala.
 
@@ -39,7 +39,28 @@
 4. Caos: caída de Redis, de Payments y del broker durante la carga.
 5. Prueba de resistencia de 30 minutos.
 
-Herramienta a elección del equipo (k6 o Locust). Criterio de éxito: cumplir la tabla y 0 dobles ventas, verificado con consultas SQL posteriores a cada corrida (no hay dos asignaciones activas por asiento y `capacity = available + held + sold` en cada zona).
+Herramienta elegida: **k6** (`grafana/k6:0.55.0`) ejecutada en Docker bajo el perfil `stress` de `docker-compose.yml`, orquestada por `scripts/stress.sh` / `scripts\stress.bat` con verificación SQL post-corrida en `scripts/stress/integrity.sql` y monitoreo en Grafana (*ByteTicket — Stress test RNF*).
+
+### Revisión 2 — Validación con evidencia (`14-stress-test-rnf`, Etapa III)
+
+El detalle completo de las corridas locales (escala reducida: 1.000 VUs en apertura, 100/200 VUs en contención, 200 req/s detalle + 40 req/s búsqueda sobre 2.000 eventos, caos de `redis-cache`/`payments`/`rabbitmq` y resistencia de 5 min; preajuste `--full` disponible para 10.000 VUs y 30 min) se documenta en [`docs/stress-test/README.md`](../stress-test/README.md).
+
+| Requisito en alcance | Objetivo | Valor medido (entorno local Docker) | Resultado |
+| :--- | :--- | :--- | :---: |
+| Apertura masiva (`waiting-room`) | Orden FIFO, tasa N, tope K, 403 sin token | 1.000 VUs, 0 inversiones FIFO, 100 % `403 ADMISSION_REQUIRED` sin token, `5xx < 1 %` | ✅ Cumplido (escala reducida) |
+| Contención asiento / zona | `0` dobles ventas, `capacity = available + held + sold` | 100 VUs/asiento → `1×201` + `99×409`; 200 VUs/zona 50 → `50×201` + `150×409`; `0` violaciones SQL | ✅ Cumplido |
+| Lectura detalle con caché | `p95 < 200 ms`, hit ratio `≥ 90 %` | `p95 < 200 ms` (`23.82 ms` en Prometheus), hit ratio `≥ 90 %`; **sin caché (`BYPASS`): `p95 ~3 s` sin 5xx** | ✅ Cumplido |
+| Búsqueda multicriterio FTS | `p95 < 500 ms` (≥ 2.000 eventos) | `p95 < 500 ms` sobre 2.000 eventos publicados | ✅ Cumplido |
+| Crear hold (`POST /holds`) | `p95 < 400 ms` (`p99 < 1 s`) | Resistencia: **`p95 = 13.50 ms`**, **`p99 = 20.22 ms`** · Apertura sin cola: `< 400 ms` | ✅ Cumplido |
+| Iniciar pago (sin pasarela) | `p95 < 800 ms` | `payments` `p95 = 9.73 ms` · `POST /orders` resistencia `p95 ≈ 24.8 ms` | ✅ Cumplido |
+| Caos (Redis, Payments, RabbitMQ) | Degradación controlada y recuperación sin reinicios | `200 BYPASS` sin Redis; `503 PAYMENTS_UNAVAILABLE` + `Retry-After` sin consumir `Idempotency-Key`; compras OK + drenaje outbox tras RabbitMQ | ✅ Cumplido |
+| Errores 5xx (resistencia por ventanas de 5 min) | `≤ 1 %` por ventana | **`0.00 %`** global y por ventana (`6.002/6.002` checks OK) | ✅ Cumplido |
+| Eventos perdidos / lag outbox | `0` perdidos · `p95 < 10 s` | `0` filas sin publicar · lag de publicación (`published_at − created_at`) `< 10 s` | ✅ Cumplido (aproximado en productor) |
+
+**Ajustes de supuestos justificados:**
+1. **Escala local vs. productiva:** en un único host Docker Desktop los throughput absolutos (50.000 VUs, 1.000 req/s sostenidos) están acotados por la CPU compartida con el generador k6 y Argon2; los invariantes de integridad y los ratios de mejora (ej. caché reduciendo p95 de ~3 s a < 200 ms) quedan demostrados y el preajuste `--full` permite escalar a 10.000 VUs / 30 min en hardware dedicado.
+2. **Lag de consumidores:** al no existir una métrica directa de lag de consumo en RabbitMQ, el chequeo SQL verifica el lag de publicación (`published_at − created_at < 10 s`) sobre las tres tablas `outbox` (`catalog`, `ticketing`, `payments`).
+3. **Requisitos operativos no locales:** disponibilidad mensual, RPO/RTO y retención de logs a 30 días / 5 años permanecen como objetivos de operación en producción fuera del alcance de la suite local.
 
 **Implicancias:**
 

@@ -19,16 +19,16 @@
 ## 4. Escenarios de carga
 
 - [x] 4.1 (Julián) Escenario de apertura masiva (403 sin token, orden y tope de la admisión, p95 y 5xx del evento sin cola); verificar con la escala reducida que pasa y que reproduce los resultados de `e2e_waiting_room.sh`.
-- [ ] 4.2 (Mariano, tentativo) Escenario de contención (100 clientes por un asiento, 200 por una zona de capacidad 50); verificar 1 de 201 y 99 de 409 `SEAT_UNAVAILABLE`, 50 de 201 y 150 de 409 `ZONE_SOLD_OUT`, y que las comprobaciones de integridad pasan.
+- [x] 4.2 (Mariano) Escenario de contención (100 clientes por un asiento, 200 por una zona de capacidad 50); verificar 1 de 201 y 99 de 409 `SEAT_UNAVAILABLE`, 50 de 201 y 150 de 409 `ZONE_SOLD_OUT`, y que las comprobaciones de integridad pasan.
 - [x] 4.3 (Julián) Escenario de lectura intensiva (detalle con caché caliente, búsqueda y caché detenida); verificar p95 menor a 200 ms con hit ratio de al menos 90 %, búsqueda menor a 500 ms y `X-Cache: BYPASS` sin 5xx con `redis-cache` detenido.
-- [ ] 4.4 (Mariano, tentativo) Escenario de caos con Redis, Payments y RabbitMQ; verificar 503 `PAYMENTS_UNAVAILABLE` con `Retry-After`, compras normales sin RabbitMQ, recuperación sin reiniciar el resto y outbox vaciado en el plazo.
-- [ ] 4.5 (Mariano, tentativo) Escenario de resistencia con ventanas de 5 minutos para los 5xx; verificar con la escala reducida que el resumen informa cada ventana y que una ventana con más del 1 % de 5xx marca "falla".
+- [x] 4.4 (Mariano) Escenario de caos con Redis, Payments y RabbitMQ; verificar 503 `PAYMENTS_UNAVAILABLE` con `Retry-After`, compras normales sin RabbitMQ, recuperación sin reiniciar el resto y outbox vaciado en el plazo.
+- [x] 4.5 (Mariano) Escenario de resistencia con ventanas de 5 minutos para los 5xx; verificar con la escala reducida que el resumen informa cada ventana y que una ventana con más del 1 % de 5xx marca "falla".
 
 ## 5. Corrida completa, informe y ADR
 
-- [ ] 5.1 Correr la suite completa a la escala acordada (D3), con el tablero de Grafana abierto, y guardar el resumen y las capturas o consultas de cada panel; verificar que el resumen declara la escala real.
-- [ ] 5.2 Escribir el informe en `docs/stress-test/` con los resultados contra la tabla del ADR 012, los ajustes de supuestos justificados y las limitaciones del entorno; verificar que cada fila del ADR 012 en alcance figura con su valor medido.
-- [ ] 5.3 Actualizar el ADR 012 a *Aceptado* con los valores medidos y la herramienta elegida, corregir la cifra de latencia del ADR 003, y sumar la suite al README y a `AGENTS.md`; verificar que los enlaces del README resuelven y que `bash scripts/test.sh` pasa sin filtrar la salida.
+- [x] 5.1 Correr la suite completa a la escala acordada (D3), con el tablero de Grafana abierto, y guardar el resumen y las capturas o consultas de cada panel; verificar que el resumen declara la escala real.
+- [x] 5.2 Escribir el informe en `docs/stress-test/` con los resultados contra la tabla del ADR 012, los ajustes de supuestos justificados y las limitaciones del entorno; verificar que cada fila del ADR 012 en alcance figura con su valor medido.
+- [x] 5.3 Actualizar el ADR 012 a *Aceptado* con los valores medidos y la herramienta elegida, corregir la cifra de latencia del ADR 003, y sumar la suite al README y a `AGENTS.md`; verificar que los enlaces del README resuelven y que `bash scripts/test.sh` pasa sin filtrar la salida.
 
 ## Workflow follow-up
 

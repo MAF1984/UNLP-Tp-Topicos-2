@@ -73,7 +73,7 @@ def test_sin_parametros_usa_la_escala_reducida_y_los_escenarios_disponibles() ->
     assert config["STRESS_DURATION"] == "2m"
     assert config["STRESS_RESISTANCE"] == "5m"
     assert config["STRESS_CATALOG_SIZE"] == "2000"
-    assert config["STRESS_SCENARIOS"] == "apertura lectura"
+    assert config["STRESS_SCENARIOS"] == "apertura contencion lectura caos resistencia"
 
 
 def test_la_escala_completa_solo_se_usa_si_se_pide_de_forma_explicita() -> None:
@@ -99,12 +99,13 @@ def test_un_escenario_desconocido_se_rechaza_sin_tocar_docker_y_lista_los_valido
     result = _launcher("nada")
 
     assert result.returncode == 2
-    assert "apertura" in result.stderr and "lectura" in result.stderr
+    for name in ("apertura", "contencion", "lectura", "caos", "resistencia"):
+        assert name in result.stderr
 
 
 def test_la_ayuda_describe_los_escenarios_y_la_escala_completa() -> None:
     result = _launcher("--help")
 
     assert result.returncode == 0
-    for word in ("apertura", "lectura", "--full", "STRESS_USERS", "STRESS_DURATION"):
+    for word in ("apertura", "contencion", "lectura", "caos", "resistencia", "--full", "STRESS_USERS", "STRESS_DURATION"):
         assert word in result.stdout

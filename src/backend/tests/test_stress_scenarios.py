@@ -116,10 +116,86 @@ def test_la_lectura_exige_los_umbrales_del_adr_012() -> None:
 
 
 def test_los_escenarios_leen_el_estado_de_la_preparacion_y_rechazan_tokens_vencidos() -> None:
-    for name in ("apertura.js", "lectura.js"):
+    for name in ("apertura.js", "contencion.js", "lectura.js", "caos.js"):
         source = _read(name)
         assert "/results/state.json" in source
         assert "created_at" in source, f"{name} debe comprobar la edad de los tokens (duran 15 minutos)"
+
+
+def test_la_contencion_exige_los_conteos_exactos_de_asiento_y_zona() -> None:
+    source = _read("contencion.js")
+
+    assert "SEAT_UNAVAILABLE" in source and "ZONE_SOLD_OUT" in source
+    assert "seat_won: ['count==1']" in source
+    assert "seat_unavailable:" in source and "SEAT_CLIENTS = 100" in source
+    assert "ZONE_CLIENTS = 200" in source and "ZONE_CAPACITY = 50" in source
+    assert "http_req_failed: ['rate==0']" in source
+
+
+def test_el_caos_verifica_bypass_circuit_breaker_idempotencia_y_recuperacion() -> None:
+    source = _read("caos.js")
+
+    assert "BYPASS" in source
+    assert "PAYMENTS_UNAVAILABLE" in source and "Retry-After" in source
+    assert "chaos_idempotency_preserved" in source and "chaos_recovery_ok" in source
+
+
+def test_la_resistencia_exige_umbrales_adr_012_refresco_de_token_y_ventanas() -> None:
+    source = _read("resistencia.js")
+
+    assert "p(95)<400" in source and "p(99)<1000" in source
+    assert "rate<0.01" in source
+    assert "/auth/refresh" in source
+    assert "'WIN '" in source
+
+
+# ------------------------------------------------------------------------------------- ventanas de 5 min (resistencia)
+def _win_line(window: int, total: int, err5xx: int) -> str:
+    payload = json.dumps({"w": window, "total": total, "err5xx": err5xx}).replace('"', '\\"')
+    return f'time="2026-12-13T17:00:00Z" level=info msg="WIN {payload}"'
+
+
+def _run_window_cli(tmp_path: Path, lines: list[str]) -> subprocess.CompletedProcess[str]:
+    log = tmp_path / "resistencia.console.log"
+    log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return subprocess.run(
+        [sys.executable, str(STRESS / "window_check.py"), str(log)], capture_output=True, text=True, check=False
+    )
+
+
+def test_ventanas_de_5_minutos_pasan_cuando_ninguna_supera_el_1_por_ciento(tmp_path: Path) -> None:
+    result = _run_window_cli(
+        tmp_path,
+        [
+            _win_line(0, 200, 1),  # 0.50 %
+            _win_line(0, 100, 0),  # acumulado ventana 0: 1/300 = 0.33 %
+            _win_line(1, 500, 5),  # 1.00 % (en el límite)
+        ],
+    )
+
+    assert result.returncode == 0
+    assert "Ventana [0-5m]: pasa" in result.stdout
+    assert "Ventana [5-10m]: pasa" in result.stdout
+
+
+def test_una_ventana_con_mas_del_1_por_ciento_de_5xx_marca_falla_y_sale_con_1(tmp_path: Path) -> None:
+    result = _run_window_cli(
+        tmp_path,
+        [
+            _win_line(0, 500, 0),  # 0.00 % -> pasa
+            _win_line(1, 100, 2),  # 2.00 % -> falla
+        ],
+    )
+
+    assert result.returncode == 1
+    assert "Ventana [0-5m]: pasa" in result.stdout
+    assert "Ventana [5-10m]: falla" in result.stdout
+
+
+def test_sin_registros_en_el_log_el_chequeo_de_ventanas_falla(tmp_path: Path) -> None:
+    result = _run_window_cli(tmp_path, ['time="..." level=info msg="sin datos"'])
+
+    assert result.returncode == 1 and "no hay solicitudes" in result.stdout
 
 
 def test_el_lanzador_informa_la_tasa_de_lectura_de_cada_escala() -> None:
