@@ -151,3 +151,20 @@ export function percentile(values, p) {
   const ordered = values.slice().sort((a, b) => a - b);
   return ordered[Math.max(0, Math.ceil(ordered.length * p) - 1)];
 }
+
+/** Convierte una duración de k6 ('30s', '5m', '1h') a milisegundos. */
+export function toMs(duration) {
+  const match = /^(\d+)\s*(s|m|h)$/.exec(String(duration).trim());
+  if (!match) throw new Error(`duración inválida: ${duration} (use 30s, 5m o 1h)`);
+  return parseInt(match[1], 10) * { s: 1000, m: 60000, h: 3600000 }[match[2]];
+}
+
+/** Falla al arrancar si los tokens de la preparación están por vencer (access token de 15 minutos, ADR 010). */
+export function assertFreshState(createdAt) {
+  const ageMin = (Date.now() - createdAt) / 60000;
+  if (ageMin > 12) {
+    throw new Error(
+      `los tokens de la preparación tienen ${ageMin.toFixed(1)} min y vencen a los 15: volvé a correr scripts/stress.sh`,
+    );
+  }
+}

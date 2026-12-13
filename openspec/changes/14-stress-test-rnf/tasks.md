@@ -18,9 +18,9 @@
 
 ## 4. Escenarios de carga
 
-- [ ] 4.1 (Julián) Escenario de apertura masiva (403 sin token, orden y tope de la admisión, p95 y 5xx del evento sin cola); verificar con la escala reducida que pasa y que reproduce los resultados de `e2e_waiting_room.sh`.
+- [x] 4.1 (Julián) Escenario de apertura masiva (403 sin token, orden y tope de la admisión, p95 y 5xx del evento sin cola); verificar con la escala reducida que pasa y que reproduce los resultados de `e2e_waiting_room.sh`.
 - [ ] 4.2 (Mariano, tentativo) Escenario de contención (100 clientes por un asiento, 200 por una zona de capacidad 50); verificar 1 de 201 y 99 de 409 `SEAT_UNAVAILABLE`, 50 de 201 y 150 de 409 `ZONE_SOLD_OUT`, y que las comprobaciones de integridad pasan.
-- [ ] 4.3 (Julián) Escenario de lectura intensiva (detalle con caché caliente, búsqueda y caché detenida); verificar p95 menor a 200 ms con hit ratio de al menos 90 %, búsqueda menor a 500 ms y `X-Cache: BYPASS` sin 5xx con `redis-cache` detenido.
+- [x] 4.3 (Julián) Escenario de lectura intensiva (detalle con caché caliente, búsqueda y caché detenida); verificar p95 menor a 200 ms con hit ratio de al menos 90 %, búsqueda menor a 500 ms y `X-Cache: BYPASS` sin 5xx con `redis-cache` detenido.
 - [ ] 4.4 (Mariano, tentativo) Escenario de caos con Redis, Payments y RabbitMQ; verificar 503 `PAYMENTS_UNAVAILABLE` con `Retry-After`, compras normales sin RabbitMQ, recuperación sin reiniciar el resto y outbox vaciado en el plazo.
 - [ ] 4.5 (Mariano, tentativo) Escenario de resistencia con ventanas de 5 minutos para los 5xx; verificar con la escala reducida que el resumen informa cada ventana y que una ventana con más del 1 % de 5xx marca "falla".
 
