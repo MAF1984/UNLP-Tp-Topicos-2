@@ -82,11 +82,12 @@ jobs:
           pip install -r src/backend/ticketing/requirements.txt
           pip install -r src/backend/payments/requirements.txt
           pip install -r src/backend/recommendation/requirements.txt
+          pip install -r src/backend/waiting_room/requirements.txt
           pip install --only-binary :all: --require-hashes -r src/frontend/requirements.lock
 
       - name: Run Linters (Ruff & Import Linter)
         env:
-          PYTHONPATH: src/backend/gateway:src/backend/identity:src/backend/catalog:src/backend/ticketing:src/backend/payments:src/backend/recommendation:src/frontend
+          PYTHONPATH: src/backend/gateway:src/backend/identity:src/backend/catalog:src/backend/ticketing:src/backend/payments:src/backend/recommendation:src/backend/waiting_room:src/frontend
         run: |
           ruff check .
           lint-imports
@@ -112,7 +113,7 @@ jobs:
 
       - name: Run Pytest with Coverage
         env:
-          PYTHONPATH: src/backend/gateway:src/backend/identity:src/backend/catalog:src/backend/ticketing:src/backend/payments:src/backend/recommendation:src/backend/tests
+          PYTHONPATH: src/backend/gateway:src/backend/identity:src/backend/catalog:src/backend/ticketing:src/backend/payments:src/backend/recommendation:src/backend/waiting_room:src/backend/tests
           REQUIRE_INTEGRATION: "1"
           POSTGRES_HOST: localhost
           POSTGRES_PORT: 5432
