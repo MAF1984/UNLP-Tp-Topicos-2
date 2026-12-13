@@ -293,7 +293,7 @@ Todos los servicios (`web`, `gateway`, `identity`, `catalog`, `ticketing`, `paym
 | # | Requisito | Estado | Evidencia |
 | :-: | :--- | :-: | :--- |
 | 1 | `CONTRIBUTE.md` con flujo de trabajo (feature branch, tests, CI) | ✅ | [`CONTRIBUTE.md`](./CONTRIBUTE.md) · [`.github/workflows/pr-pipeline.yml`](./.github/workflows/pr-pipeline.yml) |
-| 2 | Changes archivados con specs, design y tasks | ✅ | 11 changes en [`openspec/changes/archive/`](./openspec/changes/archive/), cada uno con `proposal.md`, `specs/`, `design.md` y `tasks.md` |
+| 2 | Changes archivados con specs, design y tasks | ✅ | 13 changes en [`openspec/changes/archive/`](./openspec/changes/archive/), cada uno con `proposal.md`, `specs/`, `design.md` y `tasks.md` |
 | 3 | Mockups, APIs funcionales y tests de unidad | ✅ | Mockups: [`docs/mockups/`](./docs/mockups/E1-byteticket-mockups.md) · APIs: [`docs/api/`](./docs/api/README.md), [`bruno/`](./bruno/) y `scripts/e2e_checkout.sh` · Demo: [`src/frontend/`](./src/frontend/) · Tests: `src/backend/tests/` y `src/frontend/tests/` (se corren con `scripts/test.sh` o `scripts\test.bat`) |
 | 4 | Bitácora de documentación | ✅ | [`docs/bitacora.md`](./docs/bitacora.md) |
 
@@ -303,7 +303,7 @@ Todos los servicios (`web`, `gateway`, `identity`, `catalog`, `ticketing`, `paym
 | :--- | :--- | :--- |
 | **Flujo de trabajo y CI** | [`CONTRIBUTE.md`](./CONTRIBUTE.md) | Metodología SDD, ramas protegidas, sistema de carriles (*Lanes*), Conventional Commits, política de IA y pipeline CI/CD. |
 | **Bitácora de documentación** | [`docs/bitacora.md`](./docs/bitacora.md) | Registro cronológico completo de decisiones, setup, trazabilidad de ADRs, rondas de desarrollo e hitos de la Etapa I. |
-| **Changes archivados (OpenSpec)** | [`openspec/changes/archive/`](./openspec/changes/archive/) | Los 10 *changes* cerrados con `proposal.md`, `design.md`, `tasks.md` y `specs/`: `00-project-bootstrap`, `01-auth-gateway`, `02-catalog-events`, `03-ticketing-checkout`, `04-web`, `05-docker-reproducible`, `06-catalog-ticketing-relay`, `07-cache-multicapa`, `08-recommendations-service` y `09-observability-logs-dashboard`. |
+| **Changes archivados (OpenSpec)** | [`openspec/changes/archive/`](./openspec/changes/archive/) | Los 13 *changes* cerrados con `proposal.md`, `design.md`, `tasks.md` y `specs/`: `00-project-bootstrap`, `01-auth-gateway`, `02-catalog-events`, `03-ticketing-checkout`, `04-web`, `05-docker-reproducible`, `06-catalog-ticketing-relay`, `07-cache-multicapa`, `08-recommendations-service`, `09-observability-logs-dashboard`, `10-search-multicriterio`, `12-virtual-waiting-room` y `15-gateway-connection-pool`. |
 | **Especificaciones vigentes** | [`openspec/specs/`](./openspec/specs/) | 25 capacidades (*capabilities*) consolidadas en sintaxis EARS y escenarios Given-When-Then. |
 | **Decisiones de Arquitectura (ADRs)** | [`docs/adr/`](./docs/adr/) | 14 ADRs cubriendo microservicios, prevención de doble venta, cola virtual, caché, observabilidad (005 y 013), búsqueda, recomendación RAG (007 rev. 2), devoluciones, pagos/saga, auth, inventario, RNFs y contrato de eventos de Catalog (014). |
 | **APIs y Contratos OpenAPI** | [`docs/api/README.md`](./docs/api/README.md) · [`bruno/`](./bruno/) | Los 5 contratos OpenAPI centralizados (`identity`, `catalog`, `ticketing`, `payments`, `recommendation`) validados en CI + colecciones ejecutables de Bruno y script E2E. |
@@ -366,6 +366,8 @@ El desarrollo se rige por **Spec-Driven Development (SDD)** con [OpenSpec](https
 | 08 | [`2026-12-12-08-recommendations-service`](./openspec/changes/archive/2026-12-12-08-recommendations-service/) | II | `recommendation-engine` |
 | 09 | [`2026-12-12-09-observability-logs-dashboard`](./openspec/changes/archive/2026-12-12-09-observability-logs-dashboard/) | II | `observability-stack` (nueva); `local-environment` (ampliada) |
 | 10 | [`2026-12-13-10-search-multicriterio`](./openspec/changes/archive/2026-12-13-10-search-multicriterio/) | III | `catalog-event-search`, `catalog-search-cache` (nuevas); `gateway-rbac` (ampliada) |
+| 12 | [`2026-12-13-12-virtual-waiting-room`](./openspec/changes/archive/2026-12-13-12-virtual-waiting-room/) | III | `waiting-room-queue`, `waiting-room-admission`, `ticketing-admission-control` (nuevas); `catalog-events`, `catalog-event-relay`, `gateway-rbac` (ampliadas) |
+| 15 | [`2026-12-13-15-gateway-connection-pool`](./openspec/changes/archive/2026-12-13-15-gateway-connection-pool/) | III | `gateway-upstream-pooling` (nueva) |
 
 ---
 
@@ -462,7 +464,7 @@ UNLP-Tp-Topicos-2/
 │   └── bitacora.md                # Bitácora del proyecto (Etapas I y II)
 ├── openspec/
 │   ├── config.yaml                # Contexto y reglas SDD
-│   ├── changes/archive/           # 10 changes archivados
+│   ├── changes/archive/           # 13 changes archivados
 │   └── specs/                     # 25 specs vigentes
 ├── scripts/                       # setup, test, reset, seed_demo (.sh/.bat), e2e_checkout.sh, e2e_refund.sh, ci/
 ├── src/
