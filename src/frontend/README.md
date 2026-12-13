@@ -13,6 +13,8 @@ Change de OpenSpec: `04-web` (proposal, specs `web-*`, design y tasks en `opensp
   Mientras la proyección no llegó, al retener la web avisa que la venta "todavía no está habilitada".
 - El flujo **owner** crea el evento, sus secciones y lo publica en Catalog; el flujo **cliente** (retener, confirmar, pagar)
   funciona sobre los eventos ya proyectados en Ticketing.
+- **Recomendaciones semánticas (Etapa II — `08-recommendations-service`):** la Home `/` incluye la caja *"¿Qué tenés ganas de hacer?"* (`?q=`), el bloque **"Recomendados para vos"** (con `motivo` cuando `GEMINI_API_KEY` está configurada) y controles de preferencias/opt-out y borrado de historial para clientes autenticados. Si `recommendation` cae o excede timeout, la Home degrada silenciosamente a `200 OK` mostrando el catálogo normal.
+- **Carga rápida de eventos de demo:** ejecutá `bash scripts/seed_demo.sh` (o `scripts\seed_demo.bat` en Windows) para publicar 20 eventos variados vía Gateway.
 - Roles soportados: **cliente** y **organizador (event_owner)**. El rol admin no está soportado en la web.
 
 ## Levantarla

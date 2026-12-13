@@ -173,21 +173,33 @@ Al igual que en la Etapa I, el trabajo de Etapa II se organizó en **2 rondas en
   - `E2-feature/07-cache-multicapa` (Julián): caché Look-Aside en Redis con invalidación reactiva (ADR 004).
   - `E2-feature/08-recommendations-service` (Mariano): microservicio de recomendaciones semánticas RAG vectorial + perfil + LLM (ADR 007 rev. 2).
 
-### Hito 7 — `09-observability-logs-dashboard` (Observabilidad Transversal y Grafana)
+### Hito 7 — `09-observability-logs-dashboard` (Observabilidad Transversal y Grafana — PR #13)
 - **Archivo histórico:** [`openspec/changes/archive/2026-12-12-09-observability-logs-dashboard/`](../openspec/changes/archive/2026-12-12-09-observability-logs-dashboard/)
 - **Logros:**
   - Formalización del [ADR 013](./adr/013-Stack%20de%20agregación%20de%20logs,%20métricas%20y%20dashboard%20de%20observabilidad.md) complementando ADR 005.
   - Unificación de logs JSON estructurados, propagación W3C `traceparent` + `X-Request-ID` y métricas Prometheus `/metrics` (con `CollectorRegistry` aislado por servicio y puerto interno `9100` en Gateway) en los 6 servicios (`web`, `gateway`, `identity`, `catalog`, `ticketing`, `payments`).
-  - Incorporación de `loki`, `alloy`, `prometheus` y `grafana` (`:3000`, acceso anónimo de solo lectura) en `docker-compose.yml` con 2 dashboards pre-provisionados en [`docker/observability/`](../docker/observability/) (*Service Overview* y *Trace & Log Explorer*).
-  - Verificación completa con `scripts/test.bat` (**642 tests backend + 411 tests frontend**, Ruff, 12/12 contratos `import-linter` y 4/4 OpenAPI) y validación en vivo de trazas y métricas en Grafana.
+  - Incorporación de `loki`, `alloy`, `prometheus` y `grafana` (`:3000`, acceso anónimo de solo lectura) en `docker-compose.yml` con 2 dashboards pre-provisionados en [`docker/observability/`](../docker/observability/) (*HTTP Metrics Overview* y *Trace & Log Explorer*).
+  - Cierre en SonarCloud con **Quality Gate OK**, **0 issues** y **93.8%** de cobertura.
 
-### Hito 8 — `08-recommendations-service` (Motor de Recomendaciones Semánticas RAG + Perfil)
+### Hito 7B — `06-catalog-ticketing-relay` (Relay de Catalog a RabbitMQ y Proyección — PR #15 y #16)
+- **Archivo histórico:** [`openspec/changes/archive/2026-12-12-06-catalog-ticketing-relay/`](../openspec/changes/archive/2026-12-12-06-catalog-ticketing-relay/)
+- **Logros:**
+  - Formalización del [ADR 014](./adr/014-Contrato%20de%20eventos%20de%20Catalog%20y%20su%20consumo.md) definiendo el contrato de `catalog.event.{published,updated,cancelled}.v1` (incluyendo `description` y `venue_city`) y `catalog.section.capacity_changed.v1`.
+  - Relay del outbox de Catalog hacia `ticketera.events` con *publisher confirms* y `mandatory=True`, consumidor idempotente en Ticketing con DLQ, nuevos endpoints `GET /events/{id}/availability` y `GET /orders`, y retiro definitivo del script puente `catalog_to_seed.py`.
+  - Cierre en SonarCloud con **Quality Gate OK** y **96.1%** de cobertura.
+
+### Hito 8 — `08-recommendations-service` (Motor de Recomendaciones Semánticas RAG + Perfil — PR #19)
 - **Archivo histórico:** [`openspec/changes/archive/2026-12-12-08-recommendations-service/`](../openspec/changes/archive/2026-12-12-08-recommendations-service/)
 - **Logros y alineación con clase (RAG y Agentes):**
   - Actualización del [ADR 007](./adr/007-Sistema%20de%20recomendaciones.md) a **rev. 2**, incorporando la matriz comparativa de enfoques (colaborativo vs. RAG vectorial + perfil vs. GraphRAG) y adoptando un pipeline RAG fijo: índice vectorial alimentado por eventos de RabbitMQ (`catalog.event.{published,updated,cancelled}.v1` y `ticketing.order.paid.v1` enriquecido con `user_id` y `event_id`), búsqueda híbrida + perfil de compras, re-ranking con LLM rápido (`gemini-2.5-flash`) y salida estructurada Pydantic (`event_id`, `motivo <= 140`, `afinidad 0..1`).
   - Guardrails de resiliencia y seguridad: filtro anti-alucinación sobre `event_id` recuperados, *Circuit Breaker* con degradación transparente a top-k vectorial (`degraded: true`), caché en Redis (TTL 10 min), modo offline/CI sin credenciales (`LocalHashEmbeddingAdapter` + `NoopLLMReranker`), métricas `llm_ms` / `llm_tokens` en logs/Prometheus y configuración opcional de `GEMINI_API_KEY` vía `.env` local.
   - Integración completa en API Gateway (`GET /recommendations`, `GET/PATCH/DELETE /recommendations/preferences`), ByteTicket Web (caja *"¿Qué tenés ganas de hacer?"*, tarjetas con `motivo`, degradación silenciosa y controles de privacidad/opt-out), Prometheus, Grafana y script idempotente de carga de 20 eventos de demo (`scripts/seed_demo.{sh,bat}`).
   - Separación explícita del futuro asistente conversacional con Deep Agents (`10-assistant-agent`) para no acoplarlo al motor de recomendaciones.
+
+### Hito 9 — `07-cache-multicapa` (Caché Look-Aside en Redis con Invalidación Reactiva — PR #20 y #22)
+- **Logros:**
+  - Implementación de la estrategia de caché multicapa Look-Aside en Redis (ADR 004) en **Catalog** y **Ticketing** con invalidación reactiva por eventos de dominio y degradación transparente ante caída de Redis.
+  - Cierre en SonarCloud con **Quality Gate OK**, **1 Code Smell** y **98.0%** de cobertura, completando los 4 pilares de la **Etapa II**.
 
 ### Relevamiento de Calidad SonarCloud — Cierre de Etapa II
 - 👉 [**Reporte de Deuda Técnica SonarCloud — Etapa II (PR #13 → PR #22)**](./tech-debt/E2-Sonar-tech-debt.md)

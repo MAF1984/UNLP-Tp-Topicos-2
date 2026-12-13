@@ -27,7 +27,21 @@ El Gateway utiliza **denegación por defecto** y enrutamiento declarativo. Para 
 | `POST /holds` | `client` | `ticketing` (`TICKETING_SERVICE_URL`, por defecto `http://ticketing:8000`) |
 | `DELETE /holds/{hold_id}` | `client` | `ticketing` |
 | `POST /orders` | `client` | `ticketing` |
+| `GET /orders` | `client` | `ticketing` |
 | `GET /orders/{order_id}` | `client` | `ticketing` |
+| `GET /events/{event_id}/availability` | Pública | `ticketing` |
+
+## Rutas hacia Recommendation (`08-recommendations-service`, ADR 007 rev. 2)
+
+| Ruta | Rol permitido | Destino |
+|---|---|---|
+| `GET /recommendations` | Pública (JWT opcional reenviado) | `recommendation` (`RECOMMENDATION_SERVICE_URL`, por defecto `http://recommendation:8003`) |
+| `GET /recommendations/preferences` | Cualquier rol autenticado | `recommendation` |
+| `PATCH /recommendations/preferences` | Cualquier rol autenticado | `recommendation` |
+| `DELETE /recommendations/preferences/history` | Cualquier rol autenticado | `recommendation` |
+
+- Timeout dedicado para `recommendation`: **`3.5 s`** (`RECOMMENDATION_TIMEOUT_S`).
+- **Observabilidad (ADR 013):** el Gateway expone sus métricas Prometheus exclusivamente en el puerto interno **`:9100/metrics`** (`METRICS_SERVER_ENABLED=true`); cualquier `GET /metrics` en el puerto público `:8000` devuelve `404`.
 
 - Solo el rol `client` compra: `admin` y `event_owner` reciben `403 FORBIDDEN_ROLE` en el Gateway y la solicitud no llega a Ticketing.
 - **El Gateway reenvía `Authorization`**: Ticketing vuelve a validar el JWT contra el JWKS de Identity (defensa en profundidad,
