@@ -67,6 +67,9 @@ ROUTE_TABLE: tuple[RoutePolicy, ...] = (
         allowed_roles=EVENT_MANAGERS,
         upstream="catalog",
     ),
+    # Búsqueda multicriterio (10-search-multicriterio): pública y de Catalog. Se declara ANTES de /events/{event_id}
+    # para que "search" no se interprete como un identificador de evento.
+    RoutePolicy(method="GET", template="/events/search", public=True, upstream="catalog"),
     # Declarado ANTES de /events/{event_id} para evitar que "mine" haga match como {event_id}
     RoutePolicy(
         method="GET",

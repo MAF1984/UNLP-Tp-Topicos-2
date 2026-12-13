@@ -26,7 +26,7 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose --profile test run 
 
 ## 5. Gateway
 
-- [ ] 5.1 Tests en rojo de la tabla de rutas del Gateway (`GET /events/search` pública hacia `catalog` y declarada antes de `/events/{event_id}`; el detalle, las secciones y los asientos siguen en `catalog`; `X-Cache` llega sin cambios); agregar la fila en `route_table.py` y verificar en verde junto con la suite del Gateway.
+- [x] 5.1 Tests en rojo de la tabla de rutas del Gateway (`GET /events/search` pública hacia `catalog` y declarada antes de `/events/{event_id}`; el detalle, las secciones y los asientos siguen en `catalog`; `X-Cache` llega sin cambios); agregar la fila en `route_table.py` y verificar en verde junto con la suite del Gateway.
 
 ## 6. Verificación de integración
 
