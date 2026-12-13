@@ -6,7 +6,7 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose --profile test run 
 
 - [ ] 1.1 Test de migración en rojo (`test_catalog_postgres_integration.py`): `upgrade head` instala `pg_trgm` y `unaccent`, crea la configuración `catalog.search_es`, la función `catalog.f_unaccent` (inmutable), las columnas `search_vector` y `search_participants`, el trigger y los tres índices, rellena las filas existentes, y `downgrade` los quita sin desinstalar las extensiones; luego escribir `alembic/versions/0003_event_search.py` y verificar en verde, incluido el reupgrade.
 - [ ] 1.2 Tests en rojo del trigger (alta y edición de título, descripción, categoría, sede y participantes recalculan `search_vector` y `search_participants`; editar un campo no indexado no los cambia; "música" y "musica" producen el mismo vector; un título pesa más que la misma palabra en la descripción); implementar el trigger y verificar en verde.
-- [ ] 1.3 Revisar el ADR 006 (rev. 3: búsqueda en Catalog detrás de `SearchPort`, modelo de índice, pesos, filtros, paginación por página, caché y consistencia inmediata) y verificar que enlaza D1, D2 y D3 de este design y que su criterio de verificación sigue valiendo.
+- [ ] 1.3 Revisar el ADR 006 (rev. 3: búsqueda en Catalog detrás de `SearchPort`, modelo de índice, pesos, filtros, caché y consistencia inmediata) dejando explícito **por qué la búsqueda queda en Catalog y no en un servicio Search aparte, y por qué pagina por página y no por cursor**; verificar que enlaza D1, D2, D3 y D5 de este design y que su criterio de verificación sigue valiendo.
 
 ## 2. Núcleo de la búsqueda (puerto y adaptador PostgreSQL)
 

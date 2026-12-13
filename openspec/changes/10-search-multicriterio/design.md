@@ -1,4 +1,4 @@
-# Design — 10-busqueda-multicriterio
+# Design — 10-search-multicriterio
 
 ## Context
 
@@ -144,7 +144,6 @@ sequenceDiagram
 - **[`unaccent` y los índices de expresión]** → si cambian las reglas de `unaccent` hay que reindexar; la función `f_unaccent` y los índices se recrean en la migración de bajada y subida.
 - **[Trigger sobre cada alta o edición]** → costo despreciable (un evento por operación) y cubierto por tests; un error en el trigger rompería escrituras, por eso la migración se prueba con `upgrade`, `downgrade` y reupgrade contra una base real.
 - **[Desvío respecto del ADR 006]** → se documenta en el ADR 006 rev. 3; el puerto y el contrato `GET /events/search` se mantienen para volver al diseño de servicio aparte si hiciera falta.
-- **[Nombre del change]** → el documento de Mariano lo llama `10-search-multicriterio`; este change usa `10-busqueda-multicriterio` por indicación de Julián.
 
 ## Migration Plan
 
@@ -152,18 +151,18 @@ sequenceDiagram
 2. Desplegar Catalog con el endpoint y el puerto; Gateway con la ruta pública.
 3. **Rollback:** quitar la ruta del Gateway y desplegar la versión anterior de Catalog; si hace falta, `alembic downgrade` quita los índices y las columnas sin tocar las extensiones. Con `CACHE_ENABLED=false` la búsqueda responde igual desde PostgreSQL.
 
-## Decisiones a confirmar
+## Decisiones confirmadas
 
-Valores asumidos que conviene confirmar antes de implementar (las marcadas con ★ cambiarían las specs):
+Las decisiones que estaban abiertas se confirmaron con Julián:
 
-1. ★ **Ubicación:** la búsqueda vive en Catalog con un puerto (D1), en lugar del servicio Search con proyección del ADR 006.
-2. ★ **Filtros:** además de los de Mariano (texto, categoría, ciudad, fechas, precio), se incluyen `organizer` y `participant` del ADR 006.
-3. ★ **Paginación:** `page`/`page_size` y no cursor (D5).
-4. ★ **Precio:** un evento cumple el rango si al menos una sección lo cumple; los parámetros van en centavos (`*_cents`) y cada resultado informa `price_from_cents`.
+1. **Ubicación:** la búsqueda vive en Catalog detrás de `SearchPort` (D1), no en un servicio Search aparte con proyección. Motivo (a dejar escrito en el ADR 006 rev. 3): Catalog ya es dueño de todos los datos buscables, el índice se actualiza en la misma transacción (consistencia inmediata, sin lag ni reindex ni divergencia) y no suma servicios, bases ni consumidores; el puerto conserva la salida a OpenSearch.
+2. **Filtros:** además de los de Mariano (texto, categoría, ciudad, fechas, precio) se incluyen `organizer` y `participant` del ADR 006.
+3. **Paginación por página** (`page` y `page_size`) y no por cursor (D5). Motivo (a dejar escrito en el ADR 006 rev. 3): mantiene el contrato de `GET /events`, simplifica la clave de caché y alcanza para el catálogo de esta etapa; el cursor queda como evolución compatible detrás del mismo puerto si el `OFFSET` profundo se vuelve un problema.
+4. **Precio:** un evento cumple el rango si al menos una sección lo cumple; los parámetros van en centavos (`*_cents`) y cada resultado informa `price_from_cents`.
 5. **Orden por defecto:** relevancia si hay `q` y fecha si no.
-6. **Pesos y umbrales:** título 1.0, participantes 0.4, categoría y sede 0.2, descripción 0.1; umbral de trigramas 0.5 (a calibrar).
+6. **Pesos y umbrales:** título 1.0, participantes 0.4, categoría y sede 0.2, descripción 0.1; umbral de trigramas 0.5 (a calibrar con los tests).
 7. **Límite de `q`:** 100 caracteres.
 8. **Idioma:** solo español.
 9. **Downgrade:** no desinstala `pg_trgm` ni `unaccent`.
-10. **Nombre del change:** `10-busqueda-multicriterio` (el documento de Mariano usa `10-search-multicriterio`).
+10. **Nombre del change:** `10-search-multicriterio`, como en el documento de Mariano.
 11. **UI:** fuera de alcance (change 13).
