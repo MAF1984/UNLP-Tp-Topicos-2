@@ -30,8 +30,8 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose --profile test run 
 
 ## 6. Verificación de integración
 
-- [ ] 6.1 Ejecutar `ruff`, `lint-imports`, los 4 `openapi-spec-validator` y la suite completa con cobertura sin filtrar la salida; verificar que todo está en verde y que la cobertura del código nuevo cumple el umbral del proyecto.
-- [ ] 6.2 Prueba de punta a punta con el stack arriba: recrear `catalog` y `gateway`, buscar por el Gateway con texto, un typo y filtros combinados y verificar `X-Cache` (`MISS` y luego `HIT`), medir p95 y hit ratio de una ráfaga acotada, y correr `scripts/e2e_checkout.sh` para confirmar que los 5 recorridos y la verificación de seguridad siguen pasando; registrar los números en el PR.
+- [x] 6.1 Ejecutar `ruff`, `lint-imports`, los 4 `openapi-spec-validator` y la suite completa con cobertura sin filtrar la salida; verificar que todo está en verde y que la cobertura del código nuevo cumple el umbral del proyecto.
+- [x] 6.2 Prueba de punta a punta con el stack arriba: recrear `catalog` y `gateway`, buscar por el Gateway con texto, un typo y filtros combinados y verificar `X-Cache` (`MISS` y luego `HIT`), medir p95 y hit ratio de una ráfaga acotada, y correr `scripts/e2e_checkout.sh` para confirmar que los 5 recorridos y la verificación de seguridad siguen pasando; registrar los números en el PR.
 
 ## Workflow follow-up
 
