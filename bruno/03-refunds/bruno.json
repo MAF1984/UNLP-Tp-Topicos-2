@@ -1,0 +1,9 @@
+{
+  "version": "1",
+  "name": "03-refunds",
+  "type": "collection",
+  "ignore": [
+    "node_modules",
+    ".git"
+  ]
+}

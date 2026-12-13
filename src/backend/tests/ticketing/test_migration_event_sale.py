@@ -17,6 +17,7 @@ EVENT_SALE = {
     "updated_at": ("timestamp with time zone", "NO"),
     "requires_queue": ("boolean", "NO"),  # 0007: sala de espera virtual
     "queue_event_at": ("timestamp with time zone", "YES"),
+    "starts_at": ("timestamp with time zone", "YES"),  # 0008: ventana de devoluciones (ADR 008)
 }
 
 

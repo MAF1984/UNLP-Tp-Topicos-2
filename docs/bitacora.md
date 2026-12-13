@@ -204,3 +204,14 @@ Al igual que en la Etapa I, el trabajo de Etapa II se organizó en **2 rondas en
 ### Relevamiento de Calidad SonarCloud — Cierre de Etapa II
 - 👉 [**Reporte de Deuda Técnica SonarCloud — Etapa II (PR #13 → PR #22)**](./tech-debt/E2-Sonar-tech-debt.md)
 - **Resumen de evolución E1 → E2:** **5/6 PRs con Quality Gate OK (83.3%)**, `0.0%` de duplicación en código nuevo, **91.9%** de cobertura promedio en PRs de código, **−60% en issues totales** (`80 → 32`), **−76.7% en vulnerabilidades** (`43 → 10`) y **−75.2% en esfuerzo estimado** (`35h 49m → 8h 52m`). Los 27 issues concentrados en PR #19 (`recommendation`) quedan priorizados para remediación rápida antes de la Etapa III.
+
+---
+
+## Etapa III — Escalabilidad, Resiliencia y Cierre
+
+### Hito 11 — `11-refunds-saga` (Devoluciones con Aprobación Administrativa, Auditoría y Saga — ADR 008 rev. 2)
+- **Decisión de arquitectura:** Actualización del [ADR 008](./adr/008-Devoluciones.md) a **Aceptado (rev. 2)**: devoluciones por orden completa (1:1 con `Payments`), `refund_id = uuid4()` por intento con índice único parcial `uq_refund_active_order` (permitiendo re-solicitar tras `REJECTED` o `FAILED`), máquina de estados unívoca (`REQUESTED` → `REFUND_IN_PROGRESS` → `COMPLETED` | `FAILED`, y `REQUESTED` → `REJECTED`), ventana configurable de 48 h previas al `starts_at` proyectado desde Catalog y cancelación masiva de eventos procesada por lotes.
+- **Implementación:**
+  - Migración Alembic `0008_refunds_workflow_and_audit.py` (`down_revision = "0007"`, sobre `12-virtual-waiting-room`), extendiendo `event_sale.starts_at`, `orders.status` (`REFUNDED`), `ticket.status` (`REFUND_IN_PROGRESS`/`REFUNDED`), `refund` (migrando filas `REQUESTED` heredadas a `REFUND_IN_PROGRESS` + `kind='LATE_PAYMENT'`) y creando `refund_audit_log` append-only sin `DEFAULT now()`.
+  - Casos de uso en `Ticketing` (`RefundService`, cierre de Saga en `PaymentEventsHandler` con liberación transaccional de `hold`/`seat_allocation`/`zone_hold`/`zone_inventory`, invalidación de caché de disponibilidad y evento `ticketing.order.refunded.v1`, más recuperación `FAILED` devolviendo tickets a `ISSUED` + alerta `ERROR`), rutas REST `/refunds` con defensa en profundidad JWT + RBAC, contador Prometheus `ticketing_refunds_total` y contrato OpenAPI actualizado.
+  - Exposición en API Gateway (5 rutas con RBAC diferenciado `client`/`admin`), botón **Solicitar devolución** y estados en **Mis tickets** en ByteTicket Web, colección ejecutables en [`bruno/03-refunds/`](../bruno/03-refunds/) y recorrido E2E [`scripts/e2e_refund.sh`](../scripts/e2e_refund.sh).

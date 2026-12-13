@@ -125,6 +125,12 @@ class PostgresSeatInventory(SeatInventory):
             {"s": final_status.value, "h": hold.hold_id.value},
         )
 
+    async def release_sold(self, hold: Hold) -> None:
+        await self._conn.execute(
+            text("UPDATE seat_allocation SET status = 'RELEASED' WHERE hold_id = :h AND status = 'SOLD'"),
+            {"h": hold.hold_id.value},
+        )
+
 
 class PostgresZoneInventory(ZoneInventory):
     """Zonas: decremento atómico condicional del cupo + zone_hold en la misma transacción (D5)."""
@@ -212,6 +218,16 @@ class PostgresZoneInventory(ZoneInventory):
         rows = await self._conn.execute(
             text("UPDATE zone_hold SET status = :s WHERE hold_id = :h AND status = 'HELD' RETURNING zone_id, qty"),
             {"s": final_status.value, "h": hold.hold_id.value},
+        )
+        for zone_id, qty in sorted(rows.all(), key=lambda r: str(r.zone_id)):
+            await self._conn.execute(
+                text("UPDATE zone_inventory SET available = available + :q WHERE zone_id = :z"), {"q": qty, "z": zone_id}
+            )
+
+    async def release_sold(self, hold: Hold) -> None:
+        rows = await self._conn.execute(
+            text("UPDATE zone_hold SET status = 'RELEASED' WHERE hold_id = :h AND status = 'SOLD' RETURNING zone_id, qty"),
+            {"h": hold.hold_id.value},
         )
         for zone_id, qty in sorted(rows.all(), key=lambda r: str(r.zone_id)):
             await self._conn.execute(

@@ -10,7 +10,7 @@ from ticketing_app.domain.money import Money
 from ticketing_app.domain.order import Order, OrderStatus, transition_order
 
 S = OrderStatus
-# Desde PENDING_PAYMENT (spec) y el pago tardío sobre una orden EXPIRED (D10 y tarea 10.7).
+# Desde PENDING_PAYMENT (spec), pago tardío sobre EXPIRED (D10) y reembolso confirmado desde PAID (ADR 008 rev. 2).
 VALID = {
     (S.PENDING_PAYMENT, S.PAID),
     (S.PENDING_PAYMENT, S.FAILED),
@@ -18,6 +18,7 @@ VALID = {
     (S.PENDING_PAYMENT, S.FAILED_LATE_PAYMENT),
     (S.EXPIRED, S.PAID),
     (S.EXPIRED, S.FAILED_LATE_PAYMENT),
+    (S.PAID, S.REFUNDED),
 }
 
 

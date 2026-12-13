@@ -2,6 +2,7 @@ import uuid
 from datetime import datetime, timedelta
 
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from ticketing_app.application.ports import (
@@ -16,7 +17,13 @@ from ticketing_app.domain.ids import HoldId, OrderId, SeatId, UserId, ZoneId
 from ticketing_app.domain.money import Money
 from ticketing_app.domain.order import Order, OrderStatus
 from ticketing_app.domain.payment_retry import MAX_ATTEMPTS
-from ticketing_app.domain.refund import Refund, RefundStatus
+from ticketing_app.domain.refund import (
+    Refund,
+    RefundAuditAction,
+    RefundAuditEntry,
+    RefundKind,
+    RefundStatus,
+)
 from ticketing_app.domain.ticket import Ticket
 
 
@@ -134,6 +141,20 @@ class PostgresOrderRepository(OrderRepository):
             {"until": until, "id": order_id.value},
         )
 
+    async def list_paid_by_event_batch(
+        self, event_id: uuid.UUID, *, after_order_id: uuid.UUID | None, limit: int
+    ) -> list[Order]:
+        rows = await self._conn.execute(
+            text(
+                "SELECT o.* FROM orders o JOIN hold h ON h.hold_id = o.hold_id "
+                "WHERE h.event_id = :e AND o.status = 'PAID' "
+                "AND (CAST(:after AS uuid) IS NULL OR o.order_id > CAST(:after AS uuid)) "
+                "ORDER BY o.order_id ASC LIMIT :limit"
+            ),
+            {"e": event_id, "after": after_order_id, "limit": limit},
+        )
+        return [_order(r) for r in rows.all()]
+
 
 class PostgresTicketRepository(TicketRepository):
     def __init__(self, conn: AsyncConnection):
@@ -144,7 +165,7 @@ class PostgresTicketRepository(TicketRepository):
             await self._conn.execute(
                 text("INSERT INTO ticket (ticket_id, order_id, seat_id, zone_id, status) VALUES (:t, :o, :s, :z, :st)"),
                 {"t": ticket.ticket_id, "o": ticket.order_id.value, "s": ticket.seat_id.value if ticket.seat_id else None,
-                 "z": ticket.zone_id.value if ticket.zone_id else None, "st": ticket.status},
+                 "z": ticket.zone_id.value if ticket.zone_id else None, "st": str(ticket.status)},
             )
 
     async def list_by_order(self, order_id: OrderId) -> list[Ticket]:
@@ -157,6 +178,43 @@ class PostgresTicketRepository(TicketRepository):
             for r in rows.all()
         ]
 
+    async def set_status_by_order(self, order_id: OrderId, status: str) -> None:
+        await self._conn.execute(
+            text("UPDATE ticket SET status = :st WHERE order_id = :o"),
+            {"st": str(status), "o": order_id.value},
+        )
+
+
+def _refund(row) -> Refund:
+    return Refund(
+        refund_id=row.refund_id,
+        order_id=OrderId(row.order_id),
+        payment_id=row.payment_id,
+        status=RefundStatus(row.status),
+        reason=row.reason or "",
+        kind=RefundKind(row.kind),
+        user_id=UserId(row.user_id) if row.user_id is not None else None,
+        event_id=row.event_id,
+        version=int(row.version),
+        created_at=row.created_at,
+        decided_by=UserId(row.decided_by) if row.decided_by is not None else None,
+        decided_at=row.decided_at,
+        decision_note=row.decision_note,
+    )
+
+
+def _audit(row) -> RefundAuditEntry:
+    return RefundAuditEntry(
+        audit_id=row.audit_id,
+        refund_id=row.refund_id,
+        order_id=OrderId(row.order_id),
+        actor_id=UserId(row.actor_id) if row.actor_id is not None else None,
+        actor_role=row.actor_role,
+        action=RefundAuditAction(row.action),
+        note=row.note,
+        created_at=row.created_at,
+    )
+
 
 class PostgresRefundRepository(RefundRepository):
     def __init__(self, conn: AsyncConnection, clock: Clock):
@@ -164,24 +222,131 @@ class PostgresRefundRepository(RefundRepository):
         self._clock = clock
 
     async def add(self, refund: Refund) -> bool:
-        inserted = await self._conn.execute(
-            text(
-                "INSERT INTO refund (refund_id, order_id, payment_id, status, reason, created_at) "
-                "VALUES (:r, :o, :p, :s, :why, :now) ON CONFLICT (refund_id) DO NOTHING RETURNING 1"
-            ),
-            {"r": refund.refund_id, "o": refund.order_id.value, "p": refund.payment_id, "s": refund.status.value,
-             "why": refund.reason, "now": self._clock.now()},
-        )
-        return inserted.first() is not None
+        try:
+            async with self._conn.begin_nested():
+                inserted = await self._conn.execute(
+                    text(
+                        "INSERT INTO refund (refund_id, order_id, payment_id, status, kind, user_id, event_id, "
+                        "reason, decided_by, decided_at, decision_note, version, created_at) "
+                        "VALUES (:r, :o, :p, :s, :k, :u, :e, :why, :db, :da, :dn, :v, :now) "
+                        "ON CONFLICT (refund_id) DO NOTHING RETURNING 1"
+                    ),
+                    {
+                        "r": refund.refund_id,
+                        "o": refund.order_id.value,
+                        "p": refund.payment_id,
+                        "s": refund.status.value,
+                        "k": refund.kind.value,
+                        "u": refund.user_id.value if refund.user_id is not None else None,
+                        "e": refund.event_id,
+                        "why": refund.reason,
+                        "db": refund.decided_by.value if refund.decided_by is not None else None,
+                        "da": refund.decided_at,
+                        "dn": refund.decision_note,
+                        "v": refund.version,
+                        "now": refund.created_at or self._clock.now(),
+                    },
+                )
+                return inserted.first() is not None
+        except IntegrityError as error:
+            if "uq_refund_active_order" in str(error.orig):
+                return False
+            raise
 
     async def get(self, refund_id: uuid.UUID) -> Refund | None:
         row = (await self._conn.execute(text("SELECT * FROM refund WHERE refund_id = :r"), {"r": refund_id})).first()
-        if row is None:
-            return None
-        return Refund(row.refund_id, OrderId(row.order_id), row.payment_id, RefundStatus(row.status), row.reason or "")
+        return _refund(row) if row is not None else None
 
-    async def save(self, refund: Refund) -> None:
-        await self._conn.execute(
-            text("UPDATE refund SET status = :s, reason = :why WHERE refund_id = :r"),
-            {"s": refund.status.value, "why": refund.reason, "r": refund.refund_id},
+    async def get_active_by_order(self, order_id: OrderId) -> Refund | None:
+        row = (
+            await self._conn.execute(
+                text(
+                    "SELECT * FROM refund WHERE order_id = :o "
+                    "AND status IN ('REQUESTED', 'REFUND_IN_PROGRESS') LIMIT 1"
+                ),
+                {"o": order_id.value},
+            )
+        ).first()
+        return _refund(row) if row is not None else None
+
+    async def list_refunds(
+        self,
+        *,
+        user_id: UserId | None,
+        status: RefundStatus | None,
+        page: int,
+        page_size: int,
+    ) -> tuple[list[Refund], int]:
+        params = {
+            "u": user_id.value if user_id is not None else None,
+            "s": status.value if status is not None else None,
+        }
+        where = (
+            "(CAST(:u AS uuid) IS NULL OR user_id = CAST(:u AS uuid)) "
+            "AND (CAST(:s AS text) IS NULL OR status = CAST(:s AS text))"
         )
+        total = await self._conn.scalar(text(f"SELECT count(*) FROM refund WHERE {where}"), params)
+        rows = await self._conn.execute(
+            text(
+                f"SELECT * FROM refund WHERE {where} "
+                "ORDER BY created_at DESC, refund_id DESC LIMIT :limit OFFSET :offset"
+            ),
+            {**params, "limit": page_size, "offset": (page - 1) * page_size},
+        )
+        return [_refund(r) for r in rows.all()], int(total)
+
+    async def save(self, refund: Refund, expected_version: int | None = None) -> None:
+        params = {
+            "s": refund.status.value,
+            "k": refund.kind.value,
+            "why": refund.reason,
+            "db": refund.decided_by.value if refund.decided_by is not None else None,
+            "da": refund.decided_at,
+            "dn": refund.decision_note,
+            "v": refund.version,
+            "r": refund.refund_id,
+        }
+        if expected_version is not None:
+            result = await self._conn.execute(
+                text(
+                    "UPDATE refund SET status = :s, kind = :k, reason = :why, decided_by = :db, "
+                    "decided_at = :da, decision_note = :dn, version = :v "
+                    "WHERE refund_id = :r AND version = :expected"
+                ),
+                {**params, "expected": expected_version},
+            )
+        else:
+            result = await self._conn.execute(
+                text(
+                    "UPDATE refund SET status = :s, kind = :k, reason = :why, decided_by = :db, "
+                    "decided_at = :da, decision_note = :dn, version = :v WHERE refund_id = :r"
+                ),
+                params,
+            )
+        if result.rowcount != 1:
+            raise StaleVersion()
+
+    async def add_audit(self, entry: RefundAuditEntry) -> None:
+        await self._conn.execute(
+            text(
+                "INSERT INTO refund_audit_log (audit_id, refund_id, order_id, actor_id, actor_role, "
+                "action, note, created_at) VALUES (:id, :r, :o, :aid, :role, :act, :note, :now)"
+            ),
+            {
+                "id": entry.audit_id,
+                "r": entry.refund_id,
+                "o": entry.order_id.value,
+                "aid": entry.actor_id.value if entry.actor_id is not None else None,
+                "role": entry.actor_role,
+                "act": entry.action.value,
+                "note": entry.note,
+                "now": entry.created_at,
+            },
+        )
+
+    async def list_audit(self, refund_id: uuid.UUID) -> list[RefundAuditEntry]:
+        rows = await self._conn.execute(
+            text("SELECT * FROM refund_audit_log WHERE refund_id = :r ORDER BY created_at ASC, audit_id ASC"),
+            {"r": refund_id},
+        )
+        return [_audit(r) for r in rows.all()]

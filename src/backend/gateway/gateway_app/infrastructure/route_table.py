@@ -4,6 +4,7 @@ ALL_AUTHENTICATED_ROLES = frozenset({"admin", "event_owner", "client"})
 EVENT_MANAGERS = frozenset({"admin", "event_owner"})
 ADMIN_ONLY = frozenset({"admin"})
 CLIENT_ONLY = frozenset({"client"})
+CLIENT_OR_ADMIN = frozenset({"client", "admin"})
 
 # Tabla declarativa de rutas del API Gateway (denegación por defecto).
 # Otros changes (ej. 02-catalog-events) solo agregan filas aquí y su URL en IdentityProxy/UpstreamProxy.
@@ -48,6 +49,12 @@ ROUTE_TABLE: tuple[RoutePolicy, ...] = (
     RoutePolicy(method="POST", template="/orders", allowed_roles=CLIENT_ONLY, upstream="ticketing"),
     RoutePolicy(method="GET", template="/orders", allowed_roles=CLIENT_ONLY, upstream="ticketing"),
     RoutePolicy(method="GET", template="/orders/{order_id}", allowed_roles=CLIENT_ONLY, upstream="ticketing"),
+    # Devoluciones con aprobación administrativa (11-refunds-saga, ADR 008 rev. 2)
+    RoutePolicy(method="POST", template="/refunds", allowed_roles=CLIENT_ONLY, upstream="ticketing"),
+    RoutePolicy(method="GET", template="/refunds", allowed_roles=CLIENT_OR_ADMIN, upstream="ticketing"),
+    RoutePolicy(method="GET", template="/refunds/{refund_id}", allowed_roles=CLIENT_OR_ADMIN, upstream="ticketing"),
+    RoutePolicy(method="POST", template="/refunds/{refund_id}/approve", allowed_roles=ADMIN_ONLY, upstream="ticketing"),
+    RoutePolicy(method="POST", template="/refunds/{refund_id}/reject", allowed_roles=ADMIN_ONLY, upstream="ticketing"),
     # Disponibilidad informativa (06-catalog-ticketing-relay): pública y de Ticketing. El matcheo es por segmentos, así
     # que no choca con /events/{event_id} ni /events/{event_id}/sections, que siguen en Catalog.
     RoutePolicy(method="GET", template="/events/{event_id}/availability", public=True, upstream="ticketing"),

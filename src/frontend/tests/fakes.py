@@ -78,6 +78,14 @@ class FakeGateway(GatewayPort):
     def get_order(self, order_id):
         return self._call("get_order", order_id=order_id)
 
+    def create_refund(self, order_id, reason, idempotency_key):
+        return self._call("create_refund", order_id=order_id, reason=reason, idempotency_key=idempotency_key)
+
+    def list_refunds(self, status=None, page=1, page_size=20):
+        if "list_refunds" not in self.responses:
+            return {"items": [], "total": 0, "page": page, "page_size": page_size}
+        return self._call("list_refunds", status=status, page=page, page_size=page_size)
+
     def get_recommendations(self, q=None, limit=5):
         if "get_recommendations" not in self.responses:
             return {"items": [], "personalized": False, "degraded": False, "strategy": "popularity"}

@@ -19,9 +19,9 @@
 
 | Rol | Qué puede hacer | Dónde se usa |
 | :--- | :--- | :--- |
-| `client` | Explorar el catálogo, retener entradas (*hold* de 10 min), confirmar la orden con `Idempotency-Key` y seguir el estado del pago | Demo web y API |
+| `client` | Explorar el catálogo, retener entradas (*hold* de 10 min), confirmar la orden con `Idempotency-Key`, seguir el pago y solicitar devoluciones | Demo web y API |
 | `event_owner` | Crear eventos, definir secciones numeradas o generales, publicar y cancelar eventos | Demo web (panel del organizador) y API |
-| `admin` | Gestionar usuarios (cambio de rol y estado) y acceder a los endpoints administrativos | Solo API (la demo web no lo soporta) |
+| `admin` | Gestionar usuarios (cambio de rol y estado), aprobar/rechazar devoluciones y acceder a los endpoints administrativos | Solo API (la demo web no lo soporta) |
 
 ### Desafíos que resuelve la Etapa I
 
@@ -146,7 +146,12 @@ bash scripts/e2e_checkout.sh
 
 # Git Bash en Windows
 MSYS_NO_PATHCONV=1 bash scripts/e2e_checkout.sh
+
+# Flujo E2E de devoluciones (ADR 008 rev. 2): compra -> solicitud -> aprobación admin -> Saga COMPLETED -> recompra del asiento
+bash scripts/e2e_refund.sh
 ```
+
+También hay colecciones HTTP ejecutables en [`bruno/`](./bruno/) (`01-auth-gateway`, `02-catalog-events` y `03-refunds`).
 
 **Eventos de Catalog hacia Ticketing (operación).** Al publicar un evento, Catalog lo registra en `catalog.outbox` y su relay lo
 envía a RabbitMQ; Ticketing lo proyecta y queda vendible en segundos (contrato en el [ADR 014](./docs/adr/014-Contrato%20de%20eventos%20de%20Catalog%20y%20su%20consumo.md)).
@@ -288,7 +293,7 @@ Todos los servicios (`web`, `gateway`, `identity`, `catalog`, `ticketing`, `paym
 | # | Requisito | Estado | Evidencia |
 | :-: | :--- | :-: | :--- |
 | 1 | `CONTRIBUTE.md` con flujo de trabajo (feature branch, tests, CI) | ✅ | [`CONTRIBUTE.md`](./CONTRIBUTE.md) · [`.github/workflows/pr-pipeline.yml`](./.github/workflows/pr-pipeline.yml) |
-| 2 | Changes archivados con specs, design y tasks | ✅ | 12 changes en [`openspec/changes/archive/`](./openspec/changes/archive/), cada uno con `proposal.md`, `specs/`, `design.md` y `tasks.md` |
+| 2 | Changes archivados con specs, design y tasks | ✅ | 13 changes en [`openspec/changes/archive/`](./openspec/changes/archive/), cada uno con `proposal.md`, `specs/`, `design.md` y `tasks.md` |
 | 3 | Mockups, APIs funcionales y tests de unidad | ✅ | Mockups: [`docs/mockups/`](./docs/mockups/E1-byteticket-mockups.md) · APIs: [`docs/api/`](./docs/api/README.md), [`bruno/`](./bruno/) y `scripts/e2e_checkout.sh` · Demo: [`src/frontend/`](./src/frontend/) · Tests: `src/backend/tests/` y `src/frontend/tests/` (se corren con `scripts/test.sh` o `scripts\test.bat`) |
 | 4 | Bitácora de documentación | ✅ | [`docs/bitacora.md`](./docs/bitacora.md) |
 
@@ -298,7 +303,7 @@ Todos los servicios (`web`, `gateway`, `identity`, `catalog`, `ticketing`, `paym
 | :--- | :--- | :--- |
 | **Flujo de trabajo y CI** | [`CONTRIBUTE.md`](./CONTRIBUTE.md) | Metodología SDD, ramas protegidas, sistema de carriles (*Lanes*), Conventional Commits, política de IA y pipeline CI/CD. |
 | **Bitácora de documentación** | [`docs/bitacora.md`](./docs/bitacora.md) | Registro cronológico completo de decisiones, setup, trazabilidad de ADRs, rondas de desarrollo e hitos de la Etapa I. |
-| **Changes archivados (OpenSpec)** | [`openspec/changes/archive/`](./openspec/changes/archive/) | Los 12 *changes* cerrados con `proposal.md`, `design.md`, `tasks.md` y `specs/`: `00-project-bootstrap`, `01-auth-gateway`, `02-catalog-events`, `03-ticketing-checkout`, `04-web`, `05-docker-reproducible`, `06-catalog-ticketing-relay`, `07-cache-multicapa`, `08-recommendations-service`, `09-observability-logs-dashboard`, `10-search-multicriterio` y `15-gateway-connection-pool`. |
+| **Changes archivados (OpenSpec)** | [`openspec/changes/archive/`](./openspec/changes/archive/) | Los 13 *changes* cerrados con `proposal.md`, `design.md`, `tasks.md` y `specs/`: `00-project-bootstrap`, `01-auth-gateway`, `02-catalog-events`, `03-ticketing-checkout`, `04-web`, `05-docker-reproducible`, `06-catalog-ticketing-relay`, `07-cache-multicapa`, `08-recommendations-service`, `09-observability-logs-dashboard`, `10-search-multicriterio`, `12-virtual-waiting-room` y `15-gateway-connection-pool`. |
 | **Especificaciones vigentes** | [`openspec/specs/`](./openspec/specs/) | 25 capacidades (*capabilities*) consolidadas en sintaxis EARS y escenarios Given-When-Then. |
 | **Decisiones de Arquitectura (ADRs)** | [`docs/adr/`](./docs/adr/) | 14 ADRs cubriendo microservicios, prevención de doble venta, cola virtual, caché, observabilidad (005 y 013), búsqueda, recomendación RAG (007 rev. 2), devoluciones, pagos/saga, auth, inventario, RNFs y contrato de eventos de Catalog (014). |
 | **APIs y Contratos OpenAPI** | [`docs/api/README.md`](./docs/api/README.md) · [`bruno/`](./bruno/) | Los 5 contratos OpenAPI centralizados (`identity`, `catalog`, `ticketing`, `payments`, `recommendation`) validados en CI + colecciones ejecutables de Bruno y script E2E. |
@@ -361,6 +366,7 @@ El desarrollo se rige por **Spec-Driven Development (SDD)** con [OpenSpec](https
 | 08 | [`2026-12-12-08-recommendations-service`](./openspec/changes/archive/2026-12-12-08-recommendations-service/) | II | `recommendation-engine` |
 | 09 | [`2026-12-12-09-observability-logs-dashboard`](./openspec/changes/archive/2026-12-12-09-observability-logs-dashboard/) | II | `observability-stack` (nueva); `local-environment` (ampliada) |
 | 10 | [`2026-12-13-10-search-multicriterio`](./openspec/changes/archive/2026-12-13-10-search-multicriterio/) | III | `catalog-event-search`, `catalog-search-cache` (nuevas); `gateway-rbac` (ampliada) |
+| 12 | [`2026-12-13-12-virtual-waiting-room`](./openspec/changes/archive/2026-12-13-12-virtual-waiting-room/) | III | `waiting-room-queue`, `waiting-room-admission`, `ticketing-admission-control` (nuevas); `catalog-events`, `catalog-event-relay`, `gateway-rbac` (ampliadas) |
 | 15 | [`2026-12-13-15-gateway-connection-pool`](./openspec/changes/archive/2026-12-13-15-gateway-connection-pool/) | III | `gateway-upstream-pooling` (nueva) |
 
 ---
@@ -444,7 +450,7 @@ UNLP-Tp-Topicos-2/
 ├── .github/
 │   ├── CODEOWNERS                 # Revisores: @jgelvez y @MAF1984
 │   └── workflows/pr-pipeline.yml  # CI: lint, OpenAPI, tests, Sonar y Gemini
-├── bruno/                         # Colecciones HTTP ejecutables (auth y catálogo)
+├── bruno/                         # Colecciones HTTP ejecutables (auth, catálogo y devoluciones)
 ├── docker/
 │   ├── init-db/                   # Esquemas y roles por servicio
 │   ├── observability/             # Loki, Alloy, Prometheus y dashboards de Grafana
@@ -458,9 +464,9 @@ UNLP-Tp-Topicos-2/
 │   └── bitacora.md                # Bitácora del proyecto (Etapas I y II)
 ├── openspec/
 │   ├── config.yaml                # Contexto y reglas SDD
-│   ├── changes/archive/           # 12 changes archivados
+│   ├── changes/archive/           # 13 changes archivados
 │   └── specs/                     # 25 specs vigentes
-├── scripts/                       # setup, test, reset, seed_demo (.sh/.bat), e2e_checkout.sh, ci/
+├── scripts/                       # setup, test, reset, seed_demo (.sh/.bat), e2e_checkout.sh, e2e_refund.sh, ci/
 ├── src/
 │   ├── backend/                   # gateway, identity, catalog, ticketing, payments, recommendation, e2e y tests
 │   └── frontend/                  # ByteTicket (Flask + HTMX) y sus tests
@@ -494,7 +500,7 @@ UNLP-Tp-Topicos-2/
   - ✅ Relay de eventos de Catalog a Ticketing y disponibilidad en tiempo real (ADR 014, `06-catalog-ticketing-relay`).
   - ✅ Estrategia de caché multicapa Look-Aside en Redis con invalidación reactiva (`07-cache-multicapa`, ADR 004).
   - ✅ Motor de recomendaciones semánticas con RAG vectorial híbrido + perfil de compras + LLM con salida estructurada y degradación a top-k (`08-recommendations-service`, ADR 007 rev. 2).
-- 🚧 **Etapa III — Escalabilidad y Resiliencia:** ✅ búsqueda multicriterio FTS (`10-search-multicriterio`, ADR 006) y ✅ sala de espera virtual FIFO con tokens de admisión (`12-virtual-waiting-room`, ADR 003 rev. 3); pendientes: devoluciones con saga (ADR 008), asistente conversacional opcional (`10-assistant-agent`), frontend definitivo y stress test (ADR 012).
+- 🚧 **Etapa III — Escalabilidad y Resiliencia:** ✅ búsqueda multicriterio FTS (`10-search-multicriterio`, ADR 006), ✅ sala de espera virtual FIFO con tokens de admisión (`12-virtual-waiting-room`, ADR 003 rev. 3) y ✅ devoluciones con aprobación administrativa, auditoría y Saga (`11-refunds-saga`, ADR 008 rev. 2); pendientes: asistente conversacional opcional (`10-assistant-agent`), frontend definitivo y stress test (ADR 012).
 
 ---
 
