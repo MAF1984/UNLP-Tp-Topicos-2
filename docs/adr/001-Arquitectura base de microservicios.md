@@ -22,7 +22,7 @@
 | Catalog | Eventos, venues/participantes embebidos, publicación, definición de secciones (`NUMBERED`/`GENERAL`), mapa de asientos y outbox de catálogo (`02-catalog-events`, ADR 011 rev. 2) | I |
 | Ticketing | Estado transaccional de ventas: `seat_allocation`, `zone_hold`, órdenes, tickets y devoluciones. Un único límite transaccional para el camino crítico (ADR 002, 011 rev. 2) | I |
 | Payments | Integración con la pasarela, webhooks, reembolsos (ADR 009) | I |
-| Waiting Room | Cola virtual y admisión (ADR 003) | III |
+| Waiting Room | Cola virtual y admisión (ADR 003 rev. 3, implementado en `12-virtual-waiting-room`; su estado vive en `redis-queue`, sin base de datos) | III |
 | Search / Recommendation | Búsqueda e índices, recomendaciones (ADR 006, 007) | II–III |
 
 Se agrega un API Gateway (autenticación, rate limiting, ruteo, bitácora). No se crea un servicio de reportes: la v1 lo mencionaba sin que exista un requisito; si hiciera falta, se resuelve con una réplica de lectura o una proyección.

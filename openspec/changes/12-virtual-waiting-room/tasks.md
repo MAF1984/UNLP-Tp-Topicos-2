@@ -39,10 +39,10 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose --profile test run 
 
 ## 7. Verificación de integración y documentación
 
-- [ ] 7.1 Prueba de apertura simulada (`src/backend/e2e/waiting_room_smoke.py`) con 1.000 usuarios virtuales contra el stack real: las admisiones no superan N por segundo ni K activos, el orden es FIFO, quien no pasa por la cola recibe 403 `ADMISSION_REQUIRED`, otro evento sin cola mantiene su latencia (p95 de `POST /holds` menor a 400 ms) y un evento con `requires_queue = false` compra igual; medir y registrar los números.
-- [ ] 7.2 Prueba de degradación y de recuperación con el stack real: con `redis-queue` detenido el `join` responde 503 `QUEUE_UNAVAILABLE`, quien ya tenía token compra y los eventos sin cola no se ven afectados; al volver `redis-queue` la fila continúa; correr `scripts/e2e_checkout.sh` para confirmar que los 5 recorridos y la verificación de seguridad siguen pasando.
-- [ ] 7.3 Revisar que el ADR 003 (rev. 3, ya redactado en el propose con el alcance recortado y su motivo) coincide con lo implementado y ajustarlo si algo cambió; actualizar ADR 001 (estado del servicio) y el README (variables `WR_*`, cómo ver la cola con `redis-cli` y cómo activar `requires_queue`).
-- [ ] 7.4 Ejecutar `ruff`, `lint-imports`, los `openapi-spec-validator` y la suite completa con cobertura sin filtrar la salida; verificar que todo está en verde y que la cobertura del código nuevo cumple el umbral del proyecto.
+- [x] 7.1 Prueba de apertura simulada (`src/backend/e2e/waiting_room_smoke.py`) con 1.000 usuarios virtuales contra el stack real: las admisiones no superan N por segundo ni K activos, el orden es FIFO, quien no pasa por la cola recibe 403 `ADMISSION_REQUIRED`, otro evento sin cola mantiene su latencia (p95 de `POST /holds` menor a 400 ms) y un evento con `requires_queue = false` compra igual; medir y registrar los números.
+- [x] 7.2 Prueba de degradación y de recuperación con el stack real: con `redis-queue` detenido el `join` responde 503 `QUEUE_UNAVAILABLE`, quien ya tenía token compra y los eventos sin cola no se ven afectados; al volver `redis-queue` la fila continúa; correr `scripts/e2e_checkout.sh` para confirmar que los 5 recorridos y la verificación de seguridad siguen pasando.
+- [x] 7.3 Revisar que el ADR 003 (rev. 3, ya redactado en el propose con el alcance recortado y su motivo) coincide con lo implementado y ajustarlo si algo cambió; actualizar ADR 001 (estado del servicio) y el README (variables `WR_*`, cómo ver la cola con `redis-cli` y cómo activar `requires_queue`).
+- [x] 7.4 Ejecutar `ruff`, `lint-imports`, los `openapi-spec-validator` y la suite completa con cobertura sin filtrar la salida; verificar que todo está en verde y que la cobertura del código nuevo cumple el umbral del proyecto.
 
 ## Workflow follow-up
 

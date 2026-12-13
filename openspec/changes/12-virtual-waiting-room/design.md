@@ -53,7 +53,7 @@ Las llaves llevan `{evt}` como *hash tag* para que todas las operaciones de un e
 
 ### D4. Controlador de admisión
 
-Una tarea en segundo plano por instancia cada 1 s, con un candado `SET NX PX` por evento (`wr:{evt}:lock`) para que solo una instancia admita por ciclo, más un script Lua que hace todo atómico:
+Una tarea en segundo plano por instancia cada 1 s. Un único script Lua por evento hace todo atómico, incluida una ventana mínima entre ciclos (`cycle_ms`, 900 ms, guardada en `wr:{evt}:cycle`): si varias instancias lo llaman a la vez, solo una admite y las demás no hacen nada, así N vale por evento y no por instancia. El script:
 
 1. quita de `queue` a quienes tienen `seen` anterior a 60 s;
 2. quita de `active` a quienes vencieron;
@@ -175,7 +175,7 @@ sequenceDiagram
 - **[El ADR 003 no coincide con el código]** → se corrige en la rev. 3 (el token opcional no existía) y se registra qué se simplifica; no cambia el contrato para los eventos sin cola.
 - **[Cupos que no se liberan por abandono]** → el tope K se libera por vencimiento (10 min); si resulta caro, Ticketing agrega eventos de hold liberado en un change posterior.
 - **[Redis como punto único de la cola]** → AOF `everysec` (se puede perder hasta 1 s de ingresos si el contenedor muere) y *fail closed* documentado; las compras ya admitidas no se ven afectadas.
-- **[Desfase de relojes en los tokens]** → `exp` con tolerancia de 30 s (*leeway*, igual que Identity) y el controlador usa el reloj de Redis (`TIME`) para los vencimientos.
+- **[Desfase de relojes en los tokens]** → `exp` con tolerancia de 30 s (*leeway*, igual que Identity). Los vencimientos del controlador usan el reloj de la instancia que ejecuta el ciclo (los contenedores comparten el reloj del host); un desfase mayor que la ventana de ciclo se corregiría pasando a `TIME` de Redis dentro del script.
 - **[Polling en lugar de SSE]** → más solicitudes por usuario; se acotan con `poll_after_ms` creciente, *jitter* y el límite de 1 consulta por segundo. SSE exige un proxy con *streaming* en el Gateway (change posterior).
 - **[Sin orden aleatorio previo a la apertura]** → el catálogo no tiene hora de apertura de ventas distinta de la publicación; quien llega primero queda primero.
 - **[Bots]** → una posición por usuario autenticado y el límite de consultas no los eliminan; CAPTCHA y límites por IP quedan fuera.

@@ -9,10 +9,10 @@ import aio_pika
 from waiting_room_app.application.event_handlers import CatalogEventsHandler, OrderEventsHandler
 from waiting_room_app.infrastructure.messaging.rabbitmq_consumer import RabbitMQConsumer
 from waiting_room_app.infrastructure.messaging.rabbitmq_topology import (
-    ALL_SPECS,
     CATALOG_EVENTS_SPEC,
     DEFAULT_EXCHANGE,
     TICKETING_EVENTS_SPEC,
+    ConsumerSpec,
     declare_topology,
 )
 
@@ -27,8 +27,12 @@ class MessagingWorkers:
         order_handler: OrderEventsHandler,
         *,
         retry_s: float = 5.0,
+        exchange: str = DEFAULT_EXCHANGE,
+        catalog_spec: ConsumerSpec = CATALOG_EVENTS_SPEC,
+        order_spec: ConsumerSpec = TICKETING_EVENTS_SPEC,
     ) -> None:
         self._amqp_url = amqp_url
+        self._exchange, self._catalog_spec, self._order_spec = exchange, catalog_spec, order_spec
         self._catalog = catalog_handler
         self._orders = order_handler
         self._retry_s = retry_s
@@ -47,10 +51,10 @@ class MessagingWorkers:
             try:
                 self._connection = await aio_pika.connect_robust(self._amqp_url)
                 channel = await self._connection.channel()
-                await declare_topology(channel, DEFAULT_EXCHANGE, ALL_SPECS)
+                await declare_topology(channel, self._exchange, [self._catalog_spec, self._order_spec])
                 self._consumers = [
-                    RabbitMQConsumer(channel, CATALOG_EVENTS_SPEC, self._on_catalog),
-                    RabbitMQConsumer(channel, TICKETING_EVENTS_SPEC, self._on_order),
+                    RabbitMQConsumer(channel, self._catalog_spec, self._on_catalog),
+                    RabbitMQConsumer(channel, self._order_spec, self._on_order),
                 ]
                 for consumer in self._consumers:
                     await consumer.start()

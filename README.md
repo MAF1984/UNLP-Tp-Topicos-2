@@ -183,6 +183,28 @@ envía a RabbitMQ; Ticketing lo proyecta y queda vendible en segundos (contrato 
 - **Inspeccionarla:** `docker compose exec redis-cache redis-cli --scan --pattern 'catalog:*'`.
 - **Redis caído:** las lecturas responden desde PostgreSQL, sin errores 5xx.
 
+**Sala de espera virtual (Etapa III, ADR 003 rev. 3).** Un evento con `requires_queue = true` obliga a pasar por una cola FIFO antes de
+comprar: el cliente entra con `POST /waiting-room/events/{id}/join`, consulta `GET .../position` (cada consulta es su *heartbeat*; sin señal
+durante 60 s pierde el lugar) y, al ser admitido, recibe un `admission_token` (ES256, 10 min, ligado a su usuario y al evento) que debe enviar
+en `X-Admission-Token` a `POST /holds`; sin él, 403 `ADMISSION_REQUIRED`. Los eventos sin cola no cambian.
+
+| Variable | Servicio | Por defecto | Efecto |
+| :--- | :--- | :--- | :--- |
+| `WR_ADMIT_PER_SECOND` | `waiting-room` | `10` | N: admisiones por segundo y por evento |
+| `WR_MAX_ACTIVE` | `waiting-room` | `100` | K: compradores activos a la vez por evento (se libera al pagar, fallar la orden o vencer el token) |
+| `WR_TOKEN_TTL_S` / `WR_PRESENCE_TIMEOUT_S` | `waiting-room` | `600` / `60` | Vida del token y tiempo sin consultar antes de perder la posición |
+| `WR_SIGNING_KEY_PEM` / `WR_SIGNING_KEY_ID` | `waiting-room` | vacío / `wr-key-1` | Clave ES256 de firma; con `WR_ALLOW_EPHEMERAL_KEY=true` (solo desarrollo) se genera una por arranque |
+| `WR_JWKS_URL` | `ticketing` | `http://waiting-room:8004/.well-known/jwks.json` | De dónde toma las claves para validar el token, sin llamar al Waiting Room por solicitud |
+| `QUEUE_MAXMEMORY` | `redis-queue` | `256mb` | Memoria de la cola (`noeviction`: una posición nunca se expulsa) |
+
+- **Activar la cola de un evento:** `PATCH /events/{id}` con `{"requires_queue": true}` (owner o admin); viaja en `catalog.event.updated.v1`.
+- **Ver la cola:** `docker compose exec redis-queue redis-cli --scan --pattern 'wr:*'` y `ZCARD 'wr:{<event_id>}:queue'`; métricas
+  `waiting_room_queue_length`, `waiting_room_active` y `waiting_room_admitted_total` en `GET /metrics` del servicio.
+- **`redis-queue` caído:** `join` y `position` responden 503 `QUEUE_UNAVAILABLE` (*fail closed*) solo en eventos con cola; quien ya tiene token
+  sigue comprando y los demás eventos no se ven afectados. Al volver, el servicio se recupera solo.
+- **Verificarla:** `bash scripts/e2e_waiting_room.sh [usuarios]` (1.000 por defecto) corre la apertura simulada y la degradación.
+- **Alcance:** *polling* en lugar de SSE, sin CAPTCHA, sin límite por IP, sin orden aleatorio previo y con N y K fijos; el ADR 003 rev. 3 explica el motivo de cada recorte.
+
 Para explorar y probar las APIs de forma interactiva también se incluyen colecciones ejecutables en [`bruno/01-auth-gateway/`](./bruno/01-auth-gateway/) y [`bruno/02-catalog-events/`](./bruno/02-catalog-events/).
 
 ---
@@ -202,6 +224,7 @@ Para explorar y probar las APIs de forma interactiva también se incluyen colecc
 | `identity` | FastAPI · SQLAlchemy 2 | interno (`8001`) | Registro, login, emisión de tokens ES256, JWKS y gestión de roles |
 | `catalog` | FastAPI · SQLAlchemy 2 | interno (`8002`) | Ciclo de vida de eventos (`DRAFT` → `PUBLISHED` → `CANCELLED`), asientos y zonas; publica sus eventos en RabbitMQ (relay del outbox) |
 | `ticketing` | FastAPI · SQLAlchemy 2 | interno (`8000`) | Holds temporales (10 min), órdenes idempotentes, prevención de doble venta y Outbox |
+| `waiting-room` / `redis-queue` | FastAPI · Redis 7 (AOF, `noeviction`) | interno (`8004`) | Sala de espera virtual FIFO por evento y emisión de tokens de admisión (ADR 003 rev. 3); la cola vive en su propia instancia Redis |
 | `payments` | FastAPI · SQLAlchemy 2 | interno (`8000`) | Procesamiento asíncrono de pagos simulados (`MOCK_GATEWAY_BEHAVIOR`) y compensaciones |
 | `grafana` / `loki` / `alloy` / `prometheus` | Grafana 11.4 · Loki 3.3 · Alloy 1.6 · Prometheus 3.2 | `3000` (resto interno) | Agregación de logs JSON, métricas `/metrics` y dashboards pre-provisionados (ADR 013) |
 | `db-roles` | PostgreSQL 16 (one-shot) | — | Aplica de forma idempotente los roles aislados por esquema en cada arranque |
@@ -266,7 +289,7 @@ Leyenda: ✅ implementado · 🟡 parcial · 🔜 planificado.
 | Pagos y consistencia distribuida | 009 | I y III | 🟡 | Saga, Outbox/Inbox y pasarela simulada (spec `ticketing-checkout-saga`, `scripts/e2e_checkout.sh`); reembolsos y conciliación en la Etapa III |
 | Estrategias de caché | 004 | II | 🔜 | Ver [Roadmap](#-roadmap-del-proyecto) |
 | Sistema de recomendación | 007 (rev. 2) | II | ✅ | Spec `recommendation-engine` · microservicio `recommendation` (`:8003`, esquema `reco`), RAG vectorial + perfil + LLM, anti-alucinación, Circuit Breaker, opt-out e integración en Gateway y ByteTicket |
-| Soportar eventos masivos (colas de venta) | 003 | III | 🔜 | Ver [Roadmap](#-roadmap-del-proyecto) |
+| Soportar eventos masivos (colas de venta) | 003 (rev. 3) | III | ✅ | Specs `waiting-room-queue`, `waiting-room-admission` y `ticketing-admission-control` · microservicio `waiting-room` (`:8004`) · `scripts/e2e_waiting_room.sh` |
 | Gestionar devoluciones | 008, 009 | III | 🔜 | ADR 008 en estado *Propuesto* |
 | Búsquedas por múltiples criterios | 006 | III | 🔜 | Ver [Roadmap](#-roadmap-del-proyecto) |
 | Stress test y requisitos no funcionales | 012 | I y III | 🟡 | RNFs declarados en el ADR 012 (*Propuesto*); la validación con *stress test* es de la Etapa III |
@@ -437,7 +460,7 @@ UNLP-Tp-Topicos-2/
   - ✅ Relay de eventos de Catalog a Ticketing y disponibilidad en tiempo real (ADR 014, `06-catalog-ticketing-relay`).
   - 🚧 Estrategia de caché multicapa Look-Aside en Redis con invalidación reactiva (`07-cache-multicapa`, ADR 004).
   - ✅ Motor de recomendaciones semánticas con RAG vectorial híbrido + perfil de compras + LLM con salida estructurada y degradación a top-k (`08-recommendations-service`, ADR 007 rev. 2).
-- 🔜 **Etapa III — Escalabilidad y Resiliencia:** Sala de espera virtual FIFO (ADR 003), devoluciones con saga (ADR 008), búsqueda multicriterio FTS (ADR 006), asistente conversacional opcional (`10-assistant-agent`), frontend definitivo y stress test (ADR 012).
+- 🔜 **Etapa III — Escalabilidad y Resiliencia:** ✅ sala de espera virtual FIFO con tokens de admisión (`12-virtual-waiting-room`, ADR 003 rev. 3); pendientes: devoluciones con saga (ADR 008), búsqueda multicriterio FTS (ADR 006), asistente conversacional opcional (`10-assistant-agent`), frontend definitivo y stress test (ADR 012).
 
 ---
 
