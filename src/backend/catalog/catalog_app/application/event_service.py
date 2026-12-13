@@ -86,11 +86,11 @@ def _event_snapshot(event: Event) -> dict:
 
 
 def _event_detail(event: Event) -> dict:
-    """Campos de detalle de `published` y `updated` (aditivos en v1): descripción y ciudad de la sede."""
-    return {"description": event.description, "venue_city": event.venue.city}
+    """Campos de detalle de `published` y `updated` (aditivos en v1): descripción, sede y `requires_queue`."""
+    return {"description": event.description, "venue_city": event.venue.city, "requires_queue": event.requires_queue}
 
 
-_UPDATABLE_FIELDS = ("title", "description", "category", "participants")
+_UPDATABLE_FIELDS = ("title", "description", "category", "participants", "requires_queue")
 
 
 def _editable_values(event: Event) -> dict:
@@ -99,6 +99,7 @@ def _editable_values(event: Event) -> dict:
         "description": event.description,
         "category": event.category,
         "participants": [(p.name, p.role) for p in event.participants],
+        "requires_queue": event.requires_queue,
     }
 
 
@@ -127,6 +128,7 @@ class EventService:
         ends_at: datetime,
         venue: VenueData,
         participants: list[ParticipantData] | None = None,
+        requires_queue: bool = False,
     ) -> Event:
         _require_manager_role(actor)
         clean_title = title.strip()
@@ -160,6 +162,7 @@ class EventService:
             ends_at=ends_utc,
             venue=clean_venue,
             participants=clean_participants,
+            requires_queue=requires_queue,
             created_at=now,
             updated_at=now,
         )
@@ -177,6 +180,7 @@ class EventService:
         ends_at: datetime | None = None,
         venue: VenueData | None = None,
         participants: list[ParticipantData] | None = None,
+        requires_queue: bool | None = None,
         trace_id: str | None = None,
     ) -> Event:
         _require_manager_role(actor)
@@ -231,6 +235,8 @@ class EventService:
             event.venue = _validate_venue(venue)
         if participants is not None:
             event.participants = _validate_participants(participants)
+        if requires_queue is not None:
+            event.requires_queue = requires_queue
 
         event.updated_at = now
         updated = await self._event_repo.update(event)

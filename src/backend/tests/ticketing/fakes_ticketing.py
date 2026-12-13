@@ -33,6 +33,7 @@ from ticketing_app.application.ports import (
     OutboxMessage,
     PaymentsClient,
     PriceQuote,
+    QueueFlagStatus,
     RefundRepository,
     SeatInventory,
     TicketRepository,
@@ -59,7 +60,7 @@ IDEMPOTENCY_LOCK = timedelta(seconds=30)
 IDEMPOTENCY_RETENTION = timedelta(hours=24)
 _STATE = (
     "holds", "orders", "refunds", "tickets", "idempotency", "outbox", "outbox_messages", "inbox", "seat_known", "seat_active", "zone_capacity",
-    "zone_available", "zone_price", "event_sales", "zone_capacity_at", "order_created",
+    "zone_available", "zone_price", "event_sales", "zone_capacity_at", "order_created", "queue_flag_at",
 )
 
 
@@ -91,6 +92,7 @@ class InMemoryDb:
         self.zone_price: dict[ZoneId, int] = {}
         self.event_sales: dict[uuid.UUID, EventSale] = {}
         self.zone_capacity_at: dict[ZoneId, datetime] = {}
+        self.queue_flag_at: dict[uuid.UUID, datetime] = {}
         self.order_created: dict[OrderId, datetime] = {}
         self.transactions_open = 0
 
@@ -447,8 +449,21 @@ class FakeCatalogProjection(CatalogProjection):
         current = self._db.event_sales.get(event_id)
         if current is not None and current.last_event_at >= occurred_at:
             return False
-        self._db.event_sales[event_id] = EventSale(event_id, status, occurred_at)
+        self._db.event_sales[event_id] = EventSale(
+            event_id, status, occurred_at, requires_queue=current.requires_queue if current else False
+        )
         return True
+
+    async def set_requires_queue(self, event_id: uuid.UUID, requires_queue: bool, occurred_at: datetime) -> QueueFlagStatus:
+        sale = self._db.event_sales.get(event_id)
+        if sale is None:
+            return QueueFlagStatus.NOT_PROJECTED
+        last = self._db.queue_flag_at.get(event_id)
+        if last is not None and last >= occurred_at:
+            return QueueFlagStatus.STALE
+        self._db.event_sales[event_id] = replace(sale, requires_queue=requires_queue)
+        self._db.queue_flag_at[event_id] = occurred_at
+        return QueueFlagStatus.APPLIED
 
     async def project_sections(self, event_id: uuid.UUID, sections) -> None:
         for section in sections:

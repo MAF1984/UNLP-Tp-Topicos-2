@@ -319,6 +319,7 @@ class EventSale:
     event_id: uuid.UUID
     status: EventSaleStatus
     last_event_at: datetime
+    requires_queue: bool = False  # el evento exige token de admisión de la sala de espera (ADR 003)
 
 
 @dataclass(frozen=True)
@@ -340,6 +341,21 @@ class ProjectedSection:
     currency: str
     seats: tuple[ProjectedSeat, ...] = ()
     capacity: int | None = None
+
+
+class AdmissionVerifier(ABC):
+    """Valida localmente el token de admisión de la sala de espera (ADR 003), sin llamar al Waiting Room."""
+
+    @abstractmethod
+    async def verify(self, token: str | None, *, user_id: str, event_id: uuid.UUID) -> None:
+        """Lanza `AdmissionRequired` si falta, venció o no corresponde al usuario y al evento, y
+        `AdmissionUnavailable` si no hay claves para validarlo."""
+
+
+class QueueFlagStatus(StrEnum):
+    APPLIED = "APPLIED"
+    STALE = "STALE"  # un cambio de `requires_queue` más nuevo (o igual) ya se aplicó
+    NOT_PROJECTED = "NOT_PROJECTED"  # el evento todavía no tiene `event_sale` (llegó antes que la publicación)
 
 
 class CapacityChangeStatus(StrEnum):
@@ -365,6 +381,14 @@ class CatalogProjection(ABC):
     async def upsert_event_sale(self, event_id: uuid.UUID, status: EventSaleStatus, occurred_at: datetime) -> bool:
         """Crea o actualiza el estado de venta solo si `occurred_at` es más nuevo que el guardado (D7).
         Devuelve si se aplicó."""
+
+    @abstractmethod
+    async def set_requires_queue(
+        self, event_id: uuid.UUID, requires_queue: bool, occurred_at: datetime
+    ) -> QueueFlagStatus:
+        """Actualiza `requires_queue` solo si `occurred_at` es más nuevo que el último cambio del flag. Su línea de
+        tiempo es independiente de la del estado de venta (`last_event_at`), para que un `updated` no vuelva
+        obsoleto a un `published` o `cancelled` que llegue después."""
 
     @abstractmethod
     async def project_sections(self, event_id: uuid.UUID, sections: Sequence[ProjectedSection]) -> None:

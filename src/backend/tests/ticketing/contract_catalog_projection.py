@@ -8,6 +8,7 @@ from ticketing_app.application.ports import (
     EventSaleStatus,
     ProjectedSeat,
     ProjectedSection,
+    QueueFlagStatus,
 )
 
 T0 = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
@@ -75,3 +76,26 @@ async def check_capacity_change(uow_factory) -> None:
 
         shrunk = await uow.catalog.change_zone_capacity(zone.section_id, 600, T2)
         assert (shrunk.status, shrunk.capacity, shrunk.available) == (CapacityChangeStatus.APPLIED, 600, 600)
+
+
+async def check_requires_queue_projection(uow_factory) -> None:
+    """`requires_queue` se proyecta junto al estado de venta, con su propia línea de tiempo y sin pisar la de estado."""
+    event_id = uuid.uuid4()
+    async with uow_factory() as uow:
+        assert await uow.catalog.set_requires_queue(event_id, True, T1) == QueueFlagStatus.NOT_PROJECTED
+        assert await uow.catalog.upsert_event_sale(event_id, EventSaleStatus.ON_SALE, T1) is True
+        assert (await uow.catalog.get_event_sale(event_id)).requires_queue is False  # por defecto, sin cola
+
+        assert await uow.catalog.set_requires_queue(event_id, True, T1) == QueueFlagStatus.APPLIED
+        assert (await uow.catalog.get_event_sale(event_id)).requires_queue is True
+        assert await uow.catalog.set_requires_queue(event_id, False, T1) == QueueFlagStatus.STALE  # igual
+        assert await uow.catalog.set_requires_queue(event_id, False, T0) == QueueFlagStatus.STALE  # más viejo
+        assert (await uow.catalog.get_event_sale(event_id)).requires_queue is True
+
+        assert await uow.catalog.set_requires_queue(event_id, False, T2) == QueueFlagStatus.APPLIED
+        assert (await uow.catalog.get_event_sale(event_id)).requires_queue is False
+
+        # cancelar no toca el flag ni su línea de tiempo
+        await uow.catalog.upsert_event_sale(event_id, EventSaleStatus.CANCELLED, T2 + timedelta(minutes=1))
+        sale = await uow.catalog.get_event_sale(event_id)
+        assert (sale.status, sale.requires_queue) == (EventSaleStatus.CANCELLED, False)

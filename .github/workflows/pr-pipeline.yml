@@ -52,6 +52,16 @@ jobs:
           --health-timeout 5s
           --health-retries 5
 
+      redis-queue:
+        image: redis:7-alpine
+        ports:
+          - 6381:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
       rabbitmq:
         image: rabbitmq:3-alpine
         ports:
@@ -82,11 +92,12 @@ jobs:
           pip install -r src/backend/ticketing/requirements.txt
           pip install -r src/backend/payments/requirements.txt
           pip install -r src/backend/recommendation/requirements.txt
+          pip install -r src/backend/waiting_room/requirements.txt
           pip install --only-binary :all: --require-hashes -r src/frontend/requirements.lock
 
       - name: Run Linters (Ruff & Import Linter)
         env:
-          PYTHONPATH: src/backend/gateway:src/backend/identity:src/backend/catalog:src/backend/ticketing:src/backend/payments:src/backend/recommendation:src/frontend
+          PYTHONPATH: src/backend/gateway:src/backend/identity:src/backend/catalog:src/backend/ticketing:src/backend/payments:src/backend/recommendation:src/backend/waiting_room:src/frontend
         run: |
           ruff check .
           lint-imports
@@ -98,6 +109,7 @@ jobs:
           openapi-spec-validator docs/api/ticketing.openapi.yaml
           openapi-spec-validator docs/api/payments.openapi.yaml
           openapi-spec-validator docs/api/recommendation.openapi.yaml
+          openapi-spec-validator docs/api/waiting-room.openapi.yaml
 
       - name: Configure redis-cache (allkeys-lru, sin persistencia)
         run: |
@@ -112,7 +124,7 @@ jobs:
 
       - name: Run Pytest with Coverage
         env:
-          PYTHONPATH: src/backend/gateway:src/backend/identity:src/backend/catalog:src/backend/ticketing:src/backend/payments:src/backend/recommendation:src/backend/tests
+          PYTHONPATH: src/backend/gateway:src/backend/identity:src/backend/catalog:src/backend/ticketing:src/backend/payments:src/backend/recommendation:src/backend/waiting_room:src/backend/tests
           REQUIRE_INTEGRATION: "1"
           POSTGRES_HOST: localhost
           POSTGRES_PORT: 5432
@@ -129,6 +141,7 @@ jobs:
           REDIS_HOST: localhost
           REDIS_PORT: 6379
           CACHE_REDIS_URL: redis://localhost:6380/0
+          WR_REDIS_URL: redis://localhost:6381/0
           RABBITMQ_HOST: localhost
           RABBITMQ_PORT: 5672
         run: |

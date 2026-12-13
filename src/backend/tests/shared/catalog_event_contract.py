@@ -50,8 +50,9 @@ def _assert_event_snapshot(payload: dict, expected_status: str | None, context: 
 
 
 def _assert_event_detail(payload: dict, context: str) -> None:
-    """Campos agregados a v1 de forma aditiva (published y updated): `description` puede ser vacía; `venue_city`, no."""
-    _require(payload, ["description", "venue_city"], context)
+    """Campos agregados a v1 de forma aditiva (published y updated): `description` puede ser vacía; `venue_city`, no; `requires_queue` es booleano (ADR 003)."""
+    _require(payload, ["description", "venue_city", "requires_queue"], context)
+    assert isinstance(payload["requires_queue"], bool), f"{context}: requires_queue debe ser booleano"
     assert isinstance(payload["description"], str), f"{context}: description debe ser texto"
     assert isinstance(payload["venue_city"], str) and payload["venue_city"], f"{context}: venue_city vacío"
 

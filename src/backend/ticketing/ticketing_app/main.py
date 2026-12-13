@@ -12,8 +12,9 @@ from ticketing_app.application.hold_service import HoldService
 from ticketing_app.application.order_service import OrderService
 from ticketing_app.application.payment_events_handler import PaymentEventsHandler
 from ticketing_app.application.payment_retry_service import PaymentRetryService
-from ticketing_app.application.ports import Clock, PaymentsClient, TokenVerifierPort
+from ticketing_app.application.ports import AdmissionVerifier, Clock, PaymentsClient, TokenVerifierPort
 from ticketing_app.application.read_through import ReadThrough
+from ticketing_app.infrastructure.adapters.admission_verifier import JWKSAdmissionVerifier
 from ticketing_app.infrastructure.adapters.circuit_breaker import CircuitBreaker, CircuitBreakerPaymentsClient
 from ticketing_app.infrastructure.adapters.jwks_verifier import JWKSVerifier
 from ticketing_app.infrastructure.adapters.payments_http_client import PaymentsHttpClient
@@ -54,6 +55,7 @@ def create_app(
     payments_client: PaymentsClient | None = None,
     read_through: ReadThrough | None = None,
     cache_settings: CacheSettings | None = None,
+    admission_verifier: AdmissionVerifier | None = None,
 ) -> FastAPI:
     """Fábrica de la app: los puertos se inyectan (adaptadores reales en runtime, fakes en tests)."""
     clock = clock or SystemClock()
@@ -94,7 +96,11 @@ def create_app(
     app.state.engine = engine
     app.state.payments_client = payments_client  # lo usa OrderService (tarea 10.2)
     if engine is not None:
-        app.state.hold_service = HoldService(uow_factory=lambda: PostgresUnitOfWork(engine, clock), clock=clock)
+        app.state.hold_service = HoldService(
+            uow_factory=lambda: PostgresUnitOfWork(engine, clock),
+            clock=clock,
+            admission=admission_verifier or JWKSAdmissionVerifier(),
+        )
         app.state.idempotency_store = PostgresIdempotencyStore(engine)  # begin/release en su propia transacción
         uow_factory = lambda: PostgresUnitOfWork(engine, clock)  # noqa: E731
         app.state.order_service = OrderService(uow_factory=uow_factory, payments=payments_client, clock=clock)

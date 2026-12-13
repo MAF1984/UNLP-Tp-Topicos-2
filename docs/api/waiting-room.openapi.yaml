@@ -1,0 +1,179 @@
+openapi: 3.0.3
+info:
+  title: Ticketera Virtual - Waiting Room
+  version: 1.0.0
+  description: |
+    Contrato contract-first de la sala de espera virtual (change 12-virtual-waiting-room, ADR 003 rev. 3).
+    Cola FIFO por evento con `requires_queue = true`. Las rutas de la cola solo las alcanzan clientes (rol `client`)
+    por el Gateway; el JWT de Identity (ES256) se valida localmente con su JWKS y las cabeceras X-User-* se ignoran.
+    Al ser admitida, la persona recibe un token de admisión (ES256, 10 min, ligado a su `sub` y al evento) que
+    debe enviar en `X-Admission-Token` a `POST /holds` de Ticketing. Ticketing lo valida con `/.well-known/jwks.json`
+    (interno). Si `redis-queue` no responde, las rutas de cola devuelven 503 `QUEUE_UNAVAILABLE` (fail closed).
+    Los errores usan el cuerpo `{"error": {"code", "message", "request_id"}}`.
+servers:
+  - url: http://waiting-room:8004
+security:
+  - bearerAuth: []
+paths:
+  /health:
+    get:
+      summary: Sonda de salud (200 aunque redis-queue esté caído; indica el estado en `status`)
+      operationId: health
+      tags: [Health]
+      security: []
+      responses:
+        "200":
+          description: Servicio vivo; `status` es `ok` o `degraded`
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Health"}
+  /.well-known/jwks.json:
+    get:
+      summary: Claves públicas de firma de los tokens de admisión (interno; no se expone por el Gateway)
+      operationId: jwks
+      tags: [Admission]
+      security: []
+      responses:
+        "200":
+          description: JWKS con las claves EC P-256 vigentes (sin material privado)
+          content:
+            application/json:
+              schema: {type: object}
+  /waiting-room/events/{event_id}/join:
+    post:
+      summary: "Entrar en la cola del evento (idempotente: repetir devuelve la misma posición)"
+      operationId: joinQueue
+      tags: [Waiting Room]
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+      responses:
+        "200":
+          description: Posición en la cola, o `ADMITTED` con el token si ya fue admitido
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PositionResponse"}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/EventNotFound"}
+        "409": {$ref: "#/components/responses/QueueNotRequired"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+  /waiting-room/events/{event_id}/position:
+    get:
+      summary: Consultar la posición (hace de heartbeat; sin señal durante 60 s se pierde el lugar)
+      operationId: getPosition
+      tags: [Waiting Room]
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+      responses:
+        "200":
+          description: "`WAITING` con posición y espera sugerida, o `ADMITTED` con el token de admisión"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PositionResponse"}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotInQueue"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+        "429": {$ref: "#/components/responses/TooManyRequests"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    delete:
+      summary: Salir de la cola (idempotente)
+      operationId: leaveQueue
+      tags: [Waiting Room]
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+      responses:
+        "204": {description: El usuario ya no está en la cola}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    EventId:
+      name: event_id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+  schemas:
+    PositionResponse:
+      type: object
+      required: [status]
+      properties:
+        status: {type: string, enum: [WAITING, ADMITTED]}
+        position: {type: integer, minimum: 1, description: "1 es el próximo en ser admitido (solo WAITING)"}
+        ahead: {type: integer, minimum: 0, description: "Personas delante (solo WAITING)"}
+        poll_after_ms: {type: integer, minimum: 1, description: "Espera sugerida antes de la próxima consulta, con jitter (solo WAITING)"}
+        admission_token: {type: string, description: "JWT ES256 para `X-Admission-Token` (solo ADMITTED)"}
+        expires_at: {type: string, format: date-time, description: "Vencimiento del token (solo ADMITTED)"}
+    Health:
+      type: object
+      required: [status, service, checks]
+      properties:
+        status: {type: string, enum: [ok, degraded]}
+        service: {type: string}
+        checks:
+          type: object
+          additionalProperties: {type: string}
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: {type: string}
+            message: {type: string}
+            request_id: {type: string, nullable: true}
+  responses:
+    Unauthenticated:
+      description: Sin JWT válido (`UNAUTHENTICATED`)
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    Forbidden:
+      description: El rol no es `client` (`FORBIDDEN_ROLE`)
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    EventNotFound:
+      description: El evento no existe o está cancelado (`EVENT_NOT_FOUND`)
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    QueueNotRequired:
+      description: El evento no usa sala de espera (`QUEUE_NOT_REQUIRED`)
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    NotInQueue:
+      description: El usuario no está en la cola (`NOT_IN_QUEUE`)
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    ValidationError:
+      description: Parámetros inválidos (`VALIDATION_ERROR`)
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    TooManyRequests:
+      description: Más de una consulta por segundo (`TOO_MANY_REQUESTS`)
+      headers:
+        Retry-After:
+          description: Segundos hasta poder volver a consultar
+          schema: {type: integer, minimum: 1}
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    Unavailable:
+      description: "`redis-queue` no responde (`QUEUE_UNAVAILABLE`) o Identity no entrega sus claves (`AUTH_UNAVAILABLE`)"
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}

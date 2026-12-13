@@ -12,6 +12,7 @@ from tests.ticketing.contract_catalog_projection import (
     check_capacity_change,
     check_event_sale_ordering,
     check_project_sections_is_idempotent,
+    check_requires_queue_projection,
     general,
     numbered,
 )
@@ -29,7 +30,8 @@ def pg_uow(engine, clock):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "check", [check_event_sale_ordering, check_project_sections_is_idempotent, check_capacity_change],
+    "check",
+    [check_event_sale_ordering, check_project_sections_is_idempotent, check_capacity_change, check_requires_queue_projection],
 )
 async def test_el_adaptador_postgres_cumple_el_contrato_de_catalog_projection(pg_uow, check):
     """

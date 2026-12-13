@@ -735,11 +735,84 @@ El Quality Gate falló por una sola condición: **Security Rating en código nue
 
 ---
 
+### PR #28: feat(waiting-room): sala de espera virtual FIFO con tokens de admisión (12-virtual-waiting-room)
+
+#### Resumen
+El Quality Gate falló por una sola condición: **Security Rating en código nuevo = C** (se exige A). Cobertura (98 %), duplicación (0,6 %), confiabilidad, mantenibilidad y hotspots (0) cumplen. La causa son **6 vulnerabilidades** en los archivos nuevos del servicio `waiting-room` y de su línea en el pipeline; las cuatro `MAJOR` son las que bajan el rating a C. Ninguna es un defecto del código de negocio: son los mismos hallazgos de hardening de builds y de broker sin TLS que ya figuran para los demás servicios (hallazgos transversales 5 y 6), y Sonar los marca ahora porque el servicio y su línea del pipeline son código nuevo.
+
+#### Detalle de Issues (Deuda Técnica Aceptada — 6 issues · `4h 45m`)
+
+<table>
+  <thead>
+    <tr>
+      <th>Severidad</th>
+      <th>Tipo</th>
+      <th>Mensaje</th>
+      <th>Archivo</th>
+      <th>Esfuerzo</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr style="background-color: rgba(234, 179, 8, 0.16);">
+      <td><img src="https://img.shields.io/badge/MAJOR-eab308?style=flat-square" alt="MAJOR"/></td>
+      <td>🔒 VULNERABILITY</td>
+      <td><code>githubactions:S8541</code> Omitting "--only-binary :all:" can lead to the execution of setup scripts. Make sure it is safe here.</td>
+      <td><code>.github/workflows/pr-pipeline.yml:95</code></td>
+      <td>1h</td>
+    </tr>
+    <tr style="background-color: rgba(234, 179, 8, 0.16);">
+      <td><img src="https://img.shields.io/badge/MAJOR-eab308?style=flat-square" alt="MAJOR"/></td>
+      <td>🔒 VULNERABILITY</td>
+      <td><code>githubactions:S8544</code> Using dependencies without locking resolved versions is security-sensitive.</td>
+      <td><code>.github/workflows/pr-pipeline.yml:95</code></td>
+      <td>1h</td>
+    </tr>
+    <tr style="background-color: rgba(234, 179, 8, 0.16);">
+      <td><img src="https://img.shields.io/badge/MAJOR-eab308?style=flat-square" alt="MAJOR"/></td>
+      <td>🔒 VULNERABILITY</td>
+      <td><code>docker:S8541</code> Omitting "--only-binary :all:" can lead to the execution of setup scripts. Make sure it is safe here.</td>
+      <td><code>src/backend/waiting_room/Dockerfile:10</code></td>
+      <td>1h</td>
+    </tr>
+    <tr style="background-color: rgba(234, 179, 8, 0.16);">
+      <td><img src="https://img.shields.io/badge/MAJOR-eab308?style=flat-square" alt="MAJOR"/></td>
+      <td>🔒 VULNERABILITY</td>
+      <td><code>docker:S8544</code> Using dependencies without locking resolved versions is security-sensitive.</td>
+      <td><code>src/backend/waiting_room/Dockerfile:10</code></td>
+      <td>1h</td>
+    </tr>
+    <tr style="background-color: rgba(34, 197, 94, 0.14);">
+      <td><img src="https://img.shields.io/badge/MINOR-22c55e?style=flat-square" alt="MINOR"/></td>
+      <td>🔒 VULNERABILITY</td>
+      <td><code>docker:S6471</code> The "python" image runs with "root" as the default user. Make sure it is safe here.</td>
+      <td><code>src/backend/waiting_room/Dockerfile:1</code></td>
+      <td>15min</td>
+    </tr>
+    <tr style="background-color: rgba(34, 197, 94, 0.14);">
+      <td><img src="https://img.shields.io/badge/MINOR-22c55e?style=flat-square" alt="MINOR"/></td>
+      <td>🔒 VULNERABILITY</td>
+      <td><code>python:S5332</code> Using AMQP protocol is insecure. Use AMQPS instead.</td>
+      <td><code>src/backend/waiting_room/waiting_room_app/infrastructure/config.py:40</code></td>
+      <td>30min</td>
+    </tr>
+  </tbody>
+</table>
+
+> [!NOTE]
+> **Decisión:** se aceptan como deuda, con el mismo criterio que en los otros servicios, y no se corrigen en este PR para no dejar a `waiting-room` distinto de los demás.
+> - **`python:S5332` (`amqp://`):** RabbitMQ corre solo dentro de la red interna de Docker Compose con credenciales de desarrollo; es la misma deuda aceptada de Ticketing, Payments y Catalog (PR #4 y PR #15).
+> - **`S8541` / `S8544` (pip sin `--only-binary` ni versiones bloqueadas):** el `Dockerfile` y la línea del pipeline repiten el patrón de los otros 6 servicios y del frontend, que instalan en el `Dockerfile` con `pip install -r requirements.txt` sin lock. El `requirements.lock` con hashes del frontend se usa solo en el pipeline y en el test-runner.
+> - **`docker:S6471` (contenedor como `root`):** ningún `Dockerfile` de los servicios define `USER`.
+>
+> **Pendiente (change transversal):** agregar un `USER` no-root y pasar los `requirements` a archivos de lock con hashes (`--only-binary :all: --require-hashes`) **en los 7 servicios a la vez** (Gateway, Identity, Catalog, Ticketing, Payments, Recommendation y Waiting Room), junto con sus `Dockerfile` y el pipeline. La corrección de `amqps://` sigue en el change de TLS de RabbitMQ para todos los servicios. Las 6 vulnerabilidades se marcan como *Accepted* en SonarCloud (Mariano).
+
+---
+
 ## 🎯 Hallazgos Transversales Clave (Para Plan de Remediación)
 
 1. **🔴 Secretos Hardcodeados (`BLOCKER`):** Credenciales por defecto de PostgreSQL en `docker-compose.yml`, `.github/workflows/pr-pipeline.yml`, `catalog_app/infrastructure/db/session.py` e `identity_app/infrastructure/db/session.py`.
 2. **🔴 Binding a todas las interfaces (`BLOCKER`):** `0.0.0.0` detectado en `gateway_app/main.py` (configurar mediante variable de entorno `HOST`).
 3. **🟠 Bug de Confiabilidad (`CRITICAL`):** Uso de `assert` dentro de un bloque `try/except AssertionError` en `gateway_app/infrastructure/api/middleware.py`.
 4. **🟠 Complejidad Cognitiva (`CRITICAL`):** Funciones por encima del umbral de 15 en `inventory_service.py` (33, 19, 17), `event_service.py` (30), `middleware.py` (29) y `payments_app/main.py` (16).
-5. **🟡 Hardening de Builds y Docker (`MAJOR` / `MINOR`):** Uso de `pip` sin lock de versiones ni `--only-binary :all:` en workflows y Dockerfiles, además de ejecución como usuario `root` en contenedores Python.
-6. **🟡 Broker sin TLS (`MINOR`, `python:S5332`):** `amqp://` en `background.py` de `ticketing_app`, `payments_app` y `catalog_app` (este último desde el PR #15). Corrección: TLS en RabbitMQ y `amqps://` en los tres servicios, en un único change.
+5. **🟡 Hardening de Builds y Docker (`MAJOR` / `MINOR`):** Uso de `pip` sin lock de versiones ni `--only-binary :all:` en workflows y Dockerfiles, además de ejecución como usuario `root` en contenedores Python. Se repite en `waiting_room` (PR #28); se corregirá en los 7 servicios a la vez, con `requirements` bloqueados con hashes y `USER` no-root.
+6. **🟡 Broker sin TLS (`MINOR`, `python:S5332`):** `amqp://` en `background.py` de `ticketing_app`, `payments_app` y `catalog_app` (este último desde el PR #15) y `waiting_room_app/infrastructure/config.py` (desde el PR #28). Corrección: TLS en RabbitMQ y `amqps://` en todos los servicios, en un único change.

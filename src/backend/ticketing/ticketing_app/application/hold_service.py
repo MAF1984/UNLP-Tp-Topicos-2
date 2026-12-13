@@ -1,9 +1,9 @@
 import uuid
 from collections.abc import Callable, Sequence
 
-from ticketing_app.application.ports import Clock, EventSaleStatus, IdempotencyRequest, UnitOfWork
+from ticketing_app.application.ports import AdmissionVerifier, Clock, EventSaleStatus, IdempotencyRequest, UnitOfWork
 from ticketing_app.application.views import hold_view
-from ticketing_app.domain.errors import EventNotOnSale, HoldHasOrder, HoldNotFound
+from ticketing_app.domain.errors import AdmissionUnavailable, EventNotOnSale, HoldHasOrder, HoldNotFound
 from ticketing_app.domain.hold import Hold, HoldStatus
 from ticketing_app.domain.identity import Identity
 from ticketing_app.domain.ids import HoldId, SeatId, UserId, ZoneId
@@ -15,9 +15,12 @@ class HoldService:
     No distingue asientos de zonas: itera las `InventoryStrategy` del UnitOfWork y cada una atiende su parte.
     """
 
-    def __init__(self, uow_factory: Callable[[], UnitOfWork], clock: Clock):
+    def __init__(
+        self, uow_factory: Callable[[], UnitOfWork], clock: Clock, admission: AdmissionVerifier | None = None
+    ):
         self._uow_factory = uow_factory
         self._clock = clock
+        self._admission = admission
 
     async def create_hold(
         self,
@@ -27,6 +30,7 @@ class HoldService:
         seat_ids: Sequence[SeatId],
         zones: Sequence[tuple[ZoneId, int]],
         idempotency: IdempotencyRequest | None = None,
+        admission_token: str | None = None,
     ) -> Hold:
         now = self._clock.now()
         async with self._uow_factory() as uow:
@@ -34,6 +38,12 @@ class HoldService:
             sale = await uow.catalog.get_event_sale(event_id)
             if sale is not None and sale.status == EventSaleStatus.CANCELLED:
                 raise EventNotOnSale()
+            # Un evento con sala de espera exige el token de admisión (ADR 003). Sin verificador configurado se falla
+            # cerrado: nunca se vende un evento con cola sin poder comprobar la admisión.
+            if sale is not None and sale.requires_queue:
+                if self._admission is None:
+                    raise AdmissionUnavailable()
+                await self._admission.verify(admission_token, user_id=identity.user_id, event_id=event_id)
             # Copia del precio vigente del catálogo: el total del hold sale de acá en adelante (D4).
             quotes = [await strategy.quote(event_id, seat_ids, zones) for strategy in uow.inventory]
             currencies = {q.currency for q in quotes if q.unit_prices}

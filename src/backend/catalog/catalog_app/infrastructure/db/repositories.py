@@ -50,6 +50,7 @@ def _to_event(m: EventModel) -> Event:
         ends_at=m.ends_at,
         venue=VenueData(name=m.venue_name, address=m.venue_address, city=m.venue_city),
         participants=participants,
+        requires_queue=bool(m.requires_queue),
         published_at=m.published_at,
         cancelled_at=m.cancelled_at,
         created_at=m.created_at,
@@ -102,6 +103,7 @@ class PostgresEventRepository(EventRepositoryPort):
             venue_address=event.venue.address,
             venue_city=event.venue.city,
             participants=[{"name": p.name, "role": p.role} for p in event.participants],
+            requires_queue=event.requires_queue,
             published_at=event.published_at,
             cancelled_at=event.cancelled_at,
             created_at=event.created_at or now,
@@ -133,6 +135,7 @@ class PostgresEventRepository(EventRepositoryPort):
         model.venue_address = event.venue.address
         model.venue_city = event.venue.city
         model.participants = [{"name": p.name, "role": p.role} for p in event.participants]
+        model.requires_queue = event.requires_queue
         model.published_at = event.published_at
         model.cancelled_at = event.cancelled_at
         model.updated_at = event.updated_at or datetime.now(UTC)
