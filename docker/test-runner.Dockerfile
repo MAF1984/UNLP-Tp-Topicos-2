@@ -19,6 +19,7 @@ COPY src/backend/identity/requirements.txt /tmp/req-identity.txt
 COPY src/backend/catalog/requirements.txt /tmp/req-catalog.txt
 COPY src/backend/ticketing/requirements.txt /tmp/req-ticketing.txt
 COPY src/backend/payments/requirements.txt /tmp/req-payments.txt
+COPY src/backend/recommendation/requirements.txt /tmp/req-recommendation.txt
 COPY src/frontend/requirements.lock /tmp/req-frontend.lock
 
 RUN pip install --no-cache-dir \
@@ -27,7 +28,8 @@ RUN pip install --no-cache-dir \
     -r /tmp/req-catalog.txt \
     -r /tmp/req-ticketing.txt \
     -r /tmp/req-payments.txt \
+    -r /tmp/req-recommendation.txt \
     && pip install --no-cache-dir --only-binary :all: --require-hashes -r /tmp/req-frontend.lock \
     && rm -f /tmp/req-*.txt /tmp/req-*.lock
 
-CMD ["sh", "-c", "set -e && echo '==> Ruff' && ruff check . && echo '==> Import Linter' && PYTHONPATH=src/backend/gateway:src/backend/identity:src/backend/catalog:src/backend/ticketing:src/backend/payments:src/frontend lint-imports && echo '==> Contratos OpenAPI' && openapi-spec-validator docs/api/identity.openapi.yaml && openapi-spec-validator docs/api/catalog.openapi.yaml && openapi-spec-validator docs/api/ticketing.openapi.yaml && openapi-spec-validator docs/api/payments.openapi.yaml && echo '==> Suite Backend (pytest)' && PYTHONPATH=src/backend/gateway:src/backend/identity:src/backend/catalog:src/backend/ticketing:src/backend/payments:src/backend/tests pytest"]
+CMD ["sh", "-c", "set -e && echo '==> Ruff' && ruff check . && echo '==> Import Linter' && PYTHONPATH=src/backend/gateway:src/backend/identity:src/backend/catalog:src/backend/ticketing:src/backend/payments:src/backend/recommendation:src/frontend lint-imports && echo '==> Contratos OpenAPI' && openapi-spec-validator docs/api/identity.openapi.yaml && openapi-spec-validator docs/api/catalog.openapi.yaml && openapi-spec-validator docs/api/ticketing.openapi.yaml && openapi-spec-validator docs/api/payments.openapi.yaml && openapi-spec-validator docs/api/recommendation.openapi.yaml && echo '==> Suite Backend (pytest)' && PYTHONPATH=src/backend/gateway:src/backend/identity:src/backend/catalog:src/backend/ticketing:src/backend/payments:src/backend/recommendation:src/backend/tests pytest"]

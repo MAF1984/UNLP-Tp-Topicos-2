@@ -2,6 +2,41 @@
 {% block title %}Eventos · {% endblock %}
 {% block content %}
 <h1>Eventos</h1>
+<section aria-label="Recomendaciones inteligentes">
+  <form method="get" action="{{ url_for('events.list_events') }}" role="search">
+    <label for="reco-q"><strong>¿Qué tenés ganas de hacer?</strong></label>
+    <fieldset role="group">
+      <input id="reco-q" type="text" name="q" value="{{ query }}" placeholder="Ej: algo tranqui para ir con chicos el sábado">
+      <button type="submit">Recomendar</button>
+    </fieldset>
+  </form>
+  {% if recommendations %}
+  <h2>Recomendados para vos</h2>
+  {% for rec in recommendations %}
+  <article>
+    <h3><a href="{{ url_for('events.detail', event_id=rec.event_id) }}">{{ rec.title }}</a></h3>
+    <p>
+      {{ rec.starts_at | utc }}{% if rec.venue_city %} · {{ rec.venue_city }}{% endif %} · {{ rec.category }}
+    </p>
+    {% if rec.motivo %}<p><small>{{ rec.motivo }}</small></p>{% endif %}
+  </article>
+  {% endfor %}
+  {% endif %}
+  {% if user %}
+  <details>
+    <summary>Preferencias de recomendaciones</summary>
+    <form method="post" action="{{ url_for('events.toggle_recommendation_preferences') }}">
+      <input type="hidden" name="personalization_enabled" value="{{ 'false' if personalization_enabled is not false else 'true' }}">
+      <button type="submit" class="secondary outline">
+        {{ 'Desactivar personalización' if personalization_enabled is not false else 'Activar personalización' }}
+      </button>
+    </form>
+    <form method="post" action="{{ url_for('events.clear_recommendation_history') }}">
+      <button type="submit" class="secondary outline">Borrar historial de recomendaciones</button>
+    </form>
+  </details>
+  {% endif %}
+</section>
 <form method="get" action="{{ url_for('events.list_events') }}" role="search">
   <fieldset role="group">
     <input type="text" name="category" value="{{ category }}" placeholder="Categoría">
