@@ -147,16 +147,22 @@ jobs:
         run: |
           pytest --cov=src/backend --cov-report=xml
 
-      # ByteTicket (04-web): tests propios con el Gateway simulado. Sin cobertura: src/frontend esta excluido de Sonar (deuda E3).
+      # ByteTicket (ADR 015): tests + cobertura del frontend con rutas relativas a la raíz para SonarCloud.
       - name: Run Frontend Tests (ByteTicket)
-        working-directory: src/frontend
-        run: pytest -q
+        env:
+          PYTHONPATH: src/frontend
+          REQUIRE_INTEGRATION: "1"
+          REDIS_HOST: localhost
+          REDIS_PORT: 6379
+        run: pytest src/frontend/tests --cov=src/frontend/web_app --cov-report=xml:coverage-frontend.xml -q
 
       - name: Upload coverage report
         uses: actions/upload-artifact@v4
         with:
           name: coverage-report
-          path: coverage.xml
+          path: |
+            coverage.xml
+            coverage-frontend.xml
 
   sonarcloud:
     name: SonarCloud Analysis
