@@ -15,7 +15,11 @@ Change de OpenSpec: `04-web` (proposal, specs `web-*`, design y tasks en `opensp
   funciona sobre los eventos ya proyectados en Ticketing.
 - **Recomendaciones semánticas (Etapa II — `08-recommendations-service`):** la Home `/` incluye la caja *"¿Qué tenés ganas de hacer?"* (`?q=`), el bloque **"Recomendados para vos"** (con `motivo` cuando `GEMINI_API_KEY` está configurada) y controles de preferencias/opt-out y borrado de historial para clientes autenticados. Si `recommendation` cae o excede timeout, la Home degrada silenciosamente a `200 OK` mostrando el catálogo normal.
 - **Carga rápida de eventos de demo:** ejecutá `bash scripts/seed_demo.sh` (o `scripts\seed_demo.bat` en Windows) para publicar 20 eventos variados vía Gateway.
-- Roles soportados: **cliente** y **organizador (event_owner)**. El rol admin no está soportado en la web.
+- **Hardening y Panel de Administración (Etapa III — `13-web-v2-admin-hardening`, ADR 015):**
+  - Protección **CSRF** por sesión en todas las mutaciones HTTP (`POST`, `PUT`, `PATCH`, `DELETE`) con rotación en login/logout y cabeceras de seguridad estándar (`X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Content-Security-Policy: frame-ancestors 'none'`).
+  - **Lock distribuido en Redis** (`SET NX EX` + liberación atómica `WATCH/GET/MULTI/DELETE/EXEC`) para la renovación del *access token*, habilitando múltiples workers Gunicorn (`WEB_WORKERS=2` por defecto).
+  - Roles soportados: **cliente**, **organizador (`event_owner`)** y **administrador (`admin`)**. El login de `admin` redirige al panel `/admin` (gestión de devoluciones y roles/estados de usuarios), mientras el registro público sigue restringido a `client` y `event_owner`.
+  - Código productivo (`src/frontend/web_app`) incluido en **SonarCloud** con reporte de cobertura en CI (`coverage-frontend.xml`).
 
 ## Levantarla
 
@@ -41,6 +45,8 @@ Todas tienen un valor por defecto para desarrollo (ver `.env.example`).
 | `SESSION_REDIS_URL` | `redis://redis:6379/1` | Sesiones en el Redis de Compose, **base 1** (la 0 queda libre) |
 | `SESSION_KEY_PREFIX` | `byteticket:session:` | Prefijo de las claves de sesión (los tokens van en `byteticket:session:tokens:<sid>`) |
 | `SESSION_COOKIE_SECURE` | `false` | Poner `true` solo detrás de HTTPS |
+| `WEB_WORKERS` | `2` | Cantidad de procesos worker de Gunicorn (habilitado por el lock distribuido en Redis, ADR 015) |
+| `REFRESH_LOCK_WAIT_S` | `12.0` | Espera máxima (segundos) para adquirir el lock distribuido de renovación antes de responder HTTP 503 |
 
 ## Guion de la demo
 
@@ -123,26 +129,16 @@ backend). Los tests no necesitan el stack levantado: el Gateway se sustituye por
 
 ## Límites conocidos
 
-- **Sin ocupación en el mapa:** el backend no expone disponibilidad de asientos ni de zonas; el mapa no marca lugares ocupados y
-  el conflicto se descubre al retener (409 con un mensaje claro). No hay paginación del mapa: una sección de 5000 asientos
-  genera mucho HTML.
-- **Un solo worker** (`gunicorn -w 1 --threads 4`): el lock que serializa el refresh del token es un `threading.Lock` en memoria.
-- **Redis compartido:** las sesiones usan la base 1 y un prefijo propio del Redis de Compose; el ADR 004 pide instancias
-  separadas por uso (se resuelve en E2/E3).
-- **"Mis tickets"** y el hold activo viven en la sesión: se pierden al cerrar sesión (no hay endpoint de listado de órdenes).
+- **Sin ocupación en el mapa / búsqueda FTS / sala de espera web / Mis tickets persistente:** esas mejoras de experiencia visual y funcional quedan planificadas en el change sucesor `16-web-experience-v2`.
 - **CDN:** Pico.css 2.1.1 y HTMX 2.0.11 se cargan con versión exacta e integridad SRI; hace falta red.
-- **`src/frontend` está fuera de SonarCloud** (deuda técnica de E3); sus tests sí corren en el CI.
-- Sin token CSRF (`SameSite=Lax`), sin admin, sin edición ni cancelación de eventos, sin devoluciones ni búsqueda.
-
-Backlog completo de huecos del backend y mejoras para E2/E3: tabla "Backlog para E2 / E3" de
-`openspec/changes/04-web/design.md` (o su copia en `openspec/changes/archive/` una vez archivado el change).
+- **Redis compartido de sesiones:** las sesiones usan la base 1 y un prefijo propio del Redis de Compose (`byteticket:session:`).
 
 ## Estructura
 
 ```
 src/frontend/
-  web_app/            app Flask: blueprints (auth, events, purchase, owner, health), GatewayPort + cliente httpx,
-                      sesión en Redis y almacén de tokens, plantillas Jinja2
-  tests/              pytest con FakeGateway (no necesitan el stack)
-  Dockerfile          gunicorn -w 1 --threads 4
+  web_app/            app Flask: blueprints (auth, admin, events, purchase, owner, health), CSRF (csrf.py),
+                      GatewayPort + cliente httpx, sesión y lock distribuido en Redis, plantillas Jinja2
+  tests/              pytest con FakeGateway y test de integración del lock contra Redis real
+  Dockerfile          gunicorn --workers "${WEB_WORKERS:-2}" --threads 4
 ```
