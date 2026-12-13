@@ -54,7 +54,7 @@ Caché, recomendaciones, sala de espera virtual, devoluciones, búsqueda multicr
 | **Curso de Postgrado** | *Tópicos de Ingeniería de Software 2* |
 | **Docentes** | Dr. Luis Mariano Bibbó (UNLP) · Dr. Andrés Díaz Pace (ISISTAN) · Dr. Joaquín Bogado (UNLP) |
 | **Integrantes** | Mariano Fleming · Julián Gelvez |
-| **Etapa Actual** | **Etapa II — Observabilidad, Caché e Inteligencia** (Etapa I entregada; Observabilidad Grafana/Loki/Prometheus integrada; Recomendaciones RAG en curso) |
+| **Etapa Actual** | **Etapa II — Observabilidad, Caché e Inteligencia** (Etapa I entregada; Observabilidad `09`, Catalog Relay `06` y Recomendaciones RAG `08` integrados) |
 
 ### 👥 Equipo, Entorno y Herramientas de IA
 
@@ -228,8 +228,8 @@ Para explorar y probar las APIs de forma interactiva también se incluyen colecc
 | :--- | :--- | :--- |
 | **Flujo de trabajo y CI** | [`CONTRIBUTE.md`](./CONTRIBUTE.md) | Metodología SDD, ramas protegidas, sistema de carriles (*Lanes*), Conventional Commits, política de IA y pipeline CI/CD. |
 | **Bitácora de documentación** | [`docs/bitacora.md`](./docs/bitacora.md) | Registro cronológico completo de decisiones, setup, trazabilidad de ADRs, rondas de desarrollo e hitos de la Etapa I. |
-| **Changes archivados (OpenSpec)** | [`openspec/changes/archive/`](./openspec/changes/archive/) | Los 8 *changes* cerrados con `proposal.md`, `design.md`, `tasks.md` y `specs/`: `00-project-bootstrap`, `01-auth-gateway`, `02-catalog-events`, `03-ticketing-checkout`, `04-web`, `05-docker-reproducible`, `06-catalog-ticketing-relay` y `09-observability-logs-dashboard`. |
-| **Especificaciones vigentes** | [`openspec/specs/`](./openspec/specs/) | 21 capacidades (*capabilities*) consolidadas en sintaxis EARS y escenarios Given-When-Then. |
+| **Changes archivados (OpenSpec)** | [`openspec/changes/archive/`](./openspec/changes/archive/) | Los 9 *changes* cerrados con `proposal.md`, `design.md`, `tasks.md` y `specs/`: `00-project-bootstrap`, `01-auth-gateway`, `02-catalog-events`, `03-ticketing-checkout`, `04-web`, `05-docker-reproducible`, `06-catalog-ticketing-relay`, `08-recommendations-service` y `09-observability-logs-dashboard`. |
+| **Especificaciones vigentes** | [`openspec/specs/`](./openspec/specs/) | 22 capacidades (*capabilities*) consolidadas en sintaxis EARS y escenarios Given-When-Then. |
 | **Decisiones de Arquitectura (ADRs)** | [`docs/adr/`](./docs/adr/) | 14 ADRs cubriendo microservicios, prevención de doble venta, cola virtual, caché, observabilidad (005 y 013), búsqueda, recomendación RAG (007 rev. 2), devoluciones, pagos/saga, auth, inventario, RNFs y contrato de eventos de Catalog (014). |
 | **APIs y Contratos OpenAPI** | [`docs/api/README.md`](./docs/api/README.md) · [`bruno/`](./bruno/) | Los 5 contratos OpenAPI centralizados (`identity`, `catalog`, `ticketing`, `payments`, `recommendation`) validados en CI + colecciones ejecutables de Bruno y script E2E. |
 | **Mockups y Demo Web funcional** | [`docs/mockups/E1-byteticket-mockups.md`](./docs/mockups/E1-byteticket-mockups.md) · [`src/frontend/`](./src/frontend/) | Wireframes, mapa de pantallas/rutas y app BFF **ByteTicket** (Flask 3 + Jinja2 + HTMX + Pico.css) operando contra el Gateway real. |
@@ -248,7 +248,7 @@ Leyenda: ✅ implementado · 🟡 parcial · 🔜 planificado.
 | Autenticación y roles | 010 | I | ✅ | Specs `identity-auth` y `gateway-rbac` · test `test_gateway_rbac.py` |
 | Pagos y consistencia distribuida | 009 | I y III | 🟡 | Saga, Outbox/Inbox y pasarela simulada (spec `ticketing-checkout-saga`, `scripts/e2e_checkout.sh`); reembolsos y conciliación en la Etapa III |
 | Estrategias de caché | 004 | II | 🔜 | Ver [Roadmap](#-roadmap-del-proyecto) |
-| Sistema de recomendación | 007 (rev. 2) | II | 🟡 | Planificado en [`openspec/changes/08-recommendations-service/`](./openspec/changes/08-recommendations-service/) (RAG vectorial + perfil + LLM) |
+| Sistema de recomendación | 007 (rev. 2) | II | ✅ | Spec `recommendation-engine` · microservicio `recommendation` (`:8003`, esquema `reco`), RAG vectorial + perfil + LLM, anti-alucinación, Circuit Breaker, opt-out e integración en Gateway y ByteTicket |
 | Soportar eventos masivos (colas de venta) | 003 | III | 🔜 | Ver [Roadmap](#-roadmap-del-proyecto) |
 | Gestionar devoluciones | 008, 009 | III | 🔜 | ADR 008 en estado *Propuesto* |
 | Búsquedas por múltiples criterios | 006 | III | 🔜 | Ver [Roadmap](#-roadmap-del-proyecto) |
@@ -287,9 +287,8 @@ El desarrollo se rige por **Spec-Driven Development (SDD)** con [OpenSpec](https
 | 04 | [`2026-11-25-04-web`](./openspec/changes/archive/2026-11-25-04-web/) | I | `web-app-runtime`, `web-event-browsing`, `web-gateway-client`, `web-owner-events`, `web-session-auth`, `web-ticket-purchase` |
 | 05 | [`2026-12-04-05-docker-reproducible`](./openspec/changes/archive/2026-12-04-05-docker-reproducible/) | I | `local-environment` |
 | 06 | [`2026-12-12-06-catalog-ticketing-relay`](./openspec/changes/archive/2026-12-12-06-catalog-ticketing-relay/) | II | `catalog-event-relay`, `ticketing-catalog-sync`, `ticketing-availability` (nuevas); `catalog-events`, `gateway-rbac`, `ticketing-holds`, `ticketing-orders-idempotency` (ampliadas) |
+| 08 | [`2026-12-12-08-recommendations-service`](./openspec/changes/archive/2026-12-12-08-recommendations-service/) | II | `recommendation-engine` |
 | 09 | [`2026-12-12-09-observability-logs-dashboard`](./openspec/changes/archive/2026-12-12-09-observability-logs-dashboard/) | II | `observability-stack` (nueva); `local-environment` (ampliada) |
-
-> **Change activo (Etapa II):** [`08-recommendations-service`](./openspec/changes/08-recommendations-service/) (motor de recomendaciones semánticas RAG vectorial + perfil + LLM, alineado con ADR 007 rev. 2).
 
 ---
 
@@ -385,8 +384,8 @@ UNLP-Tp-Topicos-2/
 │   └── bitacora.md                # Bitácora del proyecto (Etapas I y II)
 ├── openspec/
 │   ├── config.yaml                # Contexto y reglas SDD
-│   ├── changes/archive/           # 8 changes archivados
-│   └── specs/                     # 21 specs vigentes
+│   ├── changes/archive/           # 9 changes archivados
+│   └── specs/                     # 22 specs vigentes
 ├── scripts/                       # setup, test y reset (.sh/.bat), e2e_checkout.sh, ci/
 ├── src/
 │   ├── backend/                   # gateway, identity, catalog, ticketing, payments, e2e y tests
@@ -420,7 +419,7 @@ UNLP-Tp-Topicos-2/
   - ✅ Stack de observabilidad Grafana (`:3000`) + Loki + Alloy + Prometheus y propagación W3C `traceparent` (ADR 013, `09-observability-logs-dashboard`).
   - ✅ Relay de eventos de Catalog a Ticketing y disponibilidad en tiempo real (ADR 014, `06-catalog-ticketing-relay`).
   - 🚧 Estrategia de caché multicapa Look-Aside en Redis con invalidación reactiva (`07-cache-multicapa`, ADR 004).
-  - 🚧 Motor de recomendaciones semánticas con RAG vectorial híbrido + perfil de compras + LLM con salida estructurada y degradación a top-k (`08-recommendations-service`, ADR 007 rev. 2).
+  - ✅ Motor de recomendaciones semánticas con RAG vectorial híbrido + perfil de compras + LLM con salida estructurada y degradación a top-k (`08-recommendations-service`, ADR 007 rev. 2).
 - 🔜 **Etapa III — Escalabilidad y Resiliencia:** Sala de espera virtual FIFO (ADR 003), devoluciones con saga (ADR 008), búsqueda multicriterio FTS (ADR 006), asistente conversacional opcional (`10-assistant-agent`), frontend definitivo y stress test (ADR 012).
 
 ---
