@@ -12,6 +12,7 @@ class CacheSettings:
     redis_url: str = DEFAULT_REDIS_URL
     detail_ttl_s: float = 60
     list_ttl_s: float = 30
+    search_ttl_s: float = 30
     seats_ttl_s: float = 600
     grace_s: float = 30
     jitter: float = 0.15
@@ -32,6 +33,7 @@ class CacheSettings:
             redis_url=env.get("CACHE_REDIS_URL") or DEFAULT_REDIS_URL,
             detail_ttl_s=number("CACHE_DETAIL_TTL_S", cls.detail_ttl_s),
             list_ttl_s=number("CACHE_LIST_TTL_S", cls.list_ttl_s),
+            search_ttl_s=number("CACHE_SEARCH_TTL_S", cls.search_ttl_s),
             seats_ttl_s=number("CACHE_SEATS_TTL_S", cls.seats_ttl_s),
             grace_s=number("CACHE_GRACE_S", cls.grace_s),
             jitter=number("CACHE_JITTER", cls.jitter),

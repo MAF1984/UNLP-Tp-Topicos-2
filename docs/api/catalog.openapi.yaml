@@ -107,6 +107,97 @@ paths:
         "503":
           $ref: "#/components/responses/AuthUnavailable"
 
+  /events/search:
+    get:
+      tags: [Events]
+      summary: Búsqueda multicriterio pública de eventos publicados vigentes
+      description: |
+        Búsqueda por texto libre con relevancia (PostgreSQL Full-Text Search con pesos: título, participantes,
+        categoría y sede, descripción; sin distinguir mayúsculas ni acentos; tolera errores de tipeo por similitud de
+        trigramas) y filtros combinables con AND. Devuelve solo eventos PUBLISHED con ends_at >= now().
+        Con `q` el orden por defecto es `relevance`; sin `q`, o con `sort=date`, se ordena por (starts_at, id).
+        Los resultados se cachean 30 s y se invalidan con los eventos de Catalog (cabecera `X-Cache`).
+      operationId: searchEvents
+      parameters:
+        - name: q
+          in: query
+          description: Texto libre (máximo 100 caracteres)
+          schema:
+            type: string
+            maxLength: 100
+        - name: category
+          in: query
+          schema:
+            type: string
+        - name: city
+          in: query
+          schema:
+            type: string
+        - name: from
+          in: query
+          description: Cota inferior inclusiva de starts_at
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: Cota superior inclusiva de starts_at (no puede ser anterior a `from`)
+          schema:
+            type: string
+            format: date-time
+        - name: min_price_cents
+          in: query
+          description: Un evento cumple el rango si al menos una de sus secciones lo cumple
+          schema:
+            type: integer
+            minimum: 0
+        - name: max_price_cents
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+        - name: organizer
+          in: query
+          description: Identificador del owner del evento
+          schema:
+            type: string
+            format: uuid
+        - name: participant
+          in: query
+          description: Nombre (o parte del nombre) de un participante, sin distinguir mayúsculas ni acentos
+          schema:
+            type: string
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [relevance, date]
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: Página de resultados con el total que cumple los criterios
+          headers:
+            X-Cache:
+              $ref: "#/components/headers/XCache"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SearchResponse"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
   /events/mine:
     get:
       tags: [Events]
@@ -795,6 +886,40 @@ components:
           type: integer
         coord_y:
           type: integer
+
+    SearchItemResponse:
+      allOf:
+        - $ref: "#/components/schemas/EventResponse"
+        - type: object
+          properties:
+            price_from_cents:
+              type: integer
+              minimum: 0
+              nullable: true
+              description: Precio de la sección más barata; nulo si el evento no tiene secciones
+            score:
+              type: number
+              nullable: true
+              description: Puntaje de relevancia; nulo cuando no hay `q`
+
+    SearchResponse:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SearchItemResponse"
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
 
     ErrorResponse:
       type: object

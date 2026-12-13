@@ -173,6 +173,7 @@ envía a RabbitMQ; Ticketing lo proyecta y queda vendible en segundos (contrato 
 | :--- | :--- | :--- | :--- |
 | `CACHE_ENABLED` | `catalog`, `ticketing` | `true` en Compose | Con `false` no se abre conexión con la caché y todas las lecturas salen de PostgreSQL |
 | `CACHE_REDIS_URL` | `catalog`, `ticketing` | `redis://redis-cache:6379/0` | Instancia de caché |
+| `CACHE_SEARCH_TTL_S` | `catalog` | `30` | TTL base (segundos) de los resultados de `GET /events/search` |
 | `CACHE_MAXMEMORY` | `redis-cache` | `128mb` | Memoria máxima antes de expulsar entradas (LRU) |
 
 - **Ver si una respuesta salió de la caché:** la cabecera `X-Cache` vale `HIT`, `MISS`, `STALE` o `BYPASS`; por ejemplo,
@@ -204,6 +205,19 @@ en `X-Admission-Token` a `POST /holds`; sin él, 403 `ADMISSION_REQUIRED`. Los e
   sigue comprando y los demás eventos no se ven afectados. Al volver, el servicio se recupera solo.
 - **Verificarla:** `bash scripts/e2e_waiting_room.sh [usuarios]` (1.000 por defecto) corre la apertura simulada y la degradación.
 - **Alcance:** *polling* en lugar de SSE, sin CAPTCHA, sin límite por IP, sin orden aleatorio previo y con N y K fijos; el ADR 003 rev. 3 explica el motivo de cada recorte.
+
+**Búsqueda multicriterio (Etapa III, ADR 006 rev. 3).** `GET /events/search` es público y vive en Catalog: PostgreSQL Full-Text Search
+(`tsvector` con pesos, configuración `spanish` sin acentos) más `pg_trgm` para tolerar errores de tipeo. El índice se actualiza en la misma
+transacción que el evento (sin lag) y solo devuelve eventos `PUBLISHED` vigentes. Parámetros: `q` (hasta 100 caracteres), `category`, `city`,
+`from`, `to`, `min_price_cents`, `max_price_cents`, `organizer`, `participant`, `sort=relevance|date`, `page`, `page_size`.
+
+- **Probarla** (después de `docker compose up -d --build catalog gateway`, que aplica la migración `0003`):
+  `curl -s "http://localhost:8000/events/search?q=festival&city=La%20Plata&sort=relevance"`; con un typo (`q=Festival%20de%20Jaz`) encuentra igual.
+- **Ver la caché:** `curl -si "http://localhost:8000/events/search?q=festival" | grep -i x-cache` (la primera vez `MISS`, después `HIT`).
+  Los resultados se cachean 30 s con la versión de namespace de los listados: `published`, `updated` y `cancelled` los invalidan; `capacity_changed` no.
+- **Sin caché** (`CACHE_ENABLED=false` o Redis caído) responde igual desde PostgreSQL, con `X-Cache: BYPASS`.
+- Las extensiones `pg_trgm` y `unaccent` se instalan en el schema `catalog` (el rol `catalog_svc` no accede a `public`); el `downgrade` de la
+  migración no las desinstala.
 
 Para explorar y probar las APIs de forma interactiva también se incluyen colecciones ejecutables en [`bruno/01-auth-gateway/`](./bruno/01-auth-gateway/) y [`bruno/02-catalog-events/`](./bruno/02-catalog-events/).
 
@@ -258,7 +272,7 @@ Para explorar y probar las APIs de forma interactiva también se incluyen colecc
 | # | Requisito | Estado | Evidencia |
 | :-: | :--- | :-: | :--- |
 | 1 | `CONTRIBUTE.md` con flujo de trabajo (feature branch, tests, CI) | ✅ | [`CONTRIBUTE.md`](./CONTRIBUTE.md) · [`.github/workflows/pr-pipeline.yml`](./.github/workflows/pr-pipeline.yml) |
-| 2 | Changes archivados con specs, design y tasks | ✅ | 8 changes en [`openspec/changes/archive/`](./openspec/changes/archive/), cada uno con `proposal.md`, `specs/`, `design.md` y `tasks.md` |
+| 2 | Changes archivados con specs, design y tasks | ✅ | 10 changes en [`openspec/changes/archive/`](./openspec/changes/archive/), cada uno con `proposal.md`, `specs/`, `design.md` y `tasks.md` |
 | 3 | Mockups, APIs funcionales y tests de unidad | ✅ | Mockups: [`docs/mockups/`](./docs/mockups/E1-byteticket-mockups.md) · APIs: [`docs/api/`](./docs/api/README.md), [`bruno/`](./bruno/) y `scripts/e2e_checkout.sh` · Demo: [`src/frontend/`](./src/frontend/) · Tests: `src/backend/tests/` y `src/frontend/tests/` (se corren con `scripts/test.sh` o `scripts\test.bat`) |
 | 4 | Bitácora de documentación | ✅ | [`docs/bitacora.md`](./docs/bitacora.md) |
 
@@ -268,7 +282,7 @@ Para explorar y probar las APIs de forma interactiva también se incluyen colecc
 | :--- | :--- | :--- |
 | **Flujo de trabajo y CI** | [`CONTRIBUTE.md`](./CONTRIBUTE.md) | Metodología SDD, ramas protegidas, sistema de carriles (*Lanes*), Conventional Commits, política de IA y pipeline CI/CD. |
 | **Bitácora de documentación** | [`docs/bitacora.md`](./docs/bitacora.md) | Registro cronológico completo de decisiones, setup, trazabilidad de ADRs, rondas de desarrollo e hitos de la Etapa I. |
-| **Changes archivados (OpenSpec)** | [`openspec/changes/archive/`](./openspec/changes/archive/) | Los 9 *changes* cerrados con `proposal.md`, `design.md`, `tasks.md` y `specs/`: `00-project-bootstrap`, `01-auth-gateway`, `02-catalog-events`, `03-ticketing-checkout`, `04-web`, `05-docker-reproducible`, `06-catalog-ticketing-relay`, `08-recommendations-service` y `09-observability-logs-dashboard`. |
+| **Changes archivados (OpenSpec)** | [`openspec/changes/archive/`](./openspec/changes/archive/) | Los 10 *changes* cerrados con `proposal.md`, `design.md`, `tasks.md` y `specs/`: `00-project-bootstrap`, `01-auth-gateway`, `02-catalog-events`, `03-ticketing-checkout`, `04-web`, `05-docker-reproducible`, `06-catalog-ticketing-relay`, `07-cache-multicapa`, `08-recommendations-service` y `09-observability-logs-dashboard`. |
 | **Especificaciones vigentes** | [`openspec/specs/`](./openspec/specs/) | 22 capacidades (*capabilities*) consolidadas en sintaxis EARS y escenarios Given-When-Then. |
 | **Decisiones de Arquitectura (ADRs)** | [`docs/adr/`](./docs/adr/) | 14 ADRs cubriendo microservicios, prevención de doble venta, cola virtual, caché, observabilidad (005 y 013), búsqueda, recomendación RAG (007 rev. 2), devoluciones, pagos/saga, auth, inventario, RNFs y contrato de eventos de Catalog (014). |
 | **APIs y Contratos OpenAPI** | [`docs/api/README.md`](./docs/api/README.md) · [`bruno/`](./bruno/) | Los 5 contratos OpenAPI centralizados (`identity`, `catalog`, `ticketing`, `payments`, `recommendation`) validados en CI + colecciones ejecutables de Bruno y script E2E. |
@@ -327,6 +341,7 @@ El desarrollo se rige por **Spec-Driven Development (SDD)** con [OpenSpec](https
 | 04 | [`2026-11-25-04-web`](./openspec/changes/archive/2026-11-25-04-web/) | I | `web-app-runtime`, `web-event-browsing`, `web-gateway-client`, `web-owner-events`, `web-session-auth`, `web-ticket-purchase` |
 | 05 | [`2026-12-04-05-docker-reproducible`](./openspec/changes/archive/2026-12-04-05-docker-reproducible/) | I | `local-environment` |
 | 06 | [`2026-12-12-06-catalog-ticketing-relay`](./openspec/changes/archive/2026-12-12-06-catalog-ticketing-relay/) | II | `catalog-event-relay`, `ticketing-catalog-sync`, `ticketing-availability` (nuevas); `catalog-events`, `gateway-rbac`, `ticketing-holds`, `ticketing-orders-idempotency` (ampliadas) |
+| 07 | [`2026-12-12-07-cache-multicapa`](./openspec/changes/archive/2026-12-12-07-cache-multicapa/) | II | `cache-infrastructure`, `catalog-read-cache`, `catalog-cache-invalidation` (nuevas); `ticketing-availability`, `ticketing-holds`, `ticketing-orders-idempotency` (ampliadas) |
 | 08 | [`2026-12-12-08-recommendations-service`](./openspec/changes/archive/2026-12-12-08-recommendations-service/) | II | `recommendation-engine` |
 | 09 | [`2026-12-12-09-observability-logs-dashboard`](./openspec/changes/archive/2026-12-12-09-observability-logs-dashboard/) | II | `observability-stack` (nueva); `local-environment` (ampliada) |
 
@@ -424,7 +439,7 @@ UNLP-Tp-Topicos-2/
 │   └── bitacora.md                # Bitácora del proyecto (Etapas I y II)
 ├── openspec/
 │   ├── config.yaml                # Contexto y reglas SDD
-│   ├── changes/archive/           # 9 changes archivados
+│   ├── changes/archive/           # 10 changes archivados
 │   └── specs/                     # 22 specs vigentes
 ├── scripts/                       # setup, test y reset (.sh/.bat), e2e_checkout.sh, ci/
 ├── src/

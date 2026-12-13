@@ -3,17 +3,16 @@
 Por defecto `false`: los eventos existentes y los que no lo indiquen se comportan como hasta ahora.
 
 Revision ID: 0003_event_requires_queue
-Revises: 0002_outbox_relay_columns
+Revises: 0003_event_search
 Create Date: 2026-12-13
 
-Nota: encadena a 0002 porque esta rama sale de Development sin la migración del change 10 (0003_event_search). Al
-mergear ambos changes, el segundo en llegar debe cambiar su `down_revision` para dejar una sola cabeza.
+Nota: encadena a 0003_event_search (change 10, ya en Development) para que Catalog tenga una sola cabeza de Alembic.
 """
 
 from alembic import op
 
 revision = "0003_event_requires_queue"
-down_revision = "0002_outbox_relay_columns"
+down_revision = "0003_event_search"
 branch_labels = None
 depends_on = None
 

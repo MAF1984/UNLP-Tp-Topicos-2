@@ -8,6 +8,7 @@ from catalog_app.application.event_service import EventService
 from catalog_app.application.inventory_service import InventoryService
 from catalog_app.application.ports import TokenVerifierPort
 from catalog_app.application.read_through import ReadThrough
+from catalog_app.application.search import EventSearchService
 from catalog_app.domain.entities import Actor, Role
 from catalog_app.domain.exceptions import (
     AuthUnavailableError,
@@ -22,6 +23,7 @@ from catalog_app.infrastructure.db.repositories import (
     PostgresOutboxRepository,
     PostgresSectionRepository,
 )
+from catalog_app.infrastructure.db.search import PostgresEventSearch
 from catalog_app.infrastructure.db.session import get_db_session, get_session_factory
 from catalog_app.infrastructure.security.jwks_verifier import CatalogJWKSVerifier
 
@@ -125,6 +127,11 @@ class ReadServices:
                 EventService(event_repo=event_repo, section_repo=section_repo, audit_log=audit, outbox=outbox),
                 InventoryService(event_repo=event_repo, section_repo=section_repo, audit_log=audit, outbox=outbox),
             )
+
+    @asynccontextmanager
+    async def open_search(self) -> AsyncIterator[EventSearchService]:
+        async with get_session_factory()() as session:
+            yield EventSearchService(search_port=PostgresEventSearch(session))
 
 
 def get_read_services() -> ReadServices:
