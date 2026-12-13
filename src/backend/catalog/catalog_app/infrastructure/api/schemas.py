@@ -55,6 +55,7 @@ class CreateEventRequest(BaseModel):
     ends_at: datetime
     venue: VenueSchema
     participants: list[ParticipantSchema] = Field(default_factory=list, max_length=20)
+    requires_queue: bool = False
 
 
 class UpdateEventRequest(BaseModel):
@@ -65,6 +66,7 @@ class UpdateEventRequest(BaseModel):
     ends_at: datetime | None = None
     venue: VenueSchema | None = None
     participants: list[ParticipantSchema] | None = Field(default=None, max_length=20)
+    requires_queue: bool | None = None
 
 
 class SectionResponse(BaseModel):
@@ -102,6 +104,7 @@ class EventResponse(BaseModel):
     ends_at: datetime
     venue: VenueSchema
     participants: list[ParticipantSchema]
+    requires_queue: bool = False
     published_at: datetime | None = None
     cancelled_at: datetime | None = None
     created_at: datetime | None = None
@@ -126,6 +129,7 @@ class EventResponse(BaseModel):
             participants=[
                 ParticipantSchema(name=p.name, role=p.role) for p in event.participants
             ],
+            requires_queue=event.requires_queue,
             published_at=event.published_at,
             cancelled_at=event.cancelled_at,
             created_at=event.created_at,

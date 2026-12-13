@@ -583,6 +583,10 @@ components:
           default: []
           items:
             $ref: "#/components/schemas/ParticipantSchema"
+        requires_queue:
+          type: boolean
+          default: false
+          description: Si es true, la compra exige pasar por la sala de espera virtual (ADR 003); solo owner o admin
 
     UpdateEventRequest:
       type: object
@@ -611,6 +615,9 @@ components:
           maxItems: 20
           items:
             $ref: "#/components/schemas/ParticipantSchema"
+        requires_queue:
+          type: boolean
+          description: Activa o desactiva la sala de espera virtual del evento (owner o admin; no en eventos cancelados)
 
     EventResponse:
       type: object
@@ -643,6 +650,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ParticipantSchema"
+        requires_queue:
+          type: boolean
+          default: false
+          description: Indica si el evento exige sala de espera virtual (ADR 003)
         published_at:
           type: string
           format: date-time

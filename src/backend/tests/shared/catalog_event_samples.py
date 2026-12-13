@@ -19,7 +19,7 @@ def seat_id(index: int) -> str:
 
 def _detail() -> dict:
     """Campos de detalle que llevan published y updated (no cancelled)."""
-    return {"description": "Festival de rock con bandas invitadas", "venue_city": "La Plata"}
+    return {"description": "Festival de rock con bandas invitadas", "venue_city": "La Plata", "requires_queue": False}
 
 
 def _snapshot(status: str) -> dict:

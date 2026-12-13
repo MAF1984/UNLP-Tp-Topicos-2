@@ -76,6 +76,7 @@ class Event:
     ends_at: datetime
     venue: VenueData
     participants: list[ParticipantData] = field(default_factory=list)
+    requires_queue: bool = False
     published_at: datetime | None = None
     cancelled_at: datetime | None = None
     created_at: datetime | None = None

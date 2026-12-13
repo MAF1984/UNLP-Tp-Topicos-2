@@ -4,9 +4,9 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose --profile test run 
 
 ## 1. Catalog: flag `requires_queue` y contrato de eventos
 
-- [ ] 1.1 Tests en rojo de Catalog (`requires_queue` por defecto `false`; se crea y se edita por owner o admin y no por `client` (403); no se edita en un evento `CANCELLED`; se devuelve en las respuestas) y de la migración `0004` (`upgrade`, `downgrade` y reupgrade); implementar la migración expand-only, el modelo, las entidades y los esquemas, y verificar en verde.
-- [ ] 1.2 Tests en rojo de los payloads (`published` y `updated` llevan `requires_queue`; editarlo en un evento publicado registra `updated` con `changed_fields = ["requires_queue"]`; editarlo en un borrador o sin cambio no registra nada; los samples compartidos y la validación de contrato incluyen el campo); implementar y verificar en verde.
-- [ ] 1.3 Actualizar `docs/api/catalog.openapi.yaml` y verificar con `test_catalog_openapi_contract.py`, los samples de `tests/shared/catalog_event_samples.py` y `openapi-spec-validator`; verificar que la nota aditiva del ADR 014 (campo `requires_queue` en v1) coincide con el contrato implementado.
+- [x] 1.1 Tests en rojo de Catalog (`requires_queue` por defecto `false`; se crea y se edita por owner o admin y no por `client` (403); no se edita en un evento `CANCELLED`; se devuelve en las respuestas) y de la migración `0004` (`upgrade`, `downgrade` y reupgrade); implementar la migración expand-only, el modelo, las entidades y los esquemas, y verificar en verde.
+- [x] 1.2 Tests en rojo de los payloads (`published` y `updated` llevan `requires_queue`; editarlo en un evento publicado registra `updated` con `changed_fields = ["requires_queue"]`; editarlo en un borrador o sin cambio no registra nada; los samples compartidos y la validación de contrato incluyen el campo); implementar y verificar en verde.
+- [x] 1.3 Actualizar `docs/api/catalog.openapi.yaml` y verificar con `test_catalog_openapi_contract.py`, los samples de `tests/shared/catalog_event_samples.py` y `openapi-spec-validator`; verificar que la nota aditiva del ADR 014 (campo `requires_queue` en v1) coincide con el contrato implementado.
 
 ## 2. Waiting Room: dominio y aplicación (sin infraestructura)
 
