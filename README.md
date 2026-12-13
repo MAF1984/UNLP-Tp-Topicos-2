@@ -321,8 +321,8 @@ Todos los servicios (`web`, `gateway`, `identity`, `catalog`, `ticketing`, `paym
 | :--- | :--- | :--- |
 | **Flujo de trabajo y CI** | [`CONTRIBUTE.md`](./CONTRIBUTE.md) | Metodología SDD, ramas protegidas, sistema de carriles (*Lanes*), Conventional Commits, política de IA y pipeline CI/CD. |
 | **Bitácora de documentación** | [`docs/bitacora.md`](./docs/bitacora.md) | Registro cronológico completo de decisiones, setup, trazabilidad de ADRs, rondas de desarrollo e hitos de la Etapa I. |
-| **Changes archivados (OpenSpec)** | [`openspec/changes/archive/`](./openspec/changes/archive/) | Los 13 *changes* cerrados con `proposal.md`, `design.md`, `tasks.md` y `specs/`: `00-project-bootstrap`, `01-auth-gateway`, `02-catalog-events`, `03-ticketing-checkout`, `04-web`, `05-docker-reproducible`, `06-catalog-ticketing-relay`, `07-cache-multicapa`, `08-recommendations-service`, `09-observability-logs-dashboard`, `10-search-multicriterio`, `12-virtual-waiting-room` y `15-gateway-connection-pool`. |
-| **Especificaciones vigentes** | [`openspec/specs/`](./openspec/specs/) | 25 capacidades (*capabilities*) consolidadas en sintaxis EARS y escenarios Given-When-Then. |
+| **Changes archivados (OpenSpec)** | [`openspec/changes/archive/`](./openspec/changes/archive/) | Los 15 *changes* cerrados con `proposal.md`, `design.md`, `tasks.md` y `specs/`: `00-project-bootstrap`, `01-auth-gateway`, `02-catalog-events`, `03-ticketing-checkout`, `04-web`, `05-docker-reproducible`, `06-catalog-ticketing-relay`, `07-cache-multicapa`, `08-recommendations-service`, `09-observability-logs-dashboard`, `10-search-multicriterio`, `11-refunds-saga`, `12-virtual-waiting-room`, `14-stress-test-rnf` y `15-gateway-connection-pool`. |
+| **Especificaciones vigentes** | [`openspec/specs/`](./openspec/specs/) | 34 capacidades (*capabilities*) consolidadas en sintaxis EARS y escenarios Given-When-Then. |
 | **Decisiones de Arquitectura (ADRs)** | [`docs/adr/`](./docs/adr/) | 14 ADRs cubriendo microservicios, prevención de doble venta, cola virtual, caché, observabilidad (005 y 013), búsqueda, recomendación RAG (007 rev. 2), devoluciones, pagos/saga, auth, inventario, RNFs y contrato de eventos de Catalog (014). |
 | **APIs y Contratos OpenAPI** | [`docs/api/README.md`](./docs/api/README.md) · [`bruno/`](./bruno/) | Los 5 contratos OpenAPI centralizados (`identity`, `catalog`, `ticketing`, `payments`, `recommendation`) validados en CI + colecciones ejecutables de Bruno y script E2E. |
 | **Mockups y Demo Web funcional** | [`docs/mockups/E1-byteticket-mockups.md`](./docs/mockups/E1-byteticket-mockups.md) · [`src/frontend/`](./src/frontend/) | Wireframes, mapa de pantallas/rutas y app BFF **ByteTicket** (Flask 3 + Jinja2 + HTMX + Pico.css) operando contra el Gateway real. |
@@ -345,7 +345,7 @@ Leyenda: ✅ implementado · 🟡 parcial · 🔜 planificado.
 | Soportar eventos masivos (colas de venta) | 003 (rev. 3) | III | ✅ | Specs `waiting-room-queue`, `waiting-room-admission` y `ticketing-admission-control` · microservicio `waiting-room` (`:8004`) · `scripts/e2e_waiting_room.sh` |
 | Gestionar devoluciones | 008, 009 | III | 🔜 | ADR 008 en estado *Propuesto* |
 | Búsquedas por múltiples criterios | 006 (rev. 3) | III | ✅ | PR #24 (`10-search-multicriterio`): `GET /events/search` en Catalog con PostgreSQL FTS (`tsvector` + `unaccent` + `pg_trgm`) y caché 30 s |
-| Stress test y requisitos no funcionales | 012 | I y III | 🟡 | RNFs declarados en el ADR 012 (*Propuesto*); la validación con *stress test* es de la Etapa III |
+| Stress test y requisitos no funcionales | 012 | I y III | 🟡 | ADR 012 *Aceptado* (rev. 2): RNFs validados a escala reducida con el *stress test* (change 14; ver [informe](./docs/stress-test/README.md)) |
 
 ---
 
@@ -384,7 +384,9 @@ El desarrollo se rige por **Spec-Driven Development (SDD)** con [OpenSpec](https
 | 08 | [`2026-12-12-08-recommendations-service`](./openspec/changes/archive/2026-12-12-08-recommendations-service/) | II | `recommendation-engine` |
 | 09 | [`2026-12-12-09-observability-logs-dashboard`](./openspec/changes/archive/2026-12-12-09-observability-logs-dashboard/) | II | `observability-stack` (nueva); `local-environment` (ampliada) |
 | 10 | [`2026-12-13-10-search-multicriterio`](./openspec/changes/archive/2026-12-13-10-search-multicriterio/) | III | `catalog-event-search`, `catalog-search-cache` (nuevas); `gateway-rbac` (ampliada) |
+| 11 | [`2026-12-13-11-refunds-saga`](./openspec/changes/archive/2026-12-13-11-refunds-saga/) | III | `ticketing-refunds` (nueva); `gateway-rbac` (ampliada) |
 | 12 | [`2026-12-13-12-virtual-waiting-room`](./openspec/changes/archive/2026-12-13-12-virtual-waiting-room/) | III | `waiting-room-queue`, `waiting-room-admission`, `ticketing-admission-control` (nuevas); `catalog-events`, `catalog-event-relay`, `gateway-rbac` (ampliadas) |
+| 14 | [`2026-12-13-14-stress-test-rnf`](./openspec/changes/archive/2026-12-13-14-stress-test-rnf/) | III | `stress-test-suite`, `stress-test-integrity` (nuevas); `observability-stack` (ampliada) |
 | 15 | [`2026-12-13-15-gateway-connection-pool`](./openspec/changes/archive/2026-12-13-15-gateway-connection-pool/) | III | `gateway-upstream-pooling` (nueva) |
 
 ---
