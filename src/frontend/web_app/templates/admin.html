@@ -55,12 +55,16 @@
           {% if item.status == "REQUESTED" %}
           <form method="post" action="{{ url_for('admin.approve_refund', refund_id=item.refund_id) }}">
             {{ csrf_input() }}
-            <input type="text" name="note" maxlength="500" placeholder="Nota opcional">
+            <label for="approve-note-{{ item.refund_id }}">Nota (opcional)
+              <input id="approve-note-{{ item.refund_id }}" type="text" name="note" maxlength="500" placeholder="Nota opcional">
+            </label>
             <button type="submit">Aprobar</button>
           </form>
           <form method="post" action="{{ url_for('admin.reject_refund', refund_id=item.refund_id) }}">
             {{ csrf_input() }}
-            <input type="text" name="reason" maxlength="500" placeholder="Motivo del rechazo" required>
+            <label for="reject-reason-{{ item.refund_id }}">Motivo del rechazo
+              <input id="reject-reason-{{ item.refund_id }}" type="text" name="reason" maxlength="500" placeholder="Motivo del rechazo" required>
+            </label>
             <button type="submit" class="secondary">Rechazar</button>
           </form>
           {% elif item.decision_note %}
