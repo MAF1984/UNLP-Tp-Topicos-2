@@ -1,3 +1,5 @@
+from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
@@ -7,6 +9,7 @@ from catalog_app.application.cache_ports import CacheOutcome, CacheUnavailable, 
 from catalog_app.application.event_service import EventService
 from catalog_app.application.inventory_service import InventoryService
 from catalog_app.application.read_through import ReadThrough
+from catalog_app.application.search import MAX_PAGE_SIZE, MAX_QUERY_LENGTH
 from catalog_app.domain.entities import Actor, EventStatus
 from catalog_app.domain.exceptions import EventNotFoundError
 from catalog_app.infrastructure.api.cache_headers import apply_x_cache
@@ -26,6 +29,8 @@ from catalog_app.infrastructure.api.schemas import (
     EventDetailResponse,
     EventListResponse,
     EventResponse,
+    SearchItemResponse,
+    SearchResponse,
     SeatResponse,
     SectionResponse,
     UpdateEventRequest,
@@ -83,6 +88,35 @@ async def list_public_events(
     key = cache_keys.event_list_key(namespace, category, city, page, page_size)
     result = await read_through.get(key, load, ttl_s=settings.list_ttl_s, grace_s=settings.grace_s, name="event_list")
     return _cached_json(result)
+
+
+@router.get("/search", response_model=SearchResponse)
+async def search_events(
+    q: str | None = Query(default=None, max_length=MAX_QUERY_LENGTH),
+    category: str | None = Query(default=None),
+    city: str | None = Query(default=None),
+    starts_from: datetime | None = Query(default=None, alias="from"),
+    starts_to: datetime | None = Query(default=None, alias="to"),
+    min_price_cents: int | None = Query(default=None, ge=0),
+    max_price_cents: int | None = Query(default=None, ge=0),
+    organizer: UUID | None = Query(default=None),
+    participant: str | None = Query(default=None),
+    sort: Literal["relevance", "date"] | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=MAX_PAGE_SIZE),
+    reader: ReadServices = Depends(get_read_services),
+) -> SearchResponse:
+    # Declarada antes de `/{event_id}`: "search" no es un UUID de evento.
+    async with reader.open_search() as svc:
+        result = await svc.search(
+            q=q, category=category, city=city, starts_from=starts_from, starts_to=starts_to,
+            min_price_cents=min_price_cents, max_price_cents=max_price_cents, organizer=organizer,
+            participant=participant, sort=sort, page=page, page_size=page_size,
+        )
+    return SearchResponse(
+        items=[SearchItemResponse.from_hit(hit) for hit in result.items],
+        total=result.total, page=page, page_size=page_size,
+    )
 
 
 @router.post("", response_model=EventResponse, status_code=status.HTTP_201_CREATED)

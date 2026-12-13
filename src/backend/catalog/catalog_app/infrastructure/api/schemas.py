@@ -3,6 +3,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from catalog_app.application.search import SearchHit
 from catalog_app.domain.entities import (
     Event,
     EventStatus,
@@ -151,6 +152,26 @@ class EventDetailResponse(EventResponse):
 
 class EventListResponse(BaseModel):
     items: list[EventResponse]
+    total: int
+    page: int
+    page_size: int
+
+
+class SearchItemResponse(EventResponse):
+    price_from_cents: int | None = None
+    score: float | None = None
+
+    @classmethod
+    def from_hit(cls, hit: SearchHit) -> "SearchItemResponse":
+        return cls(
+            **EventResponse.from_domain(hit.event).model_dump(),
+            price_from_cents=hit.price_from_cents,
+            score=hit.score,
+        )
+
+
+class SearchResponse(BaseModel):
+    items: list[SearchItemResponse]
     total: int
     page: int
     page_size: int

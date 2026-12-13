@@ -16,8 +16,8 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose --profile test run 
 
 ## 3. API y contrato de Catalog
 
-- [ ] 3.1 Tests de API en rojo de `GET /events/search` (forma `{items, total, page, page_size}` con `price_from_cents` y `score`, 422 `VALIDATION_ERROR` para `q` largo, fechas e importes invertidos, `page`, `page_size`, `sort` y `organizer` inválidos, y que `/events/search` no se interprete como `{event_id}`); implementar la ruta antes de `/{event_id}`, los esquemas y la dependencia, y verificar en verde.
-- [ ] 3.2 Actualizar `docs/api/catalog.openapi.yaml` (ruta, parámetros, respuesta, errores y `X-Cache`); verificar con `test_openapi_contract.py`, `test_contract_routes.py` y `openapi-spec-validator`.
+- [x] 3.1 Tests de API en rojo de `GET /events/search` (forma `{items, total, page, page_size}` con `price_from_cents` y `score`, 422 `VALIDATION_ERROR` para `q` largo, fechas e importes invertidos, `page`, `page_size`, `sort` y `organizer` inválidos, y que `/events/search` no se interprete como `{event_id}`); implementar la ruta antes de `/{event_id}`, los esquemas y la dependencia, y verificar en verde.
+- [x] 3.2 Actualizar `docs/api/catalog.openapi.yaml` (ruta, parámetros, respuesta, errores y `X-Cache`); verificar con `test_openapi_contract.py`, `test_contract_routes.py` y `openapi-spec-validator`.
 
 ## 4. Caché de los resultados
 

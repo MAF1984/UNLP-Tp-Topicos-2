@@ -282,9 +282,14 @@ class FakePublisher:
 class InMemoryReadServices:
     """Las cargas de la caché usan los mismos servicios en memoria que el resto de la app de pruebas."""
 
-    def __init__(self, event_svc, inv_svc) -> None:
+    def __init__(self, event_svc, inv_svc, search_service=None) -> None:
         self._services = (event_svc, inv_svc)
+        self._search_service = search_service
 
     @asynccontextmanager
     async def open(self):
         yield self._services
+
+    @asynccontextmanager
+    async def open_search(self):
+        yield self._search_service
