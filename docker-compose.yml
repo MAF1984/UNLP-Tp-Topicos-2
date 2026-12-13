@@ -413,6 +413,50 @@ services:
       - ticketera-network
 
   # =========================================================================
+  # Waiting Room (ADR 003 rev. 3, change 12): cola virtual FIFO por evento y emisión de tokens de admisión.
+  # Estado en `redis-queue`; sin base de datos. Sin puerto publicado: solo el Gateway y Ticketing (JWKS) lo alcanzan.
+  # =========================================================================
+  waiting-room:
+    build:
+      context: .
+      dockerfile: src/backend/waiting_room/Dockerfile
+    container_name: ticketera-waiting-room
+    restart: unless-stopped
+    expose:
+      - "8004"
+    environment:
+      PORT: 8004
+      WR_REDIS_URL: ${WR_REDIS_URL:-redis://redis-queue:6379/0}
+      WR_ADMIT_PER_SECOND: ${WR_ADMIT_PER_SECOND:-10}
+      WR_MAX_ACTIVE: ${WR_MAX_ACTIVE:-100}
+      WR_TOKEN_TTL_S: ${WR_TOKEN_TTL_S:-600}
+      WR_PRESENCE_TIMEOUT_S: ${WR_PRESENCE_TIMEOUT_S:-60}
+      WR_SIGNING_KEY_PEM: ${WR_SIGNING_KEY_PEM:-}
+      WR_SIGNING_KEY_ID: ${WR_SIGNING_KEY_ID:-wr-key-1}
+      WR_PREVIOUS_PUBLIC_KEYS_PEM: ${WR_PREVIOUS_PUBLIC_KEYS_PEM:-}
+      # Solo desarrollo: sin clave configurada se genera una efímera (cada reinicio cambia la clave publicada).
+      WR_ALLOW_EPHEMERAL_KEY: ${WR_ALLOW_EPHEMERAL_KEY:-true}
+      IDENTITY_JWKS_URL: ${IDENTITY_JWKS_URL:-http://identity:8001/.well-known/jwks.json}
+      JWT_ISSUER: ${JWT_ISSUER:-ticketera-identity}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-ticketera-api}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
+    depends_on:
+      redis-queue:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8004/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    networks:
+      - ticketera-network
+
+  # =========================================================================
   # ByteTicket: demo web de la Etapa I (Flask + HTMX). BFF: solo habla con el Gateway.
   # Sesiones en el Redis de Compose (base 1, prefijo propio). Un solo worker: ver src/frontend/Dockerfile.
   # =========================================================================

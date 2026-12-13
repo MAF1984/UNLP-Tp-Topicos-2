@@ -109,6 +109,7 @@ jobs:
           openapi-spec-validator docs/api/ticketing.openapi.yaml
           openapi-spec-validator docs/api/payments.openapi.yaml
           openapi-spec-validator docs/api/recommendation.openapi.yaml
+          openapi-spec-validator docs/api/waiting-room.openapi.yaml
 
       - name: Configure redis-cache (allkeys-lru, sin persistencia)
         run: |

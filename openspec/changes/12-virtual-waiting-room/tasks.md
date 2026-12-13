@@ -22,9 +22,9 @@ Todo se ejecuta y verifica dentro de Docker (`docker compose --profile test run 
 
 ## 4. Waiting Room: API, consumidores y Compose
 
-- [ ] 4.1 Tests de API en rojo (`join`, `position`, `leave`: 200, 204, 401, 403 `FORBIDDEN_ROLE`, 404, 409, 429 con `Retry-After` y 503; JWT de Identity validado por JWKS, `X-User-*` ignorado) y del `/health` y `/metrics`; implementar las rutas, el verificador del JWT y las métricas (`waiting_room_queue_length`, `waiting_room_admitted_total`, `waiting_room_active`, `waiting_room_abandoned_total`) y verificar en verde.
-- [ ] 4.2 Tests en rojo con RabbitMQ real de los consumidores (`waiting-room.catalog-events` enlazada a `catalog.event.#` que proyecta `requires_queue` y el estado del evento, y `waiting-room.ticketing-events` enlazada a `ticketing.order.paid.v1` y `ticketing.order.failed.v1`; idempotencia, reintentos y DLQ como el patrón existente); implementar y verificar en verde.
-- [ ] 4.3 Agregar `redis-queue` (AOF `everysec`, `noeviction`, sin puerto publicado) y `waiting-room` (puerto interno 8004, healthcheck, variables `WR_*`) a `docker-compose.yml`, y el servicio a los *jobs* de CI; escribir `docs/api/waiting-room.openapi.yaml` y validarlo con `openapi-spec-validator` y un test de contrato que compare rutas y parámetros con la app.
+- [x] 4.1 Tests de API en rojo (`join`, `position`, `leave`: 200, 204, 401, 403 `FORBIDDEN_ROLE`, 404, 409, 429 con `Retry-After` y 503; JWT de Identity validado por JWKS, `X-User-*` ignorado) y del `/health` y `/metrics`; implementar las rutas, el verificador del JWT y las métricas (`waiting_room_queue_length`, `waiting_room_admitted_total`, `waiting_room_active`, `waiting_room_abandoned_total`) y verificar en verde.
+- [x] 4.2 Tests en rojo con RabbitMQ real de los consumidores (`waiting-room.catalog-events` enlazada a `catalog.event.#` que proyecta `requires_queue` y el estado del evento, y `waiting-room.ticketing-events` enlazada a `ticketing.order.paid.v1` y `ticketing.order.failed.v1`; idempotencia, reintentos y DLQ como el patrón existente); implementar y verificar en verde.
+- [x] 4.3 Agregar `redis-queue` (AOF `everysec`, `noeviction`, sin puerto publicado) y `waiting-room` (puerto interno 8004, healthcheck, variables `WR_*`) a `docker-compose.yml`, y el servicio a los *jobs* de CI; escribir `docs/api/waiting-room.openapi.yaml` y validarlo con `openapi-spec-validator` y un test de contrato que compare rutas y parámetros con la app.
 
 ## 5. Ticketing: proyección y validación del token
 

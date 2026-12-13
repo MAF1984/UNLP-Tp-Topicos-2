@@ -29,3 +29,15 @@ class PositionView:
     poll_after_ms: int | None = None
     admission_token: str | None = None
     expires_at_ms: int | None = None
+
+
+@dataclass(frozen=True)
+class Principal:
+    """Identidad que sale únicamente del JWT de Identity (los `X-User-*` se ignoran)."""
+
+    user_id: str
+    role: str
+
+    @property
+    def is_client(self) -> bool:
+        return self.role == "client"
