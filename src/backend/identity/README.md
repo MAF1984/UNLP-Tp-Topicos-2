@@ -47,6 +47,23 @@ flowchart LR
 
     REPO --> PG[("PostgreSQL 16<br/>esquema: identity<br/>rol: identity_svc")]
     PROM["Prometheus"] -.->|"GET /metrics"| API
+
+    classDef edge fill:#1e3a8a,stroke:#60a5fa,color:#ffffff
+    classDef app fill:#134e4a,stroke:#2dd4bf,color:#f0fdfa
+    classDef dom fill:#4c1d95,stroke:#a78bfa,color:#f5f3ff
+    classDef sec fill:#78350f,stroke:#fbbf24,color:#fffbeb
+    classDef adp fill:#1e293b,stroke:#94a3b8,color:#f1f5f9
+    classDef db fill:#0c4a6e,stroke:#38bdf8,color:#f0f9ff
+    classDef obs fill:#064e3b,stroke:#34d399,color:#ecfdf5
+
+    class GW,SVCS,API edge
+    class APP app
+    class DOM dom
+    class SEC sec
+    class REPO adp
+    class PG db
+    class PROM obs
+    style Identity fill:transparent,stroke:#6366f1,stroke-width:2px
 ```
 
 ---
@@ -63,6 +80,7 @@ sequenceDiagram
     participant DB as PostgreSQL (identity)
     participant MS as Microservicio (ej. Ticketing)
 
+    rect rgba(59, 130, 246, 0.12)
     U->>GW: POST /auth/login (email, password)
     GW->>ID: Reenvía solicitud + X-Request-ID / traceparent
     ID->>DB: Buscar usuario por email
@@ -71,7 +89,9 @@ sequenceDiagram
     ID->>DB: Persistir hash SHA-256 del Refresh Token (family_id)
     ID-->>GW: 200 OK {access_token, refresh_token, expires_in}
     GW-->>U: 200 OK
+    end
 
+    rect rgba(16, 185, 129, 0.12)
     Note over MS,ID: Los microservicios verifican localmente sin llamar a Identity por request
     MS->>ID: GET /.well-known/jwks.json (1 vez cada 10 min)
     ID-->>MS: 200 OK {keys: [{kty: EC, kid, crv: P-256, x, y}]}
@@ -79,6 +99,7 @@ sequenceDiagram
     GW->>GW: Verifica firma ES256 con JWKS + RBAC
     GW->>MS: Reenvía Authorization: Bearer <access_token>
     MS->>MS: Re-verifica firma ES256 con su propia caché JWKS
+    end
 ```
 
 ### 3.2. Rotación de Refresh Token y detección de robo (reuse detection)
@@ -91,6 +112,13 @@ stateDiagram-v2
     Rotado --> FamiliaRevocada: Reuso de T1 ya reemplazado (alerta de posible robo)
     FamiliaRevocada --> [*]: Todos los tokens de family_id = F quedan revocados (401)
     Revocado --> [*]: Rechazado con 401
+
+    classDef ok fill:#065f46,stroke:#34d399,color:#ecfdf5
+    classDef warn fill:#78350f,stroke:#fbbf24,color:#fffbeb
+    classDef err fill:#7f1d1d,stroke:#f87171,color:#fef2f2
+    class Activo ok
+    class Rotado warn
+    class Revocado,FamiliaRevocada err
 ```
 
 ---
@@ -120,6 +148,7 @@ Contrato formal completo en [`docs/api/identity.openapi.yaml`](../../../docs/api
 Las migraciones viven en `src/backend/identity/alembic/` (`0001_initial_identity_schema.py`) y se aplican automáticamente al arrancar el contenedor. En ejecución, el servicio se conecta con el rol de mínimo privilegio `identity_svc`, restringido al esquema `identity`.
 
 ```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#312e81', 'primaryTextColor': '#ffffff', 'primaryBorderColor': '#818cf8', 'lineColor': '#818cf8', 'textColor': '#f8fafc', 'attributeBackgroundColorOdd': '#1e293b', 'attributeBackgroundColorEven': '#0f172a'}}}%%
 erDiagram
     USERS ||--o{ REFRESH_TOKENS : "posee sesiones"
     USERS {

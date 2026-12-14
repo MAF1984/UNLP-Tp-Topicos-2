@@ -59,6 +59,27 @@ flowchart LR
     MSG <-->|"ticketera.events"| RMQ(("RabbitMQ"))
     API -.->|"JWKS auth"| ID["Identity (:8001)"]
     API -.->|"JWKS admisión"| WR["Waiting Room (:8004)"]
+
+    classDef edge fill:#1e3a8a,stroke:#60a5fa,color:#ffffff
+    classDef app fill:#134e4a,stroke:#2dd4bf,color:#f0fdfa
+    classDef dom fill:#4c1d95,stroke:#a78bfa,color:#f5f3ff
+    classDef adp fill:#1e293b,stroke:#94a3b8,color:#f1f5f9
+    classDef db fill:#0c4a6e,stroke:#38bdf8,color:#f0f9ff
+    classDef redis fill:#7f1d1d,stroke:#f87171,color:#fef2f2
+    classDef mq fill:#7c2d12,stroke:#fb923c,color:#fff7ed
+    classDef sec fill:#78350f,stroke:#fbbf24,color:#fffbeb
+    classDef pay fill:#831843,stroke:#f472b6,color:#fdf2f8
+
+    class GW,API edge
+    class APP app
+    class DOM dom
+    class PGAD,PAYCL,CAC,MSG adp
+    class PG db
+    class RC redis
+    class RMQ mq
+    class ID,WR sec
+    class PAY pay
+    style Ticketing fill:transparent,stroke:#6366f1,stroke-width:2px
 ```
 
 ---
@@ -75,19 +96,24 @@ sequenceDiagram
     participant PAY as Payments (:8000)
     participant RMQ as RabbitMQ (ticketera.events)
 
+    rect rgba(59, 130, 246, 0.12)
     C->>TCK: POST /holds (event_id, items) + X-Admission-Token (si requires_queue)
     TCK->>TCK: Valida JWT Identity + JWKS Waiting Room (si aplica)
     TCK->>PG: TX atómica: bloquea asientos/zona + crea hold (TTL 10 min)
     PG-->>TCK: OK (o 409 SEAT_UNAVAILABLE / ZONE_SOLD_OUT)
     TCK-->>C: 201 Created {hold_id, expires_at, total_minor}
+    end
 
+    rect rgba(245, 158, 11, 0.12)
     C->>TCK: POST /orders {hold_id} + Idempotency-Key (UUID)
     TCK->>TCK: Evalúa Circuit Breaker de Payments
     TCK->>PG: TX: verifica Idempotency-Key + crea orden PENDING_PAYMENT
     TCK->>PAY: POST /payments (Idempotency-Key = order_id)
     PAY-->>TCK: 201 / 202 (PENDING / SUCCEEDED / UNKNOWN)
     TCK-->>C: 202 Accepted {order_id, status: PENDING_PAYMENT}
+    end
 
+    rect rgba(16, 185, 129, 0.12)
     Note over PAY,RMQ: Resolución asíncrona (inmediata, webhook o resolver UNKNOWN)
     PAY->>RMQ: payments.payment.succeeded.v1 (o failed.v1)
     RMQ->>TCK: Consume ticketing.payments-events (inbox idempotente)
@@ -96,6 +122,7 @@ sequenceDiagram
     else Pago fallido o hold vencido
         TCK->>PG: Orden FAILED + libera inventario + outbox ticketing.order.failed.v1
         Note over TCK: Si el pago llegó tarde y no se pudo readquirir, emite payments.refund.requested.v1
+    end
     end
 ```
 
@@ -111,6 +138,15 @@ stateDiagram-v2
     REJECTED --> REQUESTED: Cliente puede volver a solicitar
     FAILED --> REQUESTED: Cliente puede volver a solicitar
     COMPLETED --> [*]
+
+    classDef req fill:#1e3a8a,stroke:#60a5fa,color:#ffffff
+    classDef prog fill:#78350f,stroke:#fbbf24,color:#fffbeb
+    classDef ok fill:#065f46,stroke:#34d399,color:#ecfdf5
+    classDef err fill:#7f1d1d,stroke:#f87171,color:#fef2f2
+    class REQUESTED req
+    class REFUND_IN_PROGRESS prog
+    class COMPLETED ok
+    class REJECTED,FAILED err
 ```
 
 ---

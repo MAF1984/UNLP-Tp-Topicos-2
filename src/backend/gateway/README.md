@@ -55,6 +55,25 @@ flowchart LR
     TCK -.->|"solo red interna"| PAY
 
     PROM["Prometheus"] -.->|"GET :9100/metrics"| GW
+
+    classDef edge fill:#1e3a8a,stroke:#60a5fa,color:#ffffff
+    classDef app fill:#134e4a,stroke:#2dd4bf,color:#f0fdfa
+    classDef dom fill:#4c1d95,stroke:#a78bfa,color:#f5f3ff
+    classDef sec fill:#78350f,stroke:#fbbf24,color:#fffbeb
+    classDef adp fill:#1e293b,stroke:#94a3b8,color:#f1f5f9
+    classDef svc fill:#0c4a6e,stroke:#38bdf8,color:#f0f9ff
+    classDef priv fill:#7f1d1d,stroke:#f87171,color:#fef2f2
+    classDef obs fill:#064e3b,stroke:#34d399,color:#ecfdf5
+
+    class CLI,MW edge
+    class RBAC app
+    class DOM dom
+    class JWKS sec
+    class RT,POOL adp
+    class ID,CAT,TCK,REC,WR svc
+    class PAY priv
+    class PROM obs
+    style GW fill:transparent,stroke:#6366f1,stroke-width:2px
 ```
 
 ---
@@ -68,19 +87,24 @@ sequenceDiagram
     participant JWKS as Caché JWKS (en memoria)
     participant UP as Microservicio Upstream
 
+    rect rgba(59, 130, 246, 0.12)
     C->>GW: HTTP Request (ej. POST /holds + Authorization + X-Admission-Token)
     GW->>GW: Genera/propaga X-Request-ID y traceparent
     GW->>GW: Elimina cualquier header X-User-* entrante
     GW->>GW: Busca coincidencia en ROUTE_TABLE (por segmentos)
+    end
     alt Ruta no registrada
         GW-->>C: 404 ROUTE_NOT_FOUND
     else Ruta protegida
+        rect rgba(245, 158, 11, 0.12)
         GW->>JWKS: Verifica firma ES256, exp, iss, aud y kid
+        end
         alt Token inválido / vencido
             GW-->>C: 401 UNAUTHENTICATED
         else Rol no autorizado en allowed_roles
             GW-->>C: 403 FORBIDDEN_ROLE
         else Autorizado (o ruta pública)
+            rect rgba(16, 185, 129, 0.12)
             GW->>UP: Reenvía por pool HTTP persistente (timeout por upstream)
             alt Upstream caído o timeout
                 GW-->>C: 503 UPSTREAM_UNAVAILABLE / 504 UPSTREAM_TIMEOUT
@@ -88,6 +112,7 @@ sequenceDiagram
                 UP-->>GW: Status + Headers (X-Cache, Retry-After...) + Body
                 GW->>GW: Emite log JSON (duration_ms, auth_ms) y métrica Prometheus
                 GW-->>C: Respuesta intacta + X-Request-ID
+            end
             end
         end
     end

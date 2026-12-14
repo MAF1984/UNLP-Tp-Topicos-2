@@ -54,6 +54,25 @@ flowchart LR
     RMQ -->|"catalog.cache-invalidation"| MSG
     RMQ -.->|"Proyectan catálogo"| CONS["Ticketing · Recommendation<br/>Waiting Room"]
     API -.->|"JWKS"| ID["Identity (:8001)"]
+
+    classDef edge fill:#1e3a8a,stroke:#60a5fa,color:#ffffff
+    classDef app fill:#134e4a,stroke:#2dd4bf,color:#f0fdfa
+    classDef dom fill:#4c1d95,stroke:#a78bfa,color:#f5f3ff
+    classDef adp fill:#1e293b,stroke:#94a3b8,color:#f1f5f9
+    classDef db fill:#0c4a6e,stroke:#38bdf8,color:#f0f9ff
+    classDef redis fill:#7f1d1d,stroke:#f87171,color:#fef2f2
+    classDef mq fill:#7c2d12,stroke:#fb923c,color:#fff7ed
+    classDef sec fill:#78350f,stroke:#fbbf24,color:#fffbeb
+
+    class GW,API,CONS edge
+    class APP app
+    class DOM dom
+    class DBAD,CAC,MSG adp
+    class PG db
+    class RC redis
+    class RMQ mq
+    class ID sec
+    style Catalog fill:transparent,stroke:#6366f1,stroke-width:2px
 ```
 
 ---
@@ -71,6 +90,13 @@ stateDiagram-v2
     PUBLISHED --> CANCELLED: POST /events/{id}/cancel
     DRAFT --> CANCELLED: POST /events/{id}/cancel
     CANCELLED --> [*]: Inmutable
+
+    classDef draft fill:#78350f,stroke:#fbbf24,color:#fffbeb
+    classDef pub fill:#065f46,stroke:#34d399,color:#ecfdf5
+    classDef canc fill:#7f1d1d,stroke:#f87171,color:#fef2f2
+    class DRAFT draft
+    class PUBLISHED pub
+    class CANCELLED canc
 ```
 
 ```mermaid
@@ -82,11 +108,14 @@ sequenceDiagram
     participant RMQ as RabbitMQ (ticketera.events)
     participant SUB as Ticketing · Reco · Waiting Room · Catalog Cache
 
+    rect rgba(59, 130, 246, 0.12)
     O->>CAT: POST /events/{id}/publish
     CAT->>PG: BEGIN TX: status=PUBLISHED + INSERT audit_log + INSERT catalog.outbox
     PG-->>CAT: COMMIT
     CAT-->>O: 200 OK (PUBLISHED)
+    end
 
+    rect rgba(249, 115, 22, 0.12)
     loop Cada 1 s (OUTBOX_RELAY_INTERVAL_S)
         RELAY->>PG: SELECT pendientes ORDER BY seq
         RELAY->>RMQ: Publish catalog.event.published.v1 (confirms + mandatory=True)
@@ -98,6 +127,7 @@ sequenceDiagram
     end
 
     RMQ-->>SUB: Entrega asíncrona a colas quorum (proyección + invalidación de caché)
+    end
 ```
 
 ### 3.2. Lectura con Caché Look-Aside y degradación sin 5xx
@@ -110,6 +140,20 @@ flowchart TD
     RED -- HIT --> R2["200 OK · X-Cache: HIT"]
     RED -- MISS --> DB2["Consulta PostgreSQL"] --> SET["Guardar en redis-cache con TTL"] --> R3["200 OK · X-Cache: MISS"]
     RED -- Error / Timeout --> BRK["Registrar fallo en Breaker<br/>Fallback a PostgreSQL"] --> R4["200 OK · X-Cache: BYPASS"]
+
+    classDef req fill:#1e3a8a,stroke:#60a5fa,color:#ffffff
+    classDef dec fill:#4c1d95,stroke:#a78bfa,color:#f5f3ff
+    classDef db fill:#0c4a6e,stroke:#38bdf8,color:#f0f9ff
+    classDef hit fill:#065f46,stroke:#34d399,color:#ecfdf5
+    classDef warn fill:#78350f,stroke:#fbbf24,color:#fffbeb
+    classDef red fill:#7f1d1d,stroke:#f87171,color:#fef2f2
+
+    class REQ req
+    class CHK,RED dec
+    class DB1,DB2 db
+    class SET red
+    class R2 hit
+    class R1,R3,R4,BRK warn
 ```
 
 ---
@@ -142,6 +186,7 @@ Contrato formal completo en [`docs/api/catalog.openapi.yaml`](../../../docs/api/
 ### 5.1. Tablas del esquema `catalog` (migraciones `0001` a `0003`)
 
 ```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#312e81', 'primaryTextColor': '#ffffff', 'primaryBorderColor': '#818cf8', 'lineColor': '#818cf8', 'textColor': '#f8fafc', 'attributeBackgroundColorOdd': '#1e293b', 'attributeBackgroundColorEven': '#0f172a'}}}%%
 erDiagram
     EVENTS ||--o{ INVENTORY_SECTIONS : "contiene"
     INVENTORY_SECTIONS ||--o{ SEATS : "genera (si NUMBERED)"

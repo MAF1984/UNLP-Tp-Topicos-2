@@ -56,6 +56,27 @@ flowchart LR
     CAC --> RED[("Redis 7")]
     LLM -.->|"opcional si GEMINI_API_KEY"| GEM["Google Gemini API"]
     API -.->|"JWKS opcional"| ID["Identity (:8001)"]
+
+    classDef edge fill:#1e3a8a,stroke:#60a5fa,color:#ffffff
+    classDef app fill:#134e4a,stroke:#2dd4bf,color:#f0fdfa
+    classDef dom fill:#4c1d95,stroke:#a78bfa,color:#f5f3ff
+    classDef adp fill:#1e293b,stroke:#94a3b8,color:#f1f5f9
+    classDef db fill:#0c4a6e,stroke:#38bdf8,color:#f0f9ff
+    classDef redis fill:#7f1d1d,stroke:#f87171,color:#fef2f2
+    classDef mq fill:#7c2d12,stroke:#fb923c,color:#fff7ed
+    classDef ai fill:#831843,stroke:#f472b6,color:#fdf2f8
+    classDef sec fill:#78350f,stroke:#fbbf24,color:#fffbeb
+
+    class GW,API edge
+    class APP app
+    class DOM dom
+    class CONS,EMB,CAC,UOW adp
+    class LLM,GEM ai
+    class PG db
+    class RED redis
+    class RMQ mq
+    class ID sec
+    style Recommendation fill:transparent,stroke:#ec4899,stroke-width:2px
 ```
 
 ---
@@ -72,23 +93,29 @@ sequenceDiagram
     participant PG as PostgreSQL (reco)
     participant LLM as Gemini LLM (opcional)
 
+    rect rgba(59, 130, 246, 0.12)
     U->>REC: GET /recommendations?q=algo tranqui para chicos&limit=5 (+ JWT opcional)
     REC->>REC: Si hay JWT, valida ES256 vía JWKS y verifica opt-out
     REC->>RED: Buscar resultado cacheado (clave por user/query/limit)
+    end
     alt Cache HIT
         RED-->>REC: Respuesta cacheada
         REC-->>U: 200 OK
     else Cache MISS (o Redis caído)
+        rect rgba(16, 185, 129, 0.12)
         REC->>PG: Leer event_projections vigentes + user_purchases + event_copurchases
         REC->>REC: Embedding de q + Hybrid Scoring (vector + léxico + perfil 30d + co-compra)
         REC->>REC: Seleccionar top-k candidatos reales
+        end
         alt GEMINI_API_KEY presente y Circuit Breaker cerrado
+            rect rgba(236, 72, 153, 0.12)
             REC->>LLM: Re-rankear y explicar SOLO estos top-k candidatos (JSON estricto)
             alt Respuesta válida
                 LLM-->>REC: [{event_id, motivo, afinidad}]
                 REC->>REC: Guardrail: descartar cualquier event_id fuera del top-k real
             else Timeout / Error / Circuito abierto
                 REC->>REC: Degradar limpiamente (degraded=true, motivo=null)
+            end
             end
         else Modo offline (sin API key)
             REC->>REC: Retornar top-k determinístico (degraded=true)
@@ -110,6 +137,20 @@ flowchart LR
     INB -- Sí --> SKIP["Descartar duplicado"]
     INB -- No --> PROJ["Actualizar event_projections<br/>(genera embedding) o user_purchases"]
     PROJ --> BATCH["CopurchaseJob<br/>recalcula afinidad co-compra"]
+
+    classDef prod fill:#1e3a8a,stroke:#60a5fa,color:#ffffff
+    classDef mq fill:#7c2d12,stroke:#fb923c,color:#fff7ed
+    classDef app fill:#134e4a,stroke:#2dd4bf,color:#f0fdfa
+    classDef dec fill:#4c1d95,stroke:#a78bfa,color:#f5f3ff
+    classDef db fill:#0c4a6e,stroke:#38bdf8,color:#f0f9ff
+    classDef skip fill:#334155,stroke:#94a3b8,color:#e2e8f0
+
+    class CAT,TCK prod
+    class RMQ,Q mq
+    class ING,BATCH app
+    class INB dec
+    class PROJ db
+    class SKIP skip
 ```
 
 ---
@@ -132,6 +173,7 @@ Contrato formal completo en [`docs/api/recommendation.openapi.yaml`](../../../do
 ## 5. Modelo de Datos (Esquema `reco`) y Eventos
 
 ```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#312e81', 'primaryTextColor': '#ffffff', 'primaryBorderColor': '#818cf8', 'lineColor': '#818cf8', 'textColor': '#f8fafc', 'attributeBackgroundColorOdd': '#1e293b', 'attributeBackgroundColorEven': '#0f172a'}}}%%
 erDiagram
     EVENT_PROJECTIONS {
         varchar event_id PK

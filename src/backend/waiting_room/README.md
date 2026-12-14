@@ -51,6 +51,23 @@ flowchart LR
 
     STORE --> RQ[("redis-queue<br/>Redis 7 · AOF + noeviction")]
     SIGN -.->|"JWKS auth"| ID["Identity (:8001)"]
+
+    classDef edge fill:#1e3a8a,stroke:#60a5fa,color:#ffffff
+    classDef app fill:#134e4a,stroke:#2dd4bf,color:#f0fdfa
+    classDef dom fill:#4c1d95,stroke:#a78bfa,color:#f5f3ff
+    classDef sec fill:#78350f,stroke:#fbbf24,color:#fffbeb
+    classDef adp fill:#1e293b,stroke:#94a3b8,color:#f1f5f9
+    classDef redis fill:#7f1d1d,stroke:#f87171,color:#fef2f2
+    classDef mq fill:#7c2d12,stroke:#fb923c,color:#fff7ed
+
+    class GW,TCK,API edge
+    class APP,LOOP app
+    class DOM dom
+    class SIGN,ID sec
+    class STORE,MSG adp
+    class RQ redis
+    class RMQ mq
+    style WR fill:transparent,stroke:#f59e0b,stroke-width:2px
 ```
 
 ---
@@ -68,6 +85,7 @@ sequenceDiagram
     participant TCK as Ticketing (:8000)
     participant RMQ as RabbitMQ
 
+    rect rgba(59, 130, 246, 0.12)
     C->>WR: POST /waiting-room/events/{id}/join
     WR->>RQ: Script Lua _JOIN (asigna seq monotónico en ZSET queue + seen)
     RQ-->>WR: WAITING (position=42, ahead=41)
@@ -78,14 +96,18 @@ sequenceDiagram
         WR->>RQ: Script Lua _POLL (actualiza seen; si excede tasa -> 429 Retry-After)
         WR-->>C: 200 OK {status: WAITING, position, ahead}
     end
+    end
 
+    rect rgba(245, 158, 11, 0.12)
     Note over LOOP,RQ: Cada ciclo: purga ausentes (>60s) y vencidos, admite hasta min(N, K - activos)
     LOOP->>RQ: Script Lua _ADMIT (mueve de queue a active con expires_at)
     LOOP->>WR: Firma JWT ES256 (sub, evt, exp) y guarda en wr:{id}:tok:{user}
 
     C->>WR: GET /waiting-room/events/{id}/position
     WR-->>C: 200 OK {status: ADMITTED, admission_token, expires_at}
+    end
 
+    rect rgba(16, 185, 129, 0.12)
     C->>TCK: POST /holds + Header X-Admission-Token: <admission_token>
     TCK->>TCK: Verifica firma ES256 contra JWKS de Waiting Room (sub == user, evt == event)
     TCK-->>C: 201 Created (hold creado)
@@ -94,6 +116,7 @@ sequenceDiagram
     TCK->>RMQ: ticketing.order.paid.v1 (o failed.v1)
     RMQ->>WR: Consume waiting-room.ticketing-events
     WR->>RQ: Script Lua _RELEASE (ZREM active + DEL tok)
+    end
 ```
 
 ---

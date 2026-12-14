@@ -53,6 +53,23 @@ flowchart LR
     PGAD --> PG[("PostgreSQL 16<br/>esquema: payments<br/>rol: payments_svc")]
     MSG <-->|"ticketera.events"| RMQ(("RabbitMQ"))
     RMQ -.->|"payment.* / refund.*"| TCK
+
+    classDef edge fill:#1e3a8a,stroke:#60a5fa,color:#ffffff
+    classDef app fill:#134e4a,stroke:#2dd4bf,color:#f0fdfa
+    classDef dom fill:#4c1d95,stroke:#a78bfa,color:#f5f3ff
+    classDef adp fill:#1e293b,stroke:#94a3b8,color:#f1f5f9
+    classDef db fill:#0c4a6e,stroke:#38bdf8,color:#f0f9ff
+    classDef mq fill:#7c2d12,stroke:#fb923c,color:#fff7ed
+    classDef ext fill:#831843,stroke:#f472b6,color:#fdf2f8
+
+    class TCK,API edge
+    class APP app
+    class DOM dom
+    class GWAD,PGAD,MSG adp
+    class PG db
+    class RMQ mq
+    class MOCKGW ext
+    style Payments fill:transparent,stroke:#ec4899,stroke-width:2px
 ```
 
 ---
@@ -76,6 +93,15 @@ stateDiagram-v2
 
     SUCCEEDED --> [*]
     FAILED --> [*]
+
+    classDef ok fill:#065f46,stroke:#34d399,color:#ecfdf5
+    classDef err fill:#7f1d1d,stroke:#f87171,color:#fef2f2
+    classDef warn fill:#78350f,stroke:#fbbf24,color:#fffbeb
+    classDef unk fill:#4c1d95,stroke:#a78bfa,color:#f5f3ff
+    class SUCCEEDED ok
+    class FAILED err
+    class PENDING warn
+    class UNKNOWN unk
 ```
 
 ### 3.2. Saga de Reembolso en 3 pasos (resiliente ante caídas)
@@ -87,14 +113,22 @@ sequenceDiagram
     participant PG as PostgreSQL (payments)
     participant GW as PaymentGatewayPort
 
+    rect rgba(59, 130, 246, 0.12)
     RMQ->>PAY: payments.refund.requested.v1 {payment_id, refund_id}
     PAY->>PG: TX corta 1: INSERT inbox + INSERT refund (PENDING)
+    end
+
+    rect rgba(245, 158, 11, 0.12)
     Note over PAY,GW: Llamada externa FUERA de transacción SQL (idempotente por refund_id)
     PAY->>GW: refund(payment_ref, refund_id)
+    end
+
     alt Respuesta definitiva de pasarela
+        rect rgba(16, 185, 129, 0.12)
         GW-->>PAY: COMPLETED o REJECTED
         PAY->>PG: TX corta 2: UPDATE refund + INSERT outbox (refund.completed.v1 / failed.v1)
         PAY->>RMQ: Outbox Relay publica resultado hacia Ticketing
+        end
     else Caída de servicio o error transitorio
         Note over PAY,PG: El refund queda PENDING; el resolver lo retoma con backoff (30s..300s) usando el mismo refund_id
     end
