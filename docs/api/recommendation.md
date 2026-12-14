@@ -1,6 +1,6 @@
 # Recommendation Service (`recommendation_app`)
 
-Microservicio de **Recomendaciones Semánticas e Inteligentes** de ByteTicket. Construye una proyección local desacoplada del catálogo y del historial de compras (patrón *Command-Side Replica* vía RabbitMQ), y ejecuta un **pipeline RAG híbrido** que combina similitud vectorial, coincidencia léxica, perfil de compras con decaimiento temporal (30 días), co-compra *batch* y re-ranking explicable con LLM (`gemini-2.5-flash` opcional), protegido por **guardrail anti-alucinación** y **Circuit Breaker**.
+Microservicio de **Recomendaciones Semánticas e Inteligentes** de ByteTicket. Construye una proyección local desacoplada del catálogo y del historial de compras (patrón *Command-Side Replica* vía RabbitMQ), y ejecuta un **pipeline RAG híbrido** que combina similitud vectorial, coincidencia léxica, perfil de compras con decaimiento temporal (30 días), co-compra *batch* y re-ranking explicable con LLM (`gemini-3.1-flash-lite` opcional), protegido por **guardrail anti-alucinación** y **Circuit Breaker**.
 
 | Atributo | Valor |
 | :--- | :--- |
@@ -230,7 +230,7 @@ erDiagram
 | `REDIS_HOST` / `REDIS_PORT` | `redis` / `6379` | Caché de recomendaciones (TTL 10 min, degradable) |
 | `IDENTITY_JWKS_URL` | `http://identity:8001/.well-known/jwks.json` | Claves públicas para validar JWT opcional/preferencias |
 | `GEMINI_API_KEY` | vacío *(modo offline)* | Si está configurada en `.env`, activa embeddings y re-ranking con Gemini real |
-| `GEMINI_MODEL` / `GEMINI_EMBEDDING_MODEL` | `gemini-2.5-flash` / `text-embedding-004` | Modelos de generación y embeddings al usar Gemini API |
+| `GEMINI_MODEL` / `GEMINI_EMBEDDING_MODEL` / `GEMINI_TIMEOUT_S` | `gemini-3.1-flash-lite` / `gemini-embedding-001` / `6.5` | Modelos y timeout (segundos) al usar Gemini API |
 
 ### Observabilidad (ADR 005 & ADR 013)
 - **Logs JSON:** incluyen `service="recommendation"`, `trace_id`, `request_id`, `llm_ms` y `llm_tokens`.
