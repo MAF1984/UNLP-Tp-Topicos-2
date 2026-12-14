@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 
 from identity_app.application.admin_service import AdminService
 from identity_app.domain.entities import Role
@@ -12,10 +12,34 @@ from identity_app.infrastructure.api.dependencies import (
 from identity_app.infrastructure.api.schemas import (
     UpdateRoleRequest,
     UpdateStatusRequest,
+    UserPageResponse,
     UserResponse,
 )
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
+
+
+@router.get(
+    "/users",
+    response_model=UserPageResponse,
+    summary="Listar y buscar usuarios paginados",
+)
+async def list_users(
+    q: str | None = Query(default=None, max_length=100),
+    role: str | None = Query(default=None),
+    ids: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=50),
+    _claims: AuthenticatedClaims = Depends(require_role(Role.ADMIN)),
+    service: AdminService = Depends(get_admin_service),
+):
+    items, total = await service.list_users(q=q, role=role, ids=ids, page=page, page_size=page_size)
+    return UserPageResponse(
+        items=[UserResponse.from_entity(u) for u in items],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
 
 
 @router.patch(

@@ -29,6 +29,13 @@ ROUTE_TABLE: tuple[RoutePolicy, ...] = (
         upstream="identity",
     ),
     RoutePolicy(
+        method="GET",
+        template="/admin/users",
+        public=False,
+        allowed_roles=ADMIN_ONLY,
+        upstream="identity",
+    ),
+    RoutePolicy(
         method="PATCH",
         template="/admin/users/{user_id}/role",
         public=False,

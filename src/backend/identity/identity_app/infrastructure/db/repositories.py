@@ -102,6 +102,41 @@ class PostgresUserRepository(UserRepositoryPort):
         result = await self._session.execute(stmt)
         return int(result.scalar_one())
 
+    async def list_users(
+        self,
+        *,
+        q: str | None = None,
+        role: Role | None = None,
+        user_ids: list[UUID] | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[User], int]:
+        conditions = []
+        if q:
+            escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            conditions.append(UserModel.email.ilike(f"%{escaped}%", escape="\\"))
+        if role is not None:
+            conditions.append(UserModel.role == role.value)
+        if user_ids is not None:
+            if not user_ids:
+                return ([], 0)
+            conditions.append(UserModel.id.in_(user_ids))
+
+        count_stmt = select(func.count(UserModel.id))
+        items_stmt = select(UserModel)
+        if conditions:
+            count_stmt = count_stmt.where(*conditions)
+            items_stmt = items_stmt.where(*conditions)
+
+        total = int((await self._session.execute(count_stmt)).scalar_one())
+        items_stmt = (
+            items_stmt.order_by(UserModel.created_at.desc(), UserModel.id.asc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+        rows = (await self._session.execute(items_stmt)).scalars().all()
+        return ([_to_user(row) for row in rows], total)
+
 
 class PostgresRefreshTokenRepository(RefreshTokenRepositoryPort):
     def __init__(self, session: AsyncSession) -> None:

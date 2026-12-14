@@ -128,3 +128,37 @@ async def test_concurrent_refresh_only_one_succeeds():
         assert len(successes) == 1
     finally:
         await engine.dispose()
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_postgres_list_users_filters_and_paginates():
+    engine = create_async_engine(_service_url())
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    hasher = Argon2PasswordHasher()
+    tag = uuid4().hex[:8]
+    mail_a = f"list-{tag}-cliente@example.com"
+    mail_b = f"list-{tag}-owner@example.com"
+    try:
+        async with session_factory() as session:
+            auth = AuthService(
+                user_repo=PostgresUserRepository(session),
+                refresh_repo=PostgresRefreshTokenRepository(session),
+                hasher=hasher,
+                token_issuer=JWTKeyManager(private_key_pem=TestJWTFactory().private_key_pem, kid="k-lst"),
+            )
+            await auth.register(mail_a, "ListPass12345!", Role.CLIENT.value)
+            await auth.register(mail_b, "ListPass12345!", Role.EVENT_OWNER.value)
+            await session.commit()
+
+        async with session_factory() as session:
+            repo = PostgresUserRepository(session)
+            items, total = await repo.list_users(q=f"LIST-{tag}", page=1, page_size=10)
+            assert total == 2
+            assert {u.email for u in items} == {mail_a, mail_b}
+
+            only_owner, owner_total = await repo.list_users(q=tag, role=Role.EVENT_OWNER, page=1, page_size=10)
+            assert owner_total == 1
+            assert only_owner[0].email == mail_b
+    finally:
+        await engine.dispose()
