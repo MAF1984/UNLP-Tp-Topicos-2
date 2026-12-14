@@ -125,7 +125,16 @@ El script espera a que todos los servicios estén `healthy`, aplica automáticam
 >
 > **Eventos ficticios de demo (40 eventos, idempotente):** `scripts/setup.sh` y `scripts\setup.bat` cargan automáticamente **40 eventos variados** (incluyendo 3 eventos masivos con sala de espera virtual `requires_queue = true`) vía API Gateway (`scripts/seed_demo_events.py`), disparando automáticamente los eventos RabbitMQ hacia Ticketing, Waiting Room y Recommendation. Si querés levantar el stack con la base vacía, pasá `--no-seed` (`bash scripts/setup.sh --no-seed` o `scripts\setup.bat --no-seed`).
 
-> **API Key de Gemini (opcional para recomendaciones con LLM):** el ecosistema funciona **100% sin credenciales** (`scripts/setup` y `scripts/test` no requieren `.env`). Sin `GEMINI_API_KEY`, el servicio `recommendation` usa embeddings locales determinísticos y degradación automática a top-k. Para activar el LLM real (`gemini-2.5-flash`) con explicaciones personalizadas en local, copiar `.env.example` a `.env` (ignorado por Git), definir `GEMINI_API_KEY=<tu_key>` y reiniciar `docker compose up -d recommendation`. Nunca subir API keys al repositorio.
+> [!TIP]
+> ### ✨ Probá el recomendador con IA real (`GEMINI_API_KEY` opcional)
+> El ecosistema funciona **100% sin credenciales** (`scripts/setup` y `scripts/test` no requieren `.env`): sin `GEMINI_API_KEY`, el servicio `recommendation` usa embeddings locales determinísticos y degradación automática a *top-k*.
+>
+> **¿Querés ver las explicaciones personalizadas de nuestra IA en acción?** Con una clave gratuita de Google AI Studio podés activar el re-ranking con **`gemini-3.1-flash-lite`** y embeddings semánticos reales para que la sección *"¿Qué tenés ganas de hacer?"* te explique por qué te recomienda cada evento:
+> 1. Copiá `.env.example` a `.env` *(archivo ignorado por Git)*.
+> 2. Definí `GEMINI_API_KEY=<tu_key>` dentro de `.env`.
+> 3. Reiniciá el servicio: `docker compose up -d recommendation`.
+>
+> ⚠️ *Nunca subas archivos `.env` ni API keys al repositorio.*
 
 ### 2. Correr toda la suite de tests y validaciones en Docker
 
