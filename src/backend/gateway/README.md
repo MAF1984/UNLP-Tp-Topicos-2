@@ -93,18 +93,17 @@ sequenceDiagram
     GW->>GW: Elimina cualquier header X-User-* entrante
     GW->>GW: Busca coincidencia en ROUTE_TABLE (por segmentos)
     end
+
+    rect rgba(16, 185, 129, 0.12)
     alt Ruta no registrada
         GW-->>C: 404 ROUTE_NOT_FOUND
-    else Ruta protegida
-        rect rgba(245, 158, 11, 0.12)
-        GW->>JWKS: Verifica firma ES256, exp, iss, aud y kid
-        end
+    else Ruta protegida o pública
+        GW->>JWKS: Verifica firma ES256, exp, iss, aud y kid (si requiere auth)
         alt Token inválido / vencido
             GW-->>C: 401 UNAUTHENTICATED
         else Rol no autorizado en allowed_roles
             GW-->>C: 403 FORBIDDEN_ROLE
         else Autorizado (o ruta pública)
-            rect rgba(16, 185, 129, 0.12)
             GW->>UP: Reenvía por pool HTTP persistente (timeout por upstream)
             alt Upstream caído o timeout
                 GW-->>C: 503 UPSTREAM_UNAVAILABLE / 504 UPSTREAM_TIMEOUT
@@ -113,8 +112,8 @@ sequenceDiagram
                 GW->>GW: Emite log JSON (duration_ms, auth_ms) y métrica Prometheus
                 GW-->>C: Respuesta intacta + X-Request-ID
             end
-            end
         end
+    end
     end
 ```
 

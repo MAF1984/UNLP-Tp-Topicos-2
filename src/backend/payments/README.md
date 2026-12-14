@@ -123,14 +123,14 @@ sequenceDiagram
     PAY->>GW: refund(payment_ref, refund_id)
     end
 
+    rect rgba(16, 185, 129, 0.12)
     alt Respuesta definitiva de pasarela
-        rect rgba(16, 185, 129, 0.12)
         GW-->>PAY: COMPLETED o REJECTED
         PAY->>PG: TX corta 2: UPDATE refund + INSERT outbox (refund.completed.v1 / failed.v1)
         PAY->>RMQ: Outbox Relay publica resultado hacia Ticketing
-        end
     else Caída de servicio o error transitorio
-        Note over PAY,PG: El refund queda PENDING; el resolver lo retoma con backoff (30s..300s) usando el mismo refund_id
+        Note over PAY,PG: El refund queda PENDING y el resolver lo retoma con backoff (30s..300s) usando el mismo refund_id
+    end
     end
 ```
 

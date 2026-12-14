@@ -93,7 +93,7 @@ sequenceDiagram
 
     loop Polling con heartbeat (respeta poll_after_ms)
         C->>WR: GET /waiting-room/events/{id}/position
-        WR->>RQ: Script Lua _POLL (actualiza seen; si excede tasa -> 429 Retry-After)
+        WR->>RQ: Script Lua _POLL (actualiza seen, si excede tasa -> 429 Retry-After)
         WR-->>C: 200 OK {status: WAITING, position, ahead}
     end
     end

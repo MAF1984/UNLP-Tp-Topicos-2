@@ -98,17 +98,16 @@ sequenceDiagram
     REC->>REC: Si hay JWT, valida ES256 vía JWKS y verifica opt-out
     REC->>RED: Buscar resultado cacheado (clave por user/query/limit)
     end
+
+    rect rgba(16, 185, 129, 0.12)
     alt Cache HIT
         RED-->>REC: Respuesta cacheada
         REC-->>U: 200 OK
     else Cache MISS (o Redis caído)
-        rect rgba(16, 185, 129, 0.12)
         REC->>PG: Leer event_projections vigentes + user_purchases + event_copurchases
         REC->>REC: Embedding de q + Hybrid Scoring (vector + léxico + perfil 30d + co-compra)
         REC->>REC: Seleccionar top-k candidatos reales
-        end
         alt GEMINI_API_KEY presente y Circuit Breaker cerrado
-            rect rgba(236, 72, 153, 0.12)
             REC->>LLM: Re-rankear y explicar SOLO estos top-k candidatos (JSON estricto)
             alt Respuesta válida
                 LLM-->>REC: [{event_id, motivo, afinidad}]
@@ -116,12 +115,12 @@ sequenceDiagram
             else Timeout / Error / Circuito abierto
                 REC->>REC: Degradar limpiamente (degraded=true, motivo=null)
             end
-            end
         else Modo offline (sin API key)
             REC->>REC: Retornar top-k determinístico (degraded=true)
         end
         REC->>RED: Guardar en caché (TTL 10 min)
         REC-->>U: 200 OK {items, degraded}
+    end
     end
 ```
 
