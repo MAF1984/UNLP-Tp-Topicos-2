@@ -237,7 +237,7 @@ services:
       TICKETING_SERVICE_URL: ${TICKETING_SERVICE_URL:-http://ticketing:8000}
       RECOMMENDATION_SERVICE_URL: ${RECOMMENDATION_SERVICE_URL:-http://recommendation:8003}
       WAITING_ROOM_SERVICE_URL: ${WAITING_ROOM_SERVICE_URL:-http://waiting-room:8004}
-      RECOMMENDATION_TIMEOUT_S: ${RECOMMENDATION_TIMEOUT_S:-3.5}
+      RECOMMENDATION_TIMEOUT_S: ${RECOMMENDATION_TIMEOUT_S:-8.0}
       METRICS_SERVER_ENABLED: "true"
       METRICS_PORT: "9100"
     expose:
@@ -394,8 +394,9 @@ services:
       JWT_AUDIENCE: ${JWT_AUDIENCE:-ticketera-api}
       # Opcional: vacía = modo local/offline determinístico sin llamadas externas
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
-      GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-text-embedding-004}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.1-flash-lite}
+      GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-gemini-embedding-001}
+      GEMINI_TIMEOUT_S: ${GEMINI_TIMEOUT_S:-6.5}
     depends_on:
       postgres:
         condition: service_healthy
