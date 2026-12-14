@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change 06-catalog-ticketing-relay. Update Purpose after archive.
+Consulta pública e informativa de disponibilidad de entradas (`GET /events/{event_id}/availability`) en Ticketing Service, calculada sobre su proyección local e inventario real y acelerada con caché Look-Aside degradable en `redis-cache`.
 
 ## Requirements
 

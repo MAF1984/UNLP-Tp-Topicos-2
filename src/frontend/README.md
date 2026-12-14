@@ -1,10 +1,12 @@
-# ByteTicket
+# ByteTicket Web v2
 
-Demo web de la **Etapa I** de la ticketera virtual (Tópicos de Ingeniería de Software II). Es una app Flask 3 + Jinja2 + HTMX que
-actúa como BFF: el navegador habla solo con ByteTicket y ByteTicket habla solo con el API Gateway. **No es el frontend final**
-(ese llega en la Etapa III, con su propio ADR); sirve para mostrar funcionando lo construido en el core.
+Portal web de **ByteTicket** (Tópicos de Ingeniería de Software 2). Es una app Flask 3 + Jinja2 + HTMX que
+actúa como BFF: el navegador habla solo con ByteTicket y ByteTicket habla solo con el API Gateway. Integra el flujo
+completo para clientes, organizadores y administradores (búsqueda multicriterio FTS, recomendaciones IA, sala de espera
+virtual, disponibilidad real de butacas, historial persistente de tickets, devoluciones, panel `/admin`, protección CSRF
+y lock distribuido en Redis para múltiples workers).
 
-Change de OpenSpec: `04-web` (proposal, specs `web-*`, design y tasks en `openspec/changes/`).
+Historial OpenSpec: `04-web`, `13-web-v2-admin-hardening` (ADR 015) y `16-web-experience-v2` (archivados en `openspec/changes/archive/`).
 
 ## Alcance de la demo (leer primero)
 
@@ -14,7 +16,7 @@ Change de OpenSpec: `04-web` (proposal, specs `web-*`, design y tasks en `opensp
 - El flujo **owner** crea el evento, sus secciones y lo publica en Catalog; el flujo **cliente** (retener, confirmar, pagar)
   funciona sobre los eventos ya proyectados en Ticketing.
 - **Recomendaciones semánticas (Etapa II — `08-recommendations-service`):** la Home `/` incluye la caja *"¿Qué tenés ganas de hacer?"* (`?q=`), el bloque **"Recomendados para vos"** (con `motivo` cuando `GEMINI_API_KEY` está configurada) y controles de preferencias/opt-out y borrado de historial para clientes autenticados. Si `recommendation` cae o excede timeout, la Home degrada silenciosamente a `200 OK` mostrando el catálogo normal.
-- **Carga rápida de eventos de demo:** ejecutá `bash scripts/seed_demo.sh` (o `scripts\seed_demo.bat` en Windows) para publicar 20 eventos variados vía Gateway.
+- **Carga automática de eventos de demo:** al levantar el stack con `bash scripts/setup.sh` (o `scripts\setup.bat` en Windows) se publican automáticamente **40 eventos variados** vía Gateway (incluyendo 3 con sala de espera virtual). Para levantar el stack sin eventos iniciales, usá `--no-seed`.
 - **Hardening y Panel de Administración (Etapa III — `13-web-v2-admin-hardening`, ADR 015):**
   - Protección **CSRF** por sesión en todas las mutaciones HTTP (`POST`, `PUT`, `PATCH`, `DELETE`) con rotación en login/logout y cabeceras de seguridad estándar (`X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Content-Security-Policy: frame-ancestors 'none'`).
   - **Lock distribuido en Redis** (`SET NX EX` + liberación atómica `WATCH/GET/MULTI/DELETE/EXEC`) para la renovación del *access token*, habilitando múltiples workers Gunicorn (`WEB_WORKERS=2` por defecto).
@@ -66,18 +68,17 @@ Todas tienen un valor por defecto para desarrollo (ver `.env.example`).
 5. **Cliente.** Registrar una cuenta de tipo *Cliente*, abrir el evento, elegir asientos y una cantidad de la zona y *Retener
    entradas*. Aparece la reserva con **cuenta regresiva de 10 minutos**.
 7. *Confirmar compra*: la página de la orden consulta el pago cada 2 s ("Pago en proceso") hasta `PAID` y muestra los tickets.
-   *Mis tickets* los lista (solo las compras hechas en la sesión actual).
+   *Mis tickets* los lista de forma persistente desde `GET /orders` (incluso tras cerrar sesión y volver a ingresar) y permite solicitar devoluciones.
 8. Probar el conflicto: abrir otra sesión (otro navegador o ventana privada), iniciar sesión con otro cliente y pedir un asiento ya
    retenido: la web responde "ya no está disponible" y conserva la selección.
 
-### Cuentas de la demo (solo desarrollo local)
+### Cuentas disponibles tras el setup
 
-Tras un reseteo hay que volver a crearlas desde *Registrarse*. Las que se usaron para armar la demo:
-
-| Rol | Email | Contraseña |
-|---|---|---|
-| Organizador | `owner@byteticket.demo` | `ByteTicket-Demo-2026` |
-| Cliente | `cliente@byteticket.demo` | `ByteTicket-Demo-2026` |
+| Rol | Email | Contraseña | Origen |
+|---|---|---|---|
+| **Admin** (`/admin`) | `admin@ticketera.local` | `AdminSecret123!` | Bootstrap automático de Identity |
+| **Organizador** (`/owner/events`) | `demo-owner@byteticket.local` | `DemoOwner123!` | Creada por el seed de 40 eventos |
+| **Cliente** | `cliente@byteticket.demo` *(o registro libre)* | `ByteTicket-Demo-2026` | Registrarse en `/register` |
 
 ## Pago simulado: `MOCK_GATEWAY_BEHAVIOR`
 

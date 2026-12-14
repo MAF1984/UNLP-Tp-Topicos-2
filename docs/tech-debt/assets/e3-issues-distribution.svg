@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 340" width="920" height="340" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, Roboto, sans-serif">
+  <rect width="920" height="340" rx="12" fill="#0f172a"/>
+  <text x="460" y="34" text-anchor="middle" fill="#f8fafc" font-size="18" font-weight="700">Etapa III — Distribución de Issues por Severidad y por Tipo (15 Issues · 0 Bugs · 0 Blockers)</text>
+
+  <!-- Panel Izquierdo: Severidad -->
+  <rect x="24" y="54" width="424" height="264" rx="10" fill="#1e293b" stroke="#334155"/>
+  <text x="236" y="82" text-anchor="middle" fill="#e2e8f0" font-size="14" font-weight="600">Por Severidad (Escala Verde → Rojo)</text>
+
+  <!-- BLOCKER: 0 -->
+  <text x="44" y="122" fill="#fca5a5" font-size="12" font-weight="600">BLOCKER</text>
+  <rect x="130" y="108" width="230" height="20" rx="4" fill="#334155"/>
+  <text x="370" y="122" fill="#86efac" font-size="12" font-weight="700">0 (0.0%)</text>
+
+  <!-- CRITICAL: 6 -->
+  <text x="44" y="160" fill="#fdba74" font-size="12" font-weight="600">CRITICAL</text>
+  <rect x="130" y="146" width="230" height="20" rx="4" fill="#334155"/>
+  <rect x="130" y="146" width="230" height="20" rx="4" fill="#f97316"/>
+  <text x="370" y="160" fill="#f8fafc" font-size="12" font-weight="700">6 (40.0%)</text>
+
+  <!-- MAJOR: 5 -->
+  <text x="44" y="198" fill="#fde047" font-size="12" font-weight="600">MAJOR</text>
+  <rect x="130" y="184" width="230" height="20" rx="4" fill="#334155"/>
+  <rect x="130" y="184" width="192" height="20" rx="4" fill="#eab308"/>
+  <text x="370" y="198" fill="#f8fafc" font-size="12" font-weight="700">5 (33.3%)</text>
+
+  <!-- MINOR: 4 -->
+  <text x="44" y="236" fill="#86efac" font-size="12" font-weight="600">MINOR</text>
+  <rect x="130" y="222" width="230" height="20" rx="4" fill="#334155"/>
+  <rect x="130" y="222" width="153" height="20" rx="4" fill="#22c55e"/>
+  <text x="370" y="236" fill="#f8fafc" font-size="12" font-weight="700">4 (26.7%)</text>
+
+  <!-- INFO: 0 -->
+  <text x="44" y="274" fill="#93c5fd" font-size="12" font-weight="600">INFO</text>
+  <rect x="130" y="260" width="230" height="20" rx="4" fill="#334155"/>
+  <text x="370" y="274" fill="#86efac" font-size="12" font-weight="700">0 (0.0%)</text>
+
+  <!-- Panel Derecho: Tipo -->
+  <rect x="472" y="54" width="424" height="264" rx="10" fill="#1e293b" stroke="#334155"/>
+  <text x="684" y="82" text-anchor="middle" fill="#e2e8f0" font-size="14" font-weight="600">Por Tipo de Issue</text>
+
+  <!-- CODE_SMELL: 9 -->
+  <text x="492" y="140" fill="#fcd34d" font-size="12" font-weight="600">CODE SMELL</text>
+  <rect x="605" y="126" width="205" height="24" rx="4" fill="#334155"/>
+  <rect x="605" y="126" width="205" height="24" rx="4" fill="#d97706"/>
+  <text x="820" y="142" fill="#f8fafc" font-size="12" font-weight="700">9 (60.0%)</text>
+
+  <!-- VULNERABILITY: 6 -->
+  <text x="492" y="192" fill="#fca5a5" font-size="12" font-weight="600">VULNERABILITY</text>
+  <rect x="605" y="178" width="205" height="24" rx="4" fill="#334155"/>
+  <rect x="605" y="178" width="137" height="24" rx="4" fill="#b91c1c"/>
+  <text x="820" y="194" fill="#f8fafc" font-size="12" font-weight="700">6 (40.0%)</text>
+
+  <!-- BUG: 0 -->
+  <text x="492" y="244" fill="#86efac" font-size="12" font-weight="600">BUG</text>
+  <rect x="605" y="230" width="205" height="24" rx="4" fill="#334155"/>
+  <text x="820" y="246" fill="#86efac" font-size="12" font-weight="700">0 (0.0%)</text>
+
+  <text x="684" y="294" text-anchor="middle" fill="#94a3b8" font-size="11">10 de los 13 PRs (76.9%) cerraron con 0 issues; 80% se concentran en PR #28</text>
+</svg>

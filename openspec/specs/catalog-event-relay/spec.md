@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change 06-catalog-ticketing-relay. Update Purpose after archive.
+Publicación confiable y ordenada de eventos de dominio del catálogo (`catalog.event.*`, `catalog.section.*`) desde `catalog.outbox` hacia el exchange `ticketera.events` de RabbitMQ con *publisher confirms*, `mandatory=True` e invalidación reactiva.
 
 ## Requirements
 

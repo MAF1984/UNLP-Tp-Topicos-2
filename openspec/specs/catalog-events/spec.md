@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change 02-catalog-events. Update Purpose after archive.
+Gestión del ciclo de vida de eventos (`DRAFT` → `PUBLISHED` → `CANCELLED`), control de *ownership*, metadatos de sede y participantes, configuración de sala de espera (`requires_queue`) y reglas de edición/listado en Catalog Service.
 
 ## Requirements
 
