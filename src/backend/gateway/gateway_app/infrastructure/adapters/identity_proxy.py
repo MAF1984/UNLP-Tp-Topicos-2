@@ -38,7 +38,11 @@ def sanitize_outbound_headers(
 
 
 class HttpxUpstreamProxy(UpstreamProxyPort):
-    """Proxy HTTP genérico por upstream con timeout de 5 s y soporte de transport inyectable."""
+    """Proxy HTTP genérico por upstream con timeout de 5 s y soporte de transport inyectable.
+
+    Mantiene un `httpx.AsyncClient` persistente por upstream (pool de conexiones con keep-alive), creado en la primera
+    solicitud a ese upstream y cerrado con `aclose()` al apagar el Gateway (change 15-gateway-connection-pool).
+    """
 
     def __init__(
         self,
@@ -53,6 +57,7 @@ class HttpxUpstreamProxy(UpstreamProxyPort):
             "ticketing": os.getenv("TICKETING_SERVICE_URL", "http://ticketing:8000").rstrip("/"),
             "catalog": os.getenv("CATALOG_SERVICE_URL", "http://catalog:8002").rstrip("/"),
             "recommendation": os.getenv("RECOMMENDATION_SERVICE_URL", "http://recommendation:8003").rstrip("/"),
+            "waiting-room": os.getenv("WAITING_ROOM_SERVICE_URL", "http://waiting-room:8004").rstrip("/"),
         }
         self._timeout = timeout_seconds
         # POST /orders espera la llamada de Ticketing a Payments (hasta 6 s): con 5 s el Gateway devolvería 504
@@ -60,9 +65,34 @@ class HttpxUpstreamProxy(UpstreamProxyPort):
         reco_timeout = float(os.getenv("RECOMMENDATION_TIMEOUT_S", "3.5"))
         self._timeouts = {"ticketing": 10.0, "recommendation": reco_timeout, **(timeouts or {})}
         self._transports = transports or {}
+        # `keepalive_expiry` queda por debajo del `timeout_keep_alive` de uvicorn en los upstreams (5 s): el Gateway
+        # descarta la conexión antes de que el upstream la cierre y nunca envía por una conexión ya muerta.
+        self._limits = httpx.Limits(
+            max_connections=int(os.getenv("GATEWAY_POOL_MAX_CONNECTIONS", "200")),
+            max_keepalive_connections=int(os.getenv("GATEWAY_POOL_MAX_KEEPALIVE", "100")),
+            keepalive_expiry=float(os.getenv("GATEWAY_POOL_KEEPALIVE_EXPIRY_S", "4.0")),
+        )
+        self._clients: dict[str, httpx.AsyncClient] = {}
 
     def timeout_for(self, upstream: str) -> float:
         return self._timeouts.get(upstream, self._timeout)
+
+    def _client_for(self, upstream: str) -> httpx.AsyncClient:
+        """Cliente persistente del upstream; se crea al primer uso (sin `await`, así que no hay carrera en el loop)."""
+        client = self._clients.get(upstream)
+        if client is None:
+            client_kwargs: dict = {"timeout": self.timeout_for(upstream), "limits": self._limits}
+            transport = self._transports.get(upstream)
+            if transport is not None:
+                client_kwargs["transport"] = transport
+            client = self._clients[upstream] = httpx.AsyncClient(**client_kwargs)
+        return client
+
+    async def aclose(self) -> None:
+        """Cierra todos los clientes creados y libera sus conexiones; es idempotente."""
+        clients, self._clients = list(self._clients.values()), {}
+        for client in clients:
+            await client.aclose()
 
     async def forward(
         self,
@@ -78,18 +108,12 @@ class HttpxUpstreamProxy(UpstreamProxyPort):
         if query:
             url = f"{url}?{query}"
 
-        transport = self._transports.get(upstream)
-        client_kwargs: dict = {"timeout": self.timeout_for(upstream)}
-        if transport is not None:
-            client_kwargs["transport"] = transport
-
-        async with httpx.AsyncClient(**client_kwargs) as client:
-            resp = await client.request(
-                method=method,
-                url=url,
-                headers=headers,
-                content=body,
-            )
+        resp = await self._client_for(upstream).request(
+            method=method,
+            url=url,
+            headers=headers,
+            content=body,
+        )
 
         out_headers = {
             k: v for k, v in resp.headers.items() if k.lower() not in HOP_BY_HOP_HEADERS

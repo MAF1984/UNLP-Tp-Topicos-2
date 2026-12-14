@@ -153,6 +153,27 @@ class AuthUnavailable(DomainError):
     default_message = "No se pudo validar el token porque Identity no está disponible"
 
 
+class AdmissionRequired(DomainError):
+    """El evento exige sala de espera y falta un token de admisión válido para este usuario y evento (403)."""
+
+    code = "ADMISSION_REQUIRED"
+    default_message = "Este evento requiere pasar por la sala de espera: falta un token de admisión válido"
+
+
+class AdmissionUnavailable(DomainError):
+    """Sin claves del Waiting Room para validar el token y sin poder obtenerlas: fail closed (solo eventos con cola)."""
+
+    code = "ADMISSION_UNAVAILABLE"
+    default_message = "No se pudo validar la admisión porque la sala de espera no está disponible"
+
+
+class EventNotProjected(DomainError):
+    """Un `updated` de Catalog llegó antes que la publicación del evento. Es transitoria: el consumidor la reintenta."""
+
+    code = "EVENT_NOT_PROJECTED"
+    default_message = "El evento todavía no se proyectó"
+
+
 class SectionNotProjected(DomainError):
     """Un evento de Catalog se refiere a una sección que todavía no se proyectó (llegó antes que la publicación).
     Es transitoria: el consumidor la reintenta con backoff."""
@@ -169,3 +190,28 @@ class EventNotOnSale(DomainError):
 class EventNotFound(DomainError):
     code = "EVENT_NOT_FOUND"
     default_message = "El evento no existe en Ticketing"
+
+
+class RefundNotFound(DomainError):
+    code = "REFUND_NOT_FOUND"
+    default_message = "La devolución no existe o no pertenece al usuario"
+
+
+class RefundAlreadyActive(DomainError):
+    code = "REFUND_ALREADY_ACTIVE"
+    default_message = "La orden ya tiene una solicitud de devolución activa"
+
+
+class RefundWindowClosed(DomainError):
+    code = "REFUND_WINDOW_CLOSED"
+    default_message = "Se superó el plazo límite previo al evento para solicitar devolución"
+
+
+class RefundInvalidState(DomainError):
+    code = "REFUND_INVALID_STATE"
+    default_message = "El estado actual de la devolución no admite esta operación"
+
+
+class OrderNotPaid(DomainError):
+    code = "ORDER_NOT_PAID"
+    default_message = "Solo se puede solicitar devolución sobre órdenes en estado PAID"

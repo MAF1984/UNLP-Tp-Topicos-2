@@ -197,12 +197,44 @@ def test_mis_tickets_omite_las_ordenes_que_no_estan_pagadas(client, sign_in, fak
     assert html.count("Platea Baja, fila A, asiento 1") == 1
 
 
-def test_sesion_nueva_sin_ordenes_explica_el_alcance_de_la_demo(client, sign_in, fake_gateway):
-    """GIVEN una sesión nueva sin órdenes WHEN abre 'Mis tickets' THEN explica que solo se listan las compras de la sesión."""
+def test_sesion_nueva_sin_ordenes_muestra_estado_vacio_con_enlace_al_catalogo(client, sign_in, fake_gateway):
+    """GIVEN una cuenta sin órdenes WHEN abre 'Mis tickets' THEN muestra estado vacío con enlace al catálogo."""
     sign_in(client, role="client")
+    fake_gateway.responses["list_orders"] = {"items": [], "total": 0, "page": 1, "page_size": 20}
     html = _html(client.get("/tickets"))
-    assert "compras hechas en la sesión actual" in html
-    assert fake_gateway.calls == []
+    assert "todavía no tenés" in html.lower() or "todavía no hay compras" in html.lower()
+    assert 'href="/"' in html
+
+
+def test_mis_tickets_persisten_en_nueva_sesion_via_get_orders_sin_qr(client, sign_in, fake_gateway):
+    """GIVEN una sesión nueva (sin órdenes en sesión) WHEN GET /orders trae órdenes PAID THEN se muestran con título."""
+    sign_in(client, role="client")
+    fake_gateway.responses["list_orders"] = {
+        "items": [
+            {
+                "order_id": ORDER_ID,
+                "hold_id": "22222222-2222-4222-8222-222222222222",
+                "event_id": EVENT_ID,
+                "status": "PAID",
+                "total_minor": 3500000,
+                "currency": "ARS",
+                "created_at": "2026-12-13T18:00:00Z",
+                "version": 1,
+            }
+        ],
+        "total": 1,
+        "page": 1,
+        "page_size": 20,
+    }
+    fake_gateway.responses["get_order"] = {**order_payload("PAID", tickets=_tickets()[:1]), "total_minor": 3500000}
+    fake_gateway.responses["get_event"] = {"id": EVENT_ID, "title": "Recital Persistente"}
+    resp = client.get("/tickets")
+    assert resp.status_code == 200
+    html = _html(resp)
+    assert "Recital Persistente" in html
+    assert "35.000,00 ARS" in html
+    assert "Solicitar devolución" in html
+    assert "<svg" not in html.lower()
 
 
 def test_un_error_en_una_orden_no_rompe_la_pagina_de_tickets(client, sign_in, fake_gateway):

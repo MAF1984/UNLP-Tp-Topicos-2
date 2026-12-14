@@ -1,4 +1,4 @@
-"""Migración 0006 (design D9, D10): event_sale, zone_inventory.capacity_event_at e ix_orders_user_created."""
+"""Migraciones 0006 (design D9, D10) y 0007 (requires_queue): event_sale, zone_inventory.capacity_event_at e ix_orders_user_created."""
 
 import asyncio
 import os
@@ -15,6 +15,9 @@ EVENT_SALE = {
     "status": ("text", "NO"),
     "last_event_at": ("timestamp with time zone", "NO"),
     "updated_at": ("timestamp with time zone", "NO"),
+    "requires_queue": ("boolean", "NO"),  # 0007: sala de espera virtual
+    "queue_event_at": ("timestamp with time zone", "YES"),
+    "starts_at": ("timestamp with time zone", "YES"),  # 0008: ventana de devoluciones (ADR 008)
 }
 
 
@@ -32,7 +35,7 @@ async def test_event_sale_tiene_las_columnas_de_d9(engine):
     """
     GIVEN la migración aplicada
     WHEN se inspecciona event_sale
-    THEN tiene event_id (PK), status, last_event_at y updated_at, y solo admite ON_SALE o CANCELLED
+    THEN tiene event_id (PK), status, last_event_at, updated_at y los campos de la cola, y solo admite ON_SALE o CANCELLED
     """
     assert await _columns(engine, "event_sale") == EVENT_SALE
     insert = text("INSERT INTO event_sale (event_id, status, last_event_at, updated_at) "
@@ -115,6 +118,69 @@ def test_el_downgrade_revierte_la_migracion():
         assert asyncio.run(state()) == (False, False, False)
         command.upgrade(cfg, "head")
         assert asyncio.run(state()) == (True, True, True)
+    finally:
+        if previous is None:
+            os.environ.pop("ALEMBIC_URL", None)
+        else:
+            os.environ["ALEMBIC_URL"] = previous
+        asyncio.run(run(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+
+
+@pytest.mark.asyncio
+async def test_requires_queue_es_false_por_defecto_y_la_linea_de_tiempo_del_flag_es_nullable(engine):
+    """
+    GIVEN la migración 0007 aplicada
+    WHEN se inserta un event_sale sin indicar `requires_queue`
+    THEN el flag vale false y `queue_event_at` queda nulo
+    """
+    async with engine.begin() as conn:
+        await conn.execute(text(
+            "INSERT INTO event_sale (event_id, status, last_event_at, updated_at) "
+            "VALUES ('00000000-0000-0000-0000-0000000000f7', 'ON_SALE', now(), now())"))
+    async with engine.connect() as conn:
+        row = (await conn.execute(text(
+            "SELECT requires_queue, queue_event_at FROM event_sale "
+            "WHERE event_id = '00000000-0000-0000-0000-0000000000f7'"))).one()
+    assert (row.requires_queue, row.queue_event_at) == (False, None)
+
+
+def test_el_downgrade_de_0007_quita_el_flag_y_el_upgrade_lo_recrea():
+    from alembic import command
+    from alembic.config import Config
+
+    admin = pg_harness.admin_url()
+    name = "ticketera_downgrade_0007"
+    url = pg_harness.swap_database(admin, name)
+
+    async def run(sql: str) -> None:
+        eng = create_async_engine(admin, isolation_level="AUTOCOMMIT")
+        async with eng.connect() as conn:
+            await conn.execute(text(sql))
+        await eng.dispose()
+
+    async def has_flag() -> bool:
+        eng = create_async_engine(url)
+        async with eng.connect() as conn:
+            found = await conn.scalar(text(
+                "SELECT count(*) = 2 FROM information_schema.columns WHERE table_schema = 'ticketing' "
+                "AND table_name = 'event_sale' AND column_name IN ('requires_queue', 'queue_event_at')"))
+        await eng.dispose()
+        return bool(found)
+
+    root = pg_harness.service_root("ticketing")
+    cfg = Config(str(root / "alembic.ini"))
+    cfg.set_main_option("script_location", str(root / "alembic"))
+    previous = os.environ.get("ALEMBIC_URL")
+    os.environ["ALEMBIC_URL"] = url
+    asyncio.run(run(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+    asyncio.run(run(f'CREATE DATABASE "{name}"'))
+    try:
+        command.upgrade(cfg, "head")
+        assert asyncio.run(has_flag()) is True
+        command.downgrade(cfg, "0006")
+        assert asyncio.run(has_flag()) is False
+        command.upgrade(cfg, "head")
+        assert asyncio.run(has_flag()) is True
     finally:
         if previous is None:
             os.environ.pop("ALEMBIC_URL", None)

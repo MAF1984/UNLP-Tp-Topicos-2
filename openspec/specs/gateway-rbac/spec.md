@@ -125,3 +125,44 @@ La tabla declarativa de rutas del Gateway SHALL declarar `GET /events/search` co
 #### Scenario: El detalle sigue en Catalog
 - **WHEN** un visitante invoca `GET /events/{event_id}` con un UUID válido
 - **THEN** el Gateway lo reenvía a `catalog` como antes
+
+### Requirement: Rutas de la sala de espera virtual
+La tabla declarativa de rutas del Gateway SHALL declarar `POST /waiting-room/events/{event_id}/join`, `GET /waiting-room/events/{event_id}/position` y `DELETE /waiting-room/events/{event_id}/position` como privadas, solo para el rol `client` y hacia el upstream `waiting-room`. El Gateway SHALL reenviar `X-Admission-Token` a Ticketing sin modificarlo.
+
+#### Scenario: Cliente en la cola
+- **WHEN** un cliente autenticado invoca `POST /waiting-room/events/{event_id}/join`
+- **THEN** el Gateway reenvía la solicitud a `waiting-room` con su JWT y devuelve su respuesta
+
+#### Scenario: Sin credenciales o con otro rol
+- **WHEN** se invoca una ruta de la sala de espera sin JWT, o con rol `admin` o `event_owner`
+- **THEN** el Gateway responde HTTP 401 o HTTP 403 sin consultar al upstream
+
+#### Scenario: Token de admisión en la compra
+- **WHEN** un cliente invoca `POST /holds` con `X-Admission-Token`
+- **THEN** el Gateway reenvía la cabecera intacta a `ticketing`
+
+### Requirement: Rutas RBAC de devoluciones hacia Ticketing
+El API Gateway SHALL declarar en su tabla de rutas los endpoints de devoluciones dirigidos al upstream `ticketing`, aplicando verificación JWT ES256 y control estricto por rol:
+- `POST /refunds`: solo rol `client`
+- `GET /refunds` y `GET /refunds/{refund_id}`: roles `client` y `admin`
+- `POST /refunds/{refund_id}/approve` y `POST /refunds/{refund_id}/reject`: solo rol `admin`
+
+#### Scenario: Control de acceso por rol en rutas de devoluciones
+- **WHEN** un `client` intenta invocar `POST /refunds/{refund_id}/approve` o `POST /refunds/{refund_id}/reject`
+- **THEN** el API Gateway rechaza la solicitud con HTTP 403 `FORBIDDEN_ROLE` sin reenviarla a `Ticketing`
+
+#### Scenario: Propagación de Authorization e Idempotency-Key hacia Ticketing
+- **WHEN** un `client` autenticado invoca `POST /refunds` con `Idempotency-Key` o un `admin` invoca `POST /refunds/{refund_id}/approve`
+- **THEN** el API Gateway reenvía la solicitud al upstream `ticketing` preservando `Authorization`, `Idempotency-Key`, `X-Request-ID` y `traceparent`, y descartando cabeceras `X-User-*`
+
+### Requirement: Ruta administrativa de listado de usuarios hacia Identity
+La tabla declarativa de rutas del API Gateway SHALL declarar `GET /admin/users` como ruta protegida exclusiva para el rol `admin` dirigida al upstream `identity`, propagando `Authorization`, `X-Request-ID`, `traceparent` y los parámetros de consulta (`q`, `role`, `page`, `page_size`), y descartando cabeceras `X-User-*`.
+
+#### Scenario: Administrador consulta GET /admin/users vía Gateway
+- **GIVEN** un `admin` autenticado con JWT ES256 válido
+- **WHEN** invoca `GET /admin/users?q=cliente&page=1`
+- **THEN** el Gateway reenvía la solicitud al upstream `identity` preservando la query y `Authorization`, y devuelve HTTP 200 con la página de usuarios
+
+#### Scenario: Cliente u organizador rechazado en GET /admin/users
+- **WHEN** un usuario con rol `client` o `event_owner` invoca `GET /admin/users`
+- **THEN** el Gateway responde HTTP 403 `FORBIDDEN_ROLE` sin contactar al upstream `identity`

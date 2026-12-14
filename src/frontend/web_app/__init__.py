@@ -7,8 +7,9 @@ import redis
 from flask import Flask, current_app, g, session
 from flask_session import Session
 
-from web_app.blueprints import auth, events, health, owner, purchase
+from web_app.blueprints import admin, auth, events, health, owner, purchase, waiting_room
 from web_app.config import Settings
+from web_app.csrf import init_csrf
 from web_app.error_pages import register_error_pages
 from web_app.formatting import format_countdown, format_money, format_utc
 from web_app.gateway_client import CallContext, HttpxGatewayClient
@@ -68,6 +69,8 @@ def create_app(overrides: dict | None = None) -> Flask:
         settings.session_lifetime_hours * 3600,
         lambda: app.extensions["gateway"],
         clock=app.extensions["clock"],
+        lock_ttl_s=settings.refresh_lock_ttl_s,
+        lock_wait_s=settings.refresh_lock_wait_s,
     )
 
     Session(app)
@@ -75,12 +78,15 @@ def create_app(overrides: dict | None = None) -> Flask:
 
     init_observability(app)  # primero: el guard de sesión necesita g.request_id
     register_session_guard(app)
+    init_csrf(app)
     register_error_pages(app)
-    app.context_processor(lambda: {"current_user": current_user()})
+    app.context_processor(lambda: {"current_user": current_user(), "role_labels": auth.ROLE_LABELS})
     app.register_blueprint(health.bp)
     app.jinja_env.filters.update(money=format_money, utc=format_utc, countdown=format_countdown)
     app.register_blueprint(auth.bp)
+    app.register_blueprint(admin.bp)
     app.register_blueprint(events.bp)
     app.register_blueprint(purchase.bp)
     app.register_blueprint(owner.bp)
+    app.register_blueprint(waiting_room.bp)
     return app

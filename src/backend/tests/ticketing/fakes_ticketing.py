@@ -33,6 +33,7 @@ from ticketing_app.application.ports import (
     OutboxMessage,
     PaymentsClient,
     PriceQuote,
+    QueueFlagStatus,
     RefundRepository,
     SeatInventory,
     TicketRepository,
@@ -48,18 +49,18 @@ from ticketing_app.domain.errors import (
     ZoneSoldOut,
 )
 from ticketing_app.domain.hold import Hold, HoldStatus
-from ticketing_app.domain.ids import HoldId, OrderId, SeatId, ZoneId
+from ticketing_app.domain.ids import HoldId, OrderId, SeatId, UserId, ZoneId
 from ticketing_app.domain.order import Order, OrderStatus
 from ticketing_app.domain.payment_retry import MAX_ATTEMPTS
-from ticketing_app.domain.refund import Refund
-from ticketing_app.domain.ticket import Ticket
+from ticketing_app.domain.refund import ACTIVE_REFUND_STATUSES, Refund, RefundAuditEntry, RefundStatus
+from ticketing_app.domain.ticket import Ticket, TicketStatus
 from ticketing_app.infrastructure.tracing import trace_id_var
 
 IDEMPOTENCY_LOCK = timedelta(seconds=30)
 IDEMPOTENCY_RETENTION = timedelta(hours=24)
 _STATE = (
-    "holds", "orders", "refunds", "tickets", "idempotency", "outbox", "outbox_messages", "inbox", "seat_known", "seat_active", "zone_capacity",
-    "zone_available", "zone_price", "event_sales", "zone_capacity_at", "order_created",
+    "holds", "orders", "refunds", "refund_audit", "tickets", "idempotency", "outbox", "outbox_messages", "inbox", "seat_known", "seat_active", "zone_capacity",
+    "zone_available", "zone_price", "event_sales", "zone_capacity_at", "order_created", "queue_flag_at",
 )
 
 
@@ -79,6 +80,7 @@ class InMemoryDb:
         self.holds: dict[HoldId, Hold] = {}
         self.orders: dict[OrderId, Order] = {}
         self.refunds: dict[uuid.UUID, Refund] = {}
+        self.refund_audit: list[RefundAuditEntry] = []
         self.idempotency: dict[tuple, dict] = {}
         self.outbox: list[tuple[str, str, dict]] = []  # (tipo, aggregate_id, payload) en orden de alta
         self.tickets: list[Ticket] = []
@@ -91,6 +93,7 @@ class InMemoryDb:
         self.zone_price: dict[ZoneId, int] = {}
         self.event_sales: dict[uuid.UUID, EventSale] = {}
         self.zone_capacity_at: dict[ZoneId, datetime] = {}
+        self.queue_flag_at: dict[uuid.UUID, datetime] = {}
         self.order_created: dict[OrderId, datetime] = {}
         self.transactions_open = 0
 
@@ -241,6 +244,20 @@ class FakeOrderRepository(OrderRepository):
             order.payment_attempts = max(order.payment_attempts - 1, 0)
             order.next_payment_attempt_at = until
 
+    async def list_paid_by_event_batch(
+        self, event_id: uuid.UUID, *, after_order_id: uuid.UUID | None, limit: int
+    ) -> list[Order]:
+        matched = [
+            o
+            for o in self._db.orders.values()
+            if o.status == OrderStatus.PAID
+            and o.hold_id in self._db.holds
+            and self._db.holds[o.hold_id].event_id == event_id
+            and (after_order_id is None or o.order_id.value > after_order_id)
+        ]
+        matched.sort(key=lambda o: o.order_id.value)
+        return [copy.deepcopy(o) for o in matched[:limit]]
+
 
 class FakeTicketRepository(TicketRepository):
     def __init__(self, db: InMemoryDb):
@@ -252,6 +269,13 @@ class FakeTicketRepository(TicketRepository):
     async def list_by_order(self, order_id: OrderId) -> list[Ticket]:
         return [t for t in self._db.tickets if t.order_id == order_id]
 
+    async def set_status_by_order(self, order_id: OrderId, status: str) -> None:
+        target = TicketStatus(str(status))
+        self._db.tickets = [
+            replace(t, status=target) if t.order_id == order_id else t
+            for t in self._db.tickets
+        ]
+
 
 class FakeRefundRepository(RefundRepository):
     def __init__(self, db: InMemoryDb):
@@ -260,14 +284,54 @@ class FakeRefundRepository(RefundRepository):
     async def add(self, refund: Refund) -> bool:
         if refund.refund_id in self._db.refunds:
             return False
-        self._db.refunds[refund.refund_id] = refund
+        if refund.status in ACTIVE_REFUND_STATUSES:
+            for existing in self._db.refunds.values():
+                if existing.order_id == refund.order_id and existing.status in ACTIVE_REFUND_STATUSES:
+                    return False
+        self._db.refunds[refund.refund_id] = copy.deepcopy(refund)
         return True
 
     async def get(self, refund_id: uuid.UUID) -> Refund | None:
-        return self._db.refunds.get(refund_id)
+        refund = self._db.refunds.get(refund_id)
+        return copy.deepcopy(refund) if refund is not None else None
 
-    async def save(self, refund: Refund) -> None:
-        self._db.refunds[refund.refund_id] = refund
+    async def get_active_by_order(self, order_id: OrderId) -> Refund | None:
+        for refund in self._db.refunds.values():
+            if refund.order_id == order_id and refund.status in ACTIVE_REFUND_STATUSES:
+                return copy.deepcopy(refund)
+        return None
+
+    async def list_refunds(
+        self,
+        *,
+        user_id: UserId | None,
+        status: RefundStatus | None,
+        page: int,
+        page_size: int,
+    ) -> tuple[list[Refund], int]:
+        matched = [
+            r
+            for r in self._db.refunds.values()
+            if (user_id is None or r.user_id == user_id) and (status is None or r.status == status)
+        ]
+        matched.sort(
+            key=lambda r: (r.created_at.timestamp() if r.created_at is not None else 0.0, str(r.refund_id)),
+            reverse=True,
+        )
+        window = matched[(page - 1) * page_size : page * page_size]
+        return [copy.deepcopy(r) for r in window], len(matched)
+
+    async def save(self, refund: Refund, expected_version: int | None = None) -> None:
+        stored = self._db.refunds.get(refund.refund_id)
+        if stored is None or (expected_version is not None and stored.version != expected_version):
+            raise StaleVersion()
+        self._db.refunds[refund.refund_id] = copy.deepcopy(refund)
+
+    async def add_audit(self, entry: RefundAuditEntry) -> None:
+        self._db.refund_audit.append(copy.deepcopy(entry))
+
+    async def list_audit(self, refund_id: uuid.UUID) -> list[RefundAuditEntry]:
+        return [copy.deepcopy(e) for e in self._db.refund_audit if e.refund_id == refund_id]
 
 
 # ------------------------------------------------------------------ idempotencia, outbox, inbox
@@ -393,6 +457,9 @@ class FakeSeatInventory(SeatInventory):
             if allocation is not None and allocation.hold_id == hold.hold_id:
                 del self._db.seat_active[key]
 
+    async def release_sold(self, hold: Hold) -> None:
+        await self.release(hold, HoldStatus.RELEASED)
+
     async def quote(self, event_id, seat_ids, zones) -> PriceQuote:
         prices = {}
         for seat in seat_ids:
@@ -427,6 +494,9 @@ class FakeZoneInventory(ZoneInventory):
         for zone, qty in hold.zones:
             self._db.zone_available[zone] += qty
 
+    async def release_sold(self, hold: Hold) -> None:
+        await self.release(hold, HoldStatus.RELEASED)
+
     async def quote(self, event_id, seat_ids, zones) -> PriceQuote:
         prices = {}
         for zone, _ in zones:
@@ -443,12 +513,47 @@ class FakeCatalogProjection(CatalogProjection):
     async def get_event_sale(self, event_id: uuid.UUID) -> EventSale | None:
         return self._db.event_sales.get(event_id)
 
-    async def upsert_event_sale(self, event_id: uuid.UUID, status: EventSaleStatus, occurred_at: datetime) -> bool:
+    async def upsert_event_sale(
+        self,
+        event_id: uuid.UUID,
+        status: EventSaleStatus,
+        occurred_at: datetime,
+        *,
+        starts_at: datetime | None = None,
+    ) -> bool:
         current = self._db.event_sales.get(event_id)
         if current is not None and current.last_event_at >= occurred_at:
             return False
-        self._db.event_sales[event_id] = EventSale(event_id, status, occurred_at)
+        self._db.event_sales[event_id] = EventSale(
+            event_id,
+            status,
+            occurred_at,
+            requires_queue=current.requires_queue if current else False,
+            starts_at=starts_at if starts_at is not None else (current.starts_at if current else None),
+        )
         return True
+
+    async def set_requires_queue(
+        self,
+        event_id: uuid.UUID,
+        requires_queue: bool,
+        occurred_at: datetime,
+        *,
+        starts_at: datetime | None = None,
+    ) -> QueueFlagStatus:
+        sale = self._db.event_sales.get(event_id)
+        if sale is None:
+            return QueueFlagStatus.NOT_PROJECTED
+        last = self._db.queue_flag_at.get(event_id)
+        if last is not None and last >= occurred_at:
+            return QueueFlagStatus.STALE
+        self._db.event_sales[event_id] = replace(
+            sale,
+            requires_queue=requires_queue,
+            starts_at=starts_at if starts_at is not None else sale.starts_at,
+        )
+        self._db.queue_flag_at[event_id] = occurred_at
+        return QueueFlagStatus.APPLIED
 
     async def project_sections(self, event_id: uuid.UUID, sections) -> None:
         for section in sections:

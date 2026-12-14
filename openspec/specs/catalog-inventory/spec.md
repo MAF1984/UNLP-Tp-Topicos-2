@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change 02-catalog-events. Update Purpose after archive.
+Definición y validación de inventario base por evento en Catalog Service, abarcando secciones numeradas (`NUMBERED` por filas hasta 5.000 asientos) y zonas generales (`GENERAL`), precios en centavos y límites por orden.
 
 ## Requirements
 

@@ -1,0 +1,28 @@
+meta {
+  name: 05 Approve Refund (Admin)
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/refunds/{{refundId}}/approve
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminAccessToken}}
+}
+
+body:json {
+  {
+    "note": "Aprobado en demostración administrativa"
+  }
+}
+
+tests {
+  test("status 200 REFUND_IN_PROGRESS", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().status).to.equal("REFUND_IN_PROGRESS");
+  });
+}

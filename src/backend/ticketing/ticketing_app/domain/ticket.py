@@ -1,8 +1,16 @@
 import uuid
 from dataclasses import dataclass, field
+from enum import StrEnum
 
 from ticketing_app.domain.hold import Hold
 from ticketing_app.domain.ids import OrderId, SeatId, ZoneId
+
+
+class TicketStatus(StrEnum):
+    ISSUED = "ISSUED"
+    CANCELLED = "CANCELLED"
+    REFUND_IN_PROGRESS = "REFUND_IN_PROGRESS"
+    REFUNDED = "REFUNDED"
 
 
 @dataclass(frozen=True)
@@ -11,7 +19,7 @@ class Ticket:
     seat_id: SeatId | None = None
     zone_id: ZoneId | None = None
     ticket_id: uuid.UUID = field(default_factory=uuid.uuid4)
-    status: str = "ISSUED"
+    status: str = TicketStatus.ISSUED
 
 
 def issue_tickets(order_id: OrderId, hold: Hold) -> list[Ticket]:

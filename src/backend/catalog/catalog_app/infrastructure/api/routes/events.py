@@ -150,6 +150,7 @@ async def create_event(
         ends_at=body.ends_at,
         venue=body.venue.to_domain(),
         participants=[p.to_domain() for p in body.participants],
+        requires_queue=body.requires_queue,
     )
     return EventResponse.from_domain(event)
 
@@ -234,6 +235,7 @@ async def update_event(
         participants=[p.to_domain() for p in body.participants]
         if body.participants is not None
         else None,
+        requires_queue=body.requires_queue,
         trace_id=_trace_id(request),
     )
     return EventResponse.from_domain(updated)

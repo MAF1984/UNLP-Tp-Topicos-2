@@ -53,6 +53,29 @@ class FakeUserRepo(UserRepositoryPort):
     async def count_active_admins(self) -> int:
         return sum(1 for u in self.users.values() if u.role == Role.ADMIN and u.is_active)
 
+    async def list_users(
+        self,
+        *,
+        q: str | None = None,
+        role: Role | None = None,
+        user_ids: list[UUID] | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[User], int]:
+        filtered = list(self.users.values())
+        if q:
+            needle = q.lower()
+            filtered = [u for u in filtered if needle in u.email.lower()]
+        if role is not None:
+            filtered = [u for u in filtered if u.role == role]
+        if user_ids is not None:
+            allowed = set(user_ids)
+            filtered = [u for u in filtered if u.id in allowed]
+        filtered.sort(key=lambda u: (u.created_at, str(u.id)), reverse=True)
+        total = len(filtered)
+        start = (page - 1) * page_size
+        return (filtered[start : start + page_size], total)
+
 
 class FakeRefreshRepo(RefreshTokenRepositoryPort):
     def __init__(self) -> None:

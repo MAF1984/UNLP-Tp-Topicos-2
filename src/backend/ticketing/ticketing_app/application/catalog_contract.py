@@ -26,6 +26,8 @@ class PublishedEvent:
     event_id: uuid.UUID
     occurred_at: datetime
     sections: tuple[ProjectedSection, ...]
+    requires_queue: bool = False
+    starts_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -38,6 +40,8 @@ class CancelledEvent:
 class UpdatedEvent:
     event_id: uuid.UUID
     occurred_at: datetime
+    requires_queue: bool = False
+    starts_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -68,6 +72,27 @@ def _int(data, name: str, context: str, minimum: int) -> int:
     value = _field(data, name, context)
     if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
         raise InvalidCatalogEvent(f"{context}: {name} debe ser un entero >= {minimum}")
+    return value
+
+
+def _optional_bool(data, name: str, context: str, default: bool = False) -> bool:
+    """Campo aditivo de v1: si falta, el productor es anterior al campo y vale `default`."""
+    value = data.get(name, default)
+    if not isinstance(value, bool):
+        raise InvalidCatalogEvent(f"{context}: {name} debe ser booleano")
+    return value
+
+
+def _optional_datetime(data, name: str, context: str) -> datetime | None:
+    raw = data.get(name)
+    if raw is None or raw == "":
+        return None
+    try:
+        value = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except (TypeError, ValueError) as error:
+        raise InvalidCatalogEvent(f"{context}: {name} no es una fecha ISO 8601") from error
+    if value.tzinfo is None:
+        raise InvalidCatalogEvent(f"{context}: {name} debe incluir zona horaria")
     return value
 
 
@@ -120,11 +145,22 @@ def parse_catalog_event(envelope: dict) -> CatalogEvent:
         raw_sections = _field(payload, "sections", event_type)
         if not isinstance(raw_sections, list) or not raw_sections:
             raise InvalidCatalogEvent(f"{event_type}: sections debe ser una lista no vacía")
-        return PublishedEvent(event_id, occurred_at, tuple(_section(s, i) for i, s in enumerate(raw_sections)))
+        return PublishedEvent(
+            event_id,
+            occurred_at,
+            tuple(_section(s, i) for i, s in enumerate(raw_sections)),
+            _optional_bool(payload, "requires_queue", event_type),
+            _optional_datetime(payload, "starts_at", event_type),
+        )
     if event_type == CANCELLED:
         return CancelledEvent(event_id, occurred_at)
     if event_type == UPDATED:
-        return UpdatedEvent(event_id, occurred_at)
+        return UpdatedEvent(
+            event_id,
+            occurred_at,
+            _optional_bool(payload, "requires_queue", event_type),
+            _optional_datetime(payload, "starts_at", event_type),
+        )
     if event_type == CAPACITY_CHANGED:
         section_id = _uuid(payload, "section_id", event_type)
         new_capacity = _int(payload, "new_capacity", event_type, 0)

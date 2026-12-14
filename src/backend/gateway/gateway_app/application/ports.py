@@ -54,3 +54,6 @@ class UpstreamProxyPort(ABC):
         body: bytes,
     ) -> ProxyResponse:
         pass
+
+    async def aclose(self) -> None:  # noqa: B027 - gancho opcional: un puerto sin recursos no tiene nada que cerrar
+        """Libera los recursos del adaptador (conexiones persistentes) al apagar el Gateway."""

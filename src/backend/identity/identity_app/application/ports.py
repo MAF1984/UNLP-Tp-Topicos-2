@@ -26,6 +26,18 @@ class UserRepositoryPort(ABC):
     async def count_active_admins(self) -> int:
         pass
 
+    @abstractmethod
+    async def list_users(
+        self,
+        *,
+        q: str | None = None,
+        role: Role | None = None,
+        user_ids: list[UUID] | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[User], int]:
+        pass
+
 
 class RefreshTokenRepositoryPort(ABC):
     @abstractmethod

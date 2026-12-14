@@ -4,6 +4,7 @@ ALL_AUTHENTICATED_ROLES = frozenset({"admin", "event_owner", "client"})
 EVENT_MANAGERS = frozenset({"admin", "event_owner"})
 ADMIN_ONLY = frozenset({"admin"})
 CLIENT_ONLY = frozenset({"client"})
+CLIENT_OR_ADMIN = frozenset({"client", "admin"})
 
 # Tabla declarativa de rutas del API Gateway (denegación por defecto).
 # Otros changes (ej. 02-catalog-events) solo agregan filas aquí y su URL en IdentityProxy/UpstreamProxy.
@@ -28,6 +29,13 @@ ROUTE_TABLE: tuple[RoutePolicy, ...] = (
         upstream="identity",
     ),
     RoutePolicy(
+        method="GET",
+        template="/admin/users",
+        public=False,
+        allowed_roles=ADMIN_ONLY,
+        upstream="identity",
+    ),
+    RoutePolicy(
         method="PATCH",
         template="/admin/users/{user_id}/role",
         public=False,
@@ -48,6 +56,12 @@ ROUTE_TABLE: tuple[RoutePolicy, ...] = (
     RoutePolicy(method="POST", template="/orders", allowed_roles=CLIENT_ONLY, upstream="ticketing"),
     RoutePolicy(method="GET", template="/orders", allowed_roles=CLIENT_ONLY, upstream="ticketing"),
     RoutePolicy(method="GET", template="/orders/{order_id}", allowed_roles=CLIENT_ONLY, upstream="ticketing"),
+    # Devoluciones con aprobación administrativa (11-refunds-saga, ADR 008 rev. 2)
+    RoutePolicy(method="POST", template="/refunds", allowed_roles=CLIENT_ONLY, upstream="ticketing"),
+    RoutePolicy(method="GET", template="/refunds", allowed_roles=CLIENT_OR_ADMIN, upstream="ticketing"),
+    RoutePolicy(method="GET", template="/refunds/{refund_id}", allowed_roles=CLIENT_OR_ADMIN, upstream="ticketing"),
+    RoutePolicy(method="POST", template="/refunds/{refund_id}/approve", allowed_roles=ADMIN_ONLY, upstream="ticketing"),
+    RoutePolicy(method="POST", template="/refunds/{refund_id}/reject", allowed_roles=ADMIN_ONLY, upstream="ticketing"),
     # Disponibilidad informativa (06-catalog-ticketing-relay): pública y de Ticketing. El matcheo es por segmentos, así
     # que no choca con /events/{event_id} ni /events/{event_id}/sections, que siguen en Catalog.
     RoutePolicy(method="GET", template="/events/{event_id}/availability", public=True, upstream="ticketing"),
@@ -132,6 +146,17 @@ ROUTE_TABLE: tuple[RoutePolicy, ...] = (
         template="/events/{event_id}/sections/{section_id}/seats",
         public=True,
         upstream="catalog",
+    ),
+    # --- Waiting Room (12-virtual-waiting-room, ADR 003 rev. 3): cola virtual solo para clientes ---
+    # `X-Admission-Token` no necesita una regla propia: el proxy reenvía todas las cabeceras salvo hop-by-hop y X-User-*.
+    RoutePolicy(
+        method="POST", template="/waiting-room/events/{event_id}/join", allowed_roles=CLIENT_ONLY, upstream="waiting-room"
+    ),
+    RoutePolicy(
+        method="GET", template="/waiting-room/events/{event_id}/position", allowed_roles=CLIENT_ONLY, upstream="waiting-room"
+    ),
+    RoutePolicy(
+        method="DELETE", template="/waiting-room/events/{event_id}/position", allowed_roles=CLIENT_ONLY, upstream="waiting-room"
     ),
     # --- Recommendation Service (08-recommendations-service, ADR 007 rev. 2) ---
     RoutePolicy(method="GET", template="/recommendations", public=True, upstream="recommendation"),

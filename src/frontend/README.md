@@ -1,10 +1,12 @@
-# ByteTicket
+# ByteTicket Web v2
 
-Demo web de la **Etapa I** de la ticketera virtual (Tópicos de Ingeniería de Software II). Es una app Flask 3 + Jinja2 + HTMX que
-actúa como BFF: el navegador habla solo con ByteTicket y ByteTicket habla solo con el API Gateway. **No es el frontend final**
-(ese llega en la Etapa III, con su propio ADR); sirve para mostrar funcionando lo construido en el core.
+Portal web de **ByteTicket** (Tópicos de Ingeniería de Software 2). Es una app Flask 3 + Jinja2 + HTMX que
+actúa como BFF: el navegador habla solo con ByteTicket y ByteTicket habla solo con el API Gateway. Integra el flujo
+completo para clientes, organizadores y administradores (búsqueda multicriterio FTS, recomendaciones IA, sala de espera
+virtual, disponibilidad real de butacas, historial persistente de tickets, devoluciones, panel `/admin`, protección CSRF
+y lock distribuido en Redis para múltiples workers).
 
-Change de OpenSpec: `04-web` (proposal, specs `web-*`, design y tasks en `openspec/changes/`).
+Historial OpenSpec: `04-web`, `13-web-v2-admin-hardening` (ADR 015) y `16-web-experience-v2` (archivados en `openspec/changes/archive/`).
 
 ## Alcance de la demo (leer primero)
 
@@ -14,8 +16,17 @@ Change de OpenSpec: `04-web` (proposal, specs `web-*`, design y tasks en `opensp
 - El flujo **owner** crea el evento, sus secciones y lo publica en Catalog; el flujo **cliente** (retener, confirmar, pagar)
   funciona sobre los eventos ya proyectados en Ticketing.
 - **Recomendaciones semánticas (Etapa II — `08-recommendations-service`):** la Home `/` incluye la caja *"¿Qué tenés ganas de hacer?"* (`?q=`), el bloque **"Recomendados para vos"** (con `motivo` cuando `GEMINI_API_KEY` está configurada) y controles de preferencias/opt-out y borrado de historial para clientes autenticados. Si `recommendation` cae o excede timeout, la Home degrada silenciosamente a `200 OK` mostrando el catálogo normal.
-- **Carga rápida de eventos de demo:** ejecutá `bash scripts/seed_demo.sh` (o `scripts\seed_demo.bat` en Windows) para publicar 20 eventos variados vía Gateway.
-- Roles soportados: **cliente** y **organizador (event_owner)**. El rol admin no está soportado en la web.
+- **Carga automática de eventos de demo:** al levantar el stack con `bash scripts/setup.sh` (o `scripts\setup.bat` en Windows) se publican automáticamente **40 eventos variados** vía Gateway (incluyendo 3 con sala de espera virtual). Para levantar el stack sin eventos iniciales, usá `--no-seed`.
+- **Hardening y Panel de Administración (Etapa III — `13-web-v2-admin-hardening`, ADR 015):**
+  - Protección **CSRF** por sesión en todas las mutaciones HTTP (`POST`, `PUT`, `PATCH`, `DELETE`) con rotación en login/logout y cabeceras de seguridad estándar (`X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Content-Security-Policy: frame-ancestors 'none'`).
+  - **Lock distribuido en Redis** (`SET NX EX` + liberación atómica `WATCH/GET/MULTI/DELETE/EXEC`) para la renovación del *access token*, habilitando múltiples workers Gunicorn (`WEB_WORKERS=2` por defecto).
+  - Roles soportados: **cliente**, **organizador (`event_owner`)** y **administrador (`admin`)**. El login de `admin` redirige al panel `/admin` (devoluciones enriquecidas con título del evento y correo del solicitante + tabla paginada y buscador de usuarios por correo vía `GET /admin/users`), mientras el registro público sigue restringido a `client` y `event_owner`.
+  - Código productivo (`src/frontend/web_app`) incluido en **SonarCloud** con reporte de cobertura en CI (`coverage-frontend.xml`).
+- **Experiencia Web v2 (Etapa III — `16-web-experience-v2`):**
+  - Hoja de estilos propia (`web_app/static/styles.css`) oscura de alto contraste WCAG AA (inspirada en `ticketya.app`), navbar fija, *hero* de búsqueda multicriterio FTS (`GET /events/search`), grilla responsiva de *cards* con badges y mapa visual de escenario + butacas.
+  - **Disponibilidad real en el detalle** (`GET /events/{id}/availability?include=seats`) marcando asientos ocupados como deshabilitados y mostrando cupo disponible real en zonas (con degradación silenciosa).
+  - **Mis tickets persistente** (`GET /orders`): sobrevive al cierre e inicio de sesión, sin códigos QR.
+  - **Sala de espera virtual** (`/events/<event_id>/waiting-room`) con polling HTMX, `admission_token` resguardado únicamente en sesión de servidor, envío automático en `X-Admission-Token` al retener y opción `requires_queue` al crear eventos como organizador.
 
 ## Levantarla
 
@@ -41,6 +52,8 @@ Todas tienen un valor por defecto para desarrollo (ver `.env.example`).
 | `SESSION_REDIS_URL` | `redis://redis:6379/1` | Sesiones en el Redis de Compose, **base 1** (la 0 queda libre) |
 | `SESSION_KEY_PREFIX` | `byteticket:session:` | Prefijo de las claves de sesión (los tokens van en `byteticket:session:tokens:<sid>`) |
 | `SESSION_COOKIE_SECURE` | `false` | Poner `true` solo detrás de HTTPS |
+| `WEB_WORKERS` | `2` | Cantidad de procesos worker de Gunicorn (habilitado por el lock distribuido en Redis, ADR 015) |
+| `REFRESH_LOCK_WAIT_S` | `12.0` | Espera máxima (segundos) para adquirir el lock distribuido de renovación antes de responder HTTP 503 |
 
 ## Guion de la demo
 
@@ -55,18 +68,17 @@ Todas tienen un valor por defecto para desarrollo (ver `.env.example`).
 5. **Cliente.** Registrar una cuenta de tipo *Cliente*, abrir el evento, elegir asientos y una cantidad de la zona y *Retener
    entradas*. Aparece la reserva con **cuenta regresiva de 10 minutos**.
 7. *Confirmar compra*: la página de la orden consulta el pago cada 2 s ("Pago en proceso") hasta `PAID` y muestra los tickets.
-   *Mis tickets* los lista (solo las compras hechas en la sesión actual).
+   *Mis tickets* los lista de forma persistente desde `GET /orders` (incluso tras cerrar sesión y volver a ingresar) y permite solicitar devoluciones.
 8. Probar el conflicto: abrir otra sesión (otro navegador o ventana privada), iniciar sesión con otro cliente y pedir un asiento ya
    retenido: la web responde "ya no está disponible" y conserva la selección.
 
-### Cuentas de la demo (solo desarrollo local)
+### Cuentas disponibles tras el setup
 
-Tras un reseteo hay que volver a crearlas desde *Registrarse*. Las que se usaron para armar la demo:
-
-| Rol | Email | Contraseña |
-|---|---|---|
-| Organizador | `owner@byteticket.demo` | `ByteTicket-Demo-2026` |
-| Cliente | `cliente@byteticket.demo` | `ByteTicket-Demo-2026` |
+| Rol | Email | Contraseña | Origen |
+|---|---|---|---|
+| **Admin** (`/admin`) | `admin@ticketera.local` | `AdminSecret123!` | Bootstrap automático de Identity |
+| **Organizador** (`/owner/events`) | `demo-owner@byteticket.local` | `DemoOwner123!` | Creada por el seed de 40 eventos |
+| **Cliente** | `cliente@byteticket.demo` *(o registro libre)* | `ByteTicket-Demo-2026` | Registrarse en `/register` |
 
 ## Pago simulado: `MOCK_GATEWAY_BEHAVIOR`
 
@@ -123,26 +135,16 @@ backend). Los tests no necesitan el stack levantado: el Gateway se sustituye por
 
 ## Límites conocidos
 
-- **Sin ocupación en el mapa:** el backend no expone disponibilidad de asientos ni de zonas; el mapa no marca lugares ocupados y
-  el conflicto se descubre al retener (409 con un mensaje claro). No hay paginación del mapa: una sección de 5000 asientos
-  genera mucho HTML.
-- **Un solo worker** (`gunicorn -w 1 --threads 4`): el lock que serializa el refresh del token es un `threading.Lock` en memoria.
-- **Redis compartido:** las sesiones usan la base 1 y un prefijo propio del Redis de Compose; el ADR 004 pide instancias
-  separadas por uso (se resuelve en E2/E3).
-- **"Mis tickets"** y el hold activo viven en la sesión: se pierden al cerrar sesión (no hay endpoint de listado de órdenes).
-- **CDN:** Pico.css 2.1.1 y HTMX 2.0.11 se cargan con versión exacta e integridad SRI; hace falta red.
-- **`src/frontend` está fuera de SonarCloud** (deuda técnica de E3); sus tests sí corren en el CI.
-- Sin token CSRF (`SameSite=Lax`), sin admin, sin edición ni cancelación de eventos, sin devoluciones ni búsqueda.
-
-Backlog completo de huecos del backend y mejoras para E2/E3: tabla "Backlog para E2 / E3" de
-`openspec/changes/04-web/design.md` (o su copia en `openspec/changes/archive/` una vez archivado el change).
+- **CDN:** Pico.css 2.1.1 y HTMX 2.0.11 se cargan con versión exacta e integridad SRI; hace falta red (los estilos v2 propios se sirven localmente desde `/static/styles.css`).
+- **Redis compartido de sesiones:** las sesiones usan la base 1 y un prefijo propio del Redis de Compose (`byteticket:session:`).
 
 ## Estructura
 
 ```
 src/frontend/
-  web_app/            app Flask: blueprints (auth, events, purchase, owner, health), GatewayPort + cliente httpx,
-                      sesión en Redis y almacén de tokens, plantillas Jinja2
-  tests/              pytest con FakeGateway (no necesitan el stack)
-  Dockerfile          gunicorn -w 1 --threads 4
+  web_app/            app Flask: blueprints (auth, admin, events, purchase, owner, waiting_room, health),
+                      CSRF (csrf.py), static/styles.css, GatewayPort + cliente httpx, sesión y lock distribuido
+                      en Redis, plantillas Jinja2
+  tests/              pytest con FakeGateway y test de integración del lock contra Redis real
+  Dockerfile          gunicorn --workers "${WEB_WORKERS:-2}" --threads 4
 ```

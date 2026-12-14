@@ -117,14 +117,16 @@ async def check_tickets_and_refunds(uow_factory, clock) -> None:
         assert {t.ticket_id for t in listed} == {t.ticket_id for t in tickets}
         assert sum(1 for t in listed if t.zone_id) == 3 and sum(1 for t in listed if t.seat_id) == 1
 
-    refund = Refund.request(order.order_id, "pay-1", "FAILED_LATE_PAYMENT")
+    refund = Refund.request(order.order_id, "pay-1", "FAILED_LATE_PAYMENT", now=clock.now())
     async with uow_factory() as uow:
         assert await uow.refunds.add(refund) is True
-        assert await uow.refunds.add(refund) is False  # refund_id determinístico: sin segundo reembolso
+        assert await uow.refunds.add(refund) is False  # sin segundo reembolso activo
     async with uow_factory() as uow:
         stored = await uow.refunds.get(refund.refund_id)
-        assert (stored.status, stored.payment_id, stored.reason) == (RefundStatus.REQUESTED, "pay-1", "FAILED_LATE_PAYMENT")
-        await uow.refunds.save(stored.complete())
+        assert (stored.status, stored.payment_id, stored.reason) == (
+            RefundStatus.REFUND_IN_PROGRESS, "pay-1", "FAILED_LATE_PAYMENT"
+        )
+        await uow.refunds.save(stored.complete(), expected_version=stored.version)
     async with uow_factory() as uow:
         assert (await uow.refunds.get(refund.refund_id)).status == RefundStatus.COMPLETED
         assert await uow.refunds.get(uuid.uuid4()) is None

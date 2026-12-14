@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 360" width="920" height="360" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, Roboto, sans-serif">
+  <rect width="920" height="360" rx="12" fill="#0f172a"/>
+  <text x="460" y="34" text-anchor="middle" fill="#f8fafc" font-size="18" font-weight="700">Evolución Histórica de Calidad: Etapa I → Etapa II → Etapa III</text>
+
+  <!-- Panel Izquierdo: Cobertura en código nuevo (Etapa III) -->
+  <rect x="24" y="54" width="424" height="284" rx="10" fill="#1e293b" stroke="#334155"/>
+  <text x="236" y="82" text-anchor="middle" fill="#e2e8f0" font-size="14" font-weight="600">Cobertura en Código Nuevo — Etapa III (Meta ≥ 80%)</text>
+
+  <!-- Meta 80% line -->
+  <line x1="322" y1="98" x2="322" y2="305" stroke="#fbbf24" stroke-dasharray="4 3" stroke-width="1.5"/>
+  <text x="322" y="322" text-anchor="middle" fill="#fbbf24" font-size="10">Meta 80%</text>
+
+  <!-- PR #24: 100.0% -->
+  <text x="40" y="122" fill="#cbd5e1" font-size="12" font-weight="600">PR #24 (FTS)</text>
+  <rect x="146" y="108" width="220" height="18" rx="4" fill="#334155"/>
+  <rect x="146" y="108" width="220" height="18" rx="4" fill="#10b981"/>
+  <text x="374" y="122" fill="#86efac" font-size="12" font-weight="700">100.0%</text>
+
+  <!-- PR #28: 98.0% -->
+  <text x="40" y="156" fill="#cbd5e1" font-size="12" font-weight="600">PR #28 (WR)</text>
+  <rect x="146" y="142" width="220" height="18" rx="4" fill="#334155"/>
+  <rect x="146" y="142" width="216" height="18" rx="4" fill="#10b981"/>
+  <text x="374" y="156" fill="#86efac" font-size="12" font-weight="700">98.0%</text>
+
+  <!-- PR #31: 100.0% -->
+  <text x="40" y="190" fill="#cbd5e1" font-size="12" font-weight="600">PR #31 (Pool)</text>
+  <rect x="146" y="176" width="220" height="18" rx="4" fill="#334155"/>
+  <rect x="146" y="176" width="220" height="18" rx="4" fill="#10b981"/>
+  <text x="374" y="190" fill="#86efac" font-size="12" font-weight="700">100.0%</text>
+
+  <!-- PR #36: 92.2% -->
+  <text x="40" y="224" fill="#cbd5e1" font-size="12" font-weight="600">PR #36 (Ref.)</text>
+  <rect x="146" y="210" width="220" height="18" rx="4" fill="#334155"/>
+  <rect x="146" y="210" width="203" height="18" rx="4" fill="#22c55e"/>
+  <text x="374" y="224" fill="#86efac" font-size="12" font-weight="700">92.2%</text>
+
+  <!-- PR #40: 94.7% -->
+  <text x="40" y="258" fill="#cbd5e1" font-size="12" font-weight="600">PR #40 (Web)</text>
+  <rect x="146" y="244" width="220" height="18" rx="4" fill="#334155"/>
+  <rect x="146" y="244" width="208" height="18" rx="4" fill="#22c55e"/>
+  <text x="374" y="258" fill="#86efac" font-size="12" font-weight="700">94.7%</text>
+
+  <!-- PR #43: 91.1% -->
+  <text x="40" y="292" fill="#cbd5e1" font-size="12" font-weight="600">PR #43 (Web2)</text>
+  <rect x="146" y="278" width="220" height="18" rx="4" fill="#334155"/>
+  <rect x="146" y="278" width="200" height="18" rx="4" fill="#22c55e"/>
+  <text x="374" y="292" fill="#86efac" font-size="12" font-weight="700">91.1%</text>
+
+  <!-- Panel Derecho: Evolución E1 -> E2 -> E3 -->
+  <rect x="472" y="54" width="424" height="284" rx="10" fill="#1e293b" stroke="#334155"/>
+  <text x="684" y="82" text-anchor="middle" fill="#e2e8f0" font-size="14" font-weight="600">Reducción de Issues Totales (E1 → E2 → E3)</text>
+
+  <!-- E1: 80 -->
+  <text x="492" y="130" fill="#fca5a5" font-size="12" font-weight="700">Etapa I</text>
+  <rect x="572" y="114" width="220" height="24" rx="4" fill="#334155"/>
+  <rect x="572" y="114" width="220" height="24" rx="4" fill="#dc2626"/>
+  <text x="802" y="131" fill="#f8fafc" font-size="12" font-weight="700">80 issues</text>
+  <text x="572" y="152" fill="#94a3b8" font-size="10">QG OK: 28.6% · Cov: 89.5% · Esfuerzo: 35h 49m</text>
+
+  <!-- E2: 32 -->
+  <text x="492" y="196" fill="#fde047" font-size="12" font-weight="700">Etapa II</text>
+  <rect x="572" y="180" width="220" height="24" rx="4" fill="#334155"/>
+  <rect x="572" y="180" width="88" height="24" rx="4" fill="#eab308"/>
+  <text x="802" y="197" fill="#f8fafc" font-size="12" font-weight="700">32 issues</text>
+  <text x="572" y="218" fill="#94a3b8" font-size="10">QG OK: 83.3% · Cov: 91.9% · Esfuerzo: 8h 52m</text>
+
+  <!-- E3: 15 -->
+  <text x="492" y="262" fill="#86efac" font-size="12" font-weight="700">Etapa III</text>
+  <rect x="572" y="246" width="220" height="24" rx="4" fill="#334155"/>
+  <rect x="572" y="246" width="41" height="24" rx="4" fill="#10b981"/>
+  <text x="802" y="263" fill="#86efac" font-size="12" font-weight="700">15 issues</text>
+  <text x="572" y="284" fill="#94a3b8" font-size="10">QG OK: 92.3% · Cov: 96.0% · Esfuerzo: 6h 21m (0 Bugs)</text>
+
+  <text x="684" y="322" text-anchor="middle" fill="#34d399" font-size="11" font-weight="700">−81.3% de issues totales y +63.7 pp en Quality Gate OK (E1 → E3)</text>
+</svg>

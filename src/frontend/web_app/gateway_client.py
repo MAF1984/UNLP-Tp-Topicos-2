@@ -10,6 +10,8 @@ import httpx
 from web_app.errors import ApiError, normalize_error, transport_error
 from web_app.ports import GatewayPort
 
+_IDEMPOTENCY_HEADER = "Idempotency-Key"
+
 
 @dataclass(frozen=True)
 class CallContext:
@@ -99,6 +101,30 @@ class HttpxGatewayClient(GatewayPort):
         params = {"page": page, "page_size": page_size, "category": category, "city": city}
         return self._request("GET", "/events", params=params)
 
+    def search_events(
+        self,
+        *,
+        q=None,
+        category=None,
+        city=None,
+        date_from=None,
+        date_to=None,
+        sort=None,
+        page=1,
+        page_size=20,
+    ):
+        params = {
+            "q": q,
+            "category": category,
+            "city": city,
+            "from": date_from,
+            "to": date_to,
+            "sort": sort,
+            "page": page,
+            "page_size": page_size,
+        }
+        return self._request("GET", "/events/search", params=params)
+
     def get_event(self, event_id):
         return self._request("GET", f"/events/{_seg(event_id)}")
 
@@ -121,22 +147,77 @@ class HttpxGatewayClient(GatewayPort):
         return self._request("POST", f"/events/{_seg(event_id)}/publish")
 
     # --- Ticketing ---
-    def create_hold(self, payload, idempotency_key):
-        return self._request("POST", "/holds", json_body=payload, headers={"Idempotency-Key": idempotency_key})
+    def get_availability(self, event_id, *, include_seats=True):
+        params = {"include": "seats"} if include_seats else None
+        return self._request("GET", f"/events/{_seg(event_id)}/availability", params=params)
+
+    def create_hold(self, payload, idempotency_key, *, admission_token=None):
+        headers = {_IDEMPOTENCY_HEADER: idempotency_key}
+        if admission_token:
+            headers["X-Admission-Token"] = admission_token
+        return self._request("POST", "/holds", json_body=payload, headers=headers)
 
     def release_hold(self, hold_id, version, idempotency_key=None):
         headers = {"If-Match": str(version)}
         if idempotency_key:
-            headers["Idempotency-Key"] = idempotency_key
+            headers[_IDEMPOTENCY_HEADER] = idempotency_key
         return self._request("DELETE", f"/holds/{_seg(hold_id)}", headers=headers)
 
     def create_order(self, hold_id, idempotency_key):
         return self._request(
-            "POST", "/orders", json_body={"hold_id": hold_id}, headers={"Idempotency-Key": idempotency_key}
+            "POST", "/orders", json_body={"hold_id": hold_id}, headers={_IDEMPOTENCY_HEADER: idempotency_key}
         )
+
+    def list_orders(self, page=1, page_size=20):
+        return self._request("GET", "/orders", params={"page": page, "page_size": page_size})
 
     def get_order(self, order_id):
         return self._request("GET", f"/orders/{_seg(order_id)}")
+
+    def create_refund(self, order_id, reason, idempotency_key):
+        return self._request(
+            "POST",
+            "/refunds",
+            json_body={"order_id": order_id, "reason": reason},
+            headers={_IDEMPOTENCY_HEADER: idempotency_key},
+        )
+
+    def list_refunds(self, status=None, page=1, page_size=20):
+        return self._request("GET", "/refunds", params={"status": status, "page": page, "page_size": page_size})
+
+    def approve_refund(self, refund_id, note=None):
+        body = {"note": note} if note else {}
+        return self._request("POST", f"/refunds/{_seg(refund_id)}/approve", json_body=body)
+
+    def reject_refund(self, refund_id, reason):
+        return self._request("POST", f"/refunds/{_seg(refund_id)}/reject", json_body={"reason": reason})
+
+    # --- Identity: administración ---
+    def list_admin_users(self, *, q=None, role=None, ids=None, page=1, page_size=20):
+        params = {
+            "q": q,
+            "role": role,
+            "ids": ",".join(ids) if ids else None,
+            "page": page,
+            "page_size": page_size,
+        }
+        return self._request("GET", "/admin/users", params=params)
+
+    def update_user_role(self, user_id, role):
+        return self._request("PATCH", f"/admin/users/{_seg(user_id)}/role", json_body={"role": role})
+
+    def update_user_status(self, user_id, is_active):
+        return self._request("PATCH", f"/admin/users/{_seg(user_id)}/status", json_body={"is_active": bool(is_active)})
+
+    # --- Waiting Room ---
+    def join_waiting_room(self, event_id):
+        return self._request("POST", f"/waiting-room/events/{_seg(event_id)}/join")
+
+    def get_waiting_room_position(self, event_id):
+        return self._request("GET", f"/waiting-room/events/{_seg(event_id)}/position")
+
+    def leave_waiting_room(self, event_id):
+        self._request("DELETE", f"/waiting-room/events/{_seg(event_id)}/position")
 
     # --- Recommendation ---
     def get_recommendations(self, q=None, limit=5):

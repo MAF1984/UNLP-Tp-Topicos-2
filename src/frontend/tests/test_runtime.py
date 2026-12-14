@@ -3,6 +3,7 @@
 import json
 import re
 import uuid
+from pathlib import Path
 
 import fakeredis
 import pytest
@@ -205,3 +206,28 @@ def test_metrics_expone_prometheus_sin_generar_log_de_acceso(client, access_log)
     assert 'http_server_duration_seconds_bucket{' in body
     assert 'service="web"' in body
     assert access_log == []
+
+
+def test_sonarcloud_y_ci_incluyen_frontend_y_cobertura():
+    """GIVEN la configuración del repo WHEN se revisa SonarCloud y CI THEN incluye src/frontend/web_app y su cobertura."""
+    parents = Path(__file__).resolve().parents
+    if len(parents) <= 3:
+        pytest.skip("Solo disponible cuando se ejecuta desde la raíz del repositorio")
+    root = parents[3]
+    sonar_file = root / "sonar-project.properties"
+    workflow_file = root / ".github/workflows/pr-pipeline.yml"
+    if not sonar_file.is_file() or not workflow_file.is_file():
+        pytest.skip("Solo disponible cuando se ejecuta desde la raíz del repositorio")
+
+    sonar = sonar_file.read_text(encoding="utf-8")
+    exclusions = next(line for line in sonar.splitlines() if line.startswith("sonar.exclusions="))
+    sources = next(line for line in sonar.splitlines() if line.startswith("sonar.sources="))
+    reports = next(line for line in sonar.splitlines() if line.startswith("sonar.python.coverage.reportPaths="))
+    assert "src/frontend/**" not in exclusions
+    assert "src/frontend/tests/**" in exclusions
+    assert "src/frontend/web_app" in sources
+    assert "coverage-frontend.xml" in reports
+
+    workflow = workflow_file.read_text(encoding="utf-8")
+    assert "--cov=src/frontend/web_app" in workflow
+    assert "coverage-frontend.xml" in workflow

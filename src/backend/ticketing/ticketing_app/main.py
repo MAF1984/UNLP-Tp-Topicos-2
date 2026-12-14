@@ -12,8 +12,10 @@ from ticketing_app.application.hold_service import HoldService
 from ticketing_app.application.order_service import OrderService
 from ticketing_app.application.payment_events_handler import PaymentEventsHandler
 from ticketing_app.application.payment_retry_service import PaymentRetryService
-from ticketing_app.application.ports import Clock, PaymentsClient, TokenVerifierPort
+from ticketing_app.application.ports import AdmissionVerifier, Clock, PaymentsClient, TokenVerifierPort
 from ticketing_app.application.read_through import ReadThrough
+from ticketing_app.application.refund_service import RefundService
+from ticketing_app.infrastructure.adapters.admission_verifier import JWKSAdmissionVerifier
 from ticketing_app.infrastructure.adapters.circuit_breaker import CircuitBreaker, CircuitBreakerPaymentsClient
 from ticketing_app.infrastructure.adapters.jwks_verifier import JWKSVerifier
 from ticketing_app.infrastructure.adapters.payments_http_client import PaymentsHttpClient
@@ -26,8 +28,9 @@ from ticketing_app.infrastructure.api.middlewares.cache_control import PurchaseC
 from ticketing_app.infrastructure.api.middlewares.request_logging import (
     RequestLoggingMiddleware,
     metrics_response,
+    record_refund_metric,
 )
-from ticketing_app.infrastructure.api.routes import availability, health, holds, orders
+from ticketing_app.infrastructure.api.routes import availability, health, holds, orders, refunds
 from ticketing_app.infrastructure.background import BackgroundTasks, background_enabled
 from ticketing_app.infrastructure.cache import factory as cache_factory
 from ticketing_app.infrastructure.cache.config import CacheSettings
@@ -54,6 +57,7 @@ def create_app(
     payments_client: PaymentsClient | None = None,
     read_through: ReadThrough | None = None,
     cache_settings: CacheSettings | None = None,
+    admission_verifier: AdmissionVerifier | None = None,
 ) -> FastAPI:
     """Fábrica de la app: los puertos se inyectan (adaptadores reales en runtime, fakes en tests)."""
     clock = clock or SystemClock()
@@ -94,18 +98,37 @@ def create_app(
     app.state.engine = engine
     app.state.payments_client = payments_client  # lo usa OrderService (tarea 10.2)
     if engine is not None:
-        app.state.hold_service = HoldService(uow_factory=lambda: PostgresUnitOfWork(engine, clock), clock=clock)
+        app.state.hold_service = HoldService(
+            uow_factory=lambda: PostgresUnitOfWork(engine, clock),
+            clock=clock,
+            admission=admission_verifier or JWKSAdmissionVerifier(),
+        )
         app.state.idempotency_store = PostgresIdempotencyStore(engine)  # begin/release en su propia transacción
         uow_factory = lambda: PostgresUnitOfWork(engine, clock)  # noqa: E731
         app.state.order_service = OrderService(uow_factory=uow_factory, payments=payments_client, clock=clock)
         app.state.payment_retry_service = PaymentRetryService(uow_factory, payments_client, clock)
-        app.state.payment_events_handler = PaymentEventsHandler(uow_factory, clock)
         cache_settings = cache_settings or cache_factory.get_settings()
         read_through = read_through or cache_factory.get_read_through()
         invalidator = None
         if cache_settings.enabled:
             invalidator = AvailabilityCacheInvalidator(read_through.cache, PrometheusCacheObserver())
-        app.state.catalog_events_handler = CatalogEventsHandler(invalidator)
+        app.state.refund_service = RefundService(
+            uow_factory=uow_factory,
+            clock=clock,
+            min_hours_before_event=float(os.getenv("REFUND_MIN_HOURS_BEFORE_EVENT", "48")),
+            on_metric=record_refund_metric,
+        )
+        app.state.payment_events_handler = PaymentEventsHandler(
+            uow_factory,
+            clock,
+            availability_invalidator=invalidator,
+            on_refund_metric=record_refund_metric,
+        )
+        app.state.catalog_events_handler = CatalogEventsHandler(
+            invalidator,
+            clock=clock,
+            cancel_batch_size=int(os.getenv("REFUND_CANCEL_BATCH_SIZE", "100")),
+        )
         app.state.availability_service = AvailabilityService(
             PostgresAvailabilityReader(engine),
             clock,
@@ -123,6 +146,7 @@ def create_app(
     app.include_router(health.router)
     app.include_router(holds.router)
     app.include_router(orders.router)
+    app.include_router(refunds.router)
     app.include_router(availability.router)
     return app
 

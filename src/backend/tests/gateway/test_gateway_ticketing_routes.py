@@ -63,10 +63,21 @@ def test_la_tabla_de_rutas_declara_las_compras_solo_para_client_hacia_ticketing(
         ("POST", "/orders"),
         ("GET", "/orders"),
         ("GET", "/orders/{order_id}"),
+        ("POST", "/refunds"),
+        ("GET", "/refunds"),
+        ("GET", "/refunds/{refund_id}"),
+        ("POST", "/refunds/{refund_id}/approve"),
+        ("POST", "/refunds/{refund_id}/reject"),
         ("GET", "/events/{event_id}/availability"),
     }
     availability = rows.pop(("GET", "/events/{event_id}/availability"))
     assert availability.public and availability.allowed_roles == frozenset()
+    for key in (("GET", "/refunds"), ("GET", "/refunds/{refund_id}")):
+        policy = rows.pop(key)
+        assert not policy.public and policy.allowed_roles == frozenset({"client", "admin"})
+    for key in (("POST", "/refunds/{refund_id}/approve"), ("POST", "/refunds/{refund_id}/reject")):
+        policy = rows.pop(key)
+        assert not policy.public and policy.allowed_roles == frozenset({"admin"})
     assert all(not p.public and p.allowed_roles == frozenset({"client"}) for p in rows.values())
     assert not [p for p in ROUTE_TABLE if p.upstream == "payments" or "/payments" in p.template or "webhook" in p.template]
 

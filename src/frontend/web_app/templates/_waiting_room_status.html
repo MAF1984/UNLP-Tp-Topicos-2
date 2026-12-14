@@ -1,0 +1,29 @@
+<div id="waiting-room-status"
+  {% if status == "WAITING" %}
+  hx-get="{{ status_url }}"
+  hx-trigger="every {{ poll_after_ms }}ms"
+  hx-swap="outerHTML"
+  {% endif %}>
+  {% if error %}
+  <p role="alert" class="alert-error">{{ error }}</p>
+  <button type="button" class="outline" hx-get="{{ status_url }}" hx-target="#waiting-room-status" hx-swap="outerHTML">Reintentar</button>
+  {% elif status == "ADMITTED" %}
+  <div class="admitted-box" aria-live="polite" aria-atomic="true">
+    <h2>¡Es tu turno!</h2>
+    <p>Ya tenés acceso habilitado para seleccionar tus entradas{% if expires_at %} (válido hasta {{ expires_at | utc }}){% endif %}.</p>
+    <p><a class="btn" href="{{ event_url }}">Elegir entradas ahora</a></p>
+  </div>
+  {% else %}
+  <div class="queue-metrics" aria-live="polite" aria-atomic="true">
+    <div class="metric-tile">
+      <span class="metric-label">Tu posición</span>
+      <strong class="metric-value">#{{ position }}</strong>
+    </div>
+    <div class="metric-tile">
+      <span class="metric-label">Personas delante</span>
+      <strong class="metric-value">{{ ahead }}</strong>
+    </div>
+  </div>
+  <p class="muted"><small>Actualización automática cada {{ (poll_after_ms / 1000) | round(1) }} s.</small></p>
+  {% endif %}
+</div>

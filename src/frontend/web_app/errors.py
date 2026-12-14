@@ -6,10 +6,11 @@ from collections.abc import Mapping
 import httpx
 
 GENERIC_MESSAGE = "No pudimos completar la operación."
+_SESSION_INVALID_MESSAGE = "Tu sesión no es válida o expiró. Iniciá sesión de nuevo."
 
 # Mensajes en español para los códigos de negocio conocidos (design, decisión 5).
 MESSAGES: dict[str, str] = {
-    "UNAUTHENTICATED": "Tu sesión no es válida o expiró. Iniciá sesión de nuevo.",
+    "UNAUTHENTICATED": _SESSION_INVALID_MESSAGE,
     "FORBIDDEN": "No tenés permiso para realizar esta acción.",
     "INVALID_CREDENTIALS": "El email o la contraseña no son correctos.",
     "EMAIL_ALREADY_EXISTS": "Ese email ya está registrado.",
@@ -25,8 +26,8 @@ MESSAGES: dict[str, str] = {
     "SEAT_LIMIT_EXCEEDED": "Una sección admite hasta 5000 asientos.",
     "DUPLICATE_SEAT": "Hay asientos repetidos en las filas indicadas.",
     "ACCOUNT_LOCKED": "Tu cuenta está bloqueada temporalmente por demasiados intentos fallidos.",
-    "INVALID_REFRESH_TOKEN": "Tu sesión no es válida o expiró. Iniciá sesión de nuevo.",
-    "REFRESH_TOKEN_REUSED": "Tu sesión no es válida o expiró. Iniciá sesión de nuevo.",
+    "INVALID_REFRESH_TOKEN": _SESSION_INVALID_MESSAGE,
+    "REFRESH_TOKEN_REUSED": _SESSION_INVALID_MESSAGE,
     "VALIDATION_ERROR": "Revisá los datos ingresados.",
     "SEAT_UNAVAILABLE": "Alguno de los asientos elegidos ya no está disponible. Volvé a elegir otros asientos.",
     "ZONE_SOLD_OUT": "La zona elegida se agotó.",
@@ -40,6 +41,20 @@ MESSAGES: dict[str, str] = {
     "IDEMPOTENCY_IN_PROGRESS": "La operación sigue en proceso. Esperá unos segundos y volvé a intentar.",
     "IDEMPOTENCY_KEY_REUSED": "Esta operación ya se envió con otros datos. Volvé a empezar.",
     "PAYMENTS_UNAVAILABLE": "No podemos aceptar compras en este momento. Volvé a intentar en unos segundos.",
+    "REFUND_NOT_FOUND": "No encontramos esa devolución.",
+    "REFUND_ALREADY_ACTIVE": "Ya existe una solicitud de devolución activa para esta compra.",
+    "REFUND_WINDOW_CLOSED": (
+        "Ya venció el plazo para solicitar la devolución (se requiere al menos 48 h antes del evento)."
+    ),
+    "REFUND_INVALID_STATE": "Esta devolución ya fue procesada.",
+    "ORDER_NOT_PAID": "Solo se pueden devolver compras pagadas.",
+    "USER_NOT_FOUND": "No encontramos ningún usuario con ese identificador.",
+    "LAST_ADMIN_PROTECTED": "No se puede quitar el rol ni deshabilitar al último administrador activo.",
+    "ADMISSION_REQUIRED": "Este evento requiere pasar por la sala de espera antes de elegir tus entradas.",
+    "QUEUE_UNAVAILABLE": "La sala de espera no está disponible en este momento. Probá de nuevo en unos instantes.",
+    "NOT_IN_QUEUE": "Tu lugar en la sala de espera venció o saliste de la cola. Volvé a ingresar.",
+    "QUEUE_NOT_REQUIRED": "Este evento no requiere sala de espera. Podés comprar directamente.",
+    "TOO_MANY_REQUESTS": "Demasiadas consultas seguidas. Esperá un instante antes de volver a intentar.",
     "SECTION_ALREADY_EXISTS": "Ya existe una sección con ese nombre en el evento.",
     "UPSTREAM_UNAVAILABLE": "El servicio no está disponible en este momento. Probá de nuevo en unos instantes.",
     "UPSTREAM_TIMEOUT": "El servicio tardó demasiado en responder. Probá de nuevo.",

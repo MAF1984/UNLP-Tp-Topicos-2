@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 320" width="860" height="320" font-family="Segoe UI, Arial, sans-serif">
+  <rect width="860" height="320" rx="12" fill="#0f172a"/>
+  <text x="32" y="38" fill="#f8fafc" font-size="18" font-weight="700">ByteTicket — Resumen de los 5 Escenarios de Estrés e Integridad SQL</text>
+  <text x="32" y="58" fill="#94a3b8" font-size="12">Suite k6 (`scripts/stress.sh`) + `scripts/stress/integrity.sql` · Change 14-stress-test-rnf (ADR 012)</text>
+
+  <!-- Tarjeta 1: Apertura -->
+  <rect x="32" y="78" width="252" height="100" rx="8" fill="#1e293b" stroke="#22c55e" stroke-width="1.5"/>
+  <text x="46" y="100" fill="#86efac" font-size="13" font-weight="700">1. Apertura Masiva ✅</text>
+  <text x="46" y="120" fill="#cbd5e1" font-size="11">• 1.000 VUs en cola FIFO (0 inversiones)</text>
+  <text x="46" y="138" fill="#cbd5e1" font-size="11">• Sin token: 100 % 403 ADMISSION_REQUIRED</text>
+  <text x="46" y="156" fill="#cbd5e1" font-size="11">• Tope K y tasa N respetados · 5xx &lt; 1 %</text>
+
+  <!-- Tarjeta 2: Contención -->
+  <rect x="304" y="78" width="252" height="100" rx="8" fill="#1e293b" stroke="#22c55e" stroke-width="1.5"/>
+  <text x="318" y="100" fill="#86efac" font-size="13" font-weight="700">2. Contención Extrema ✅</text>
+  <text x="318" y="120" fill="#cbd5e1" font-size="11">• 100 VUs / 1 asiento: 1×201 + 99×409</text>
+  <text x="318" y="138" fill="#cbd5e1" font-size="11">• 200 VUs / zona 50: 50×201 + 150×409</text>
+  <text x="318" y="156" fill="#cbd5e1" font-size="11">• 0.00 % 5xx · 0 dobles ventas (SQL)</text>
+
+  <!-- Tarjeta 3: Lectura -->
+  <rect x="576" y="78" width="252" height="100" rx="8" fill="#1e293b" stroke="#22c55e" stroke-width="1.5"/>
+  <text x="590" y="100" fill="#86efac" font-size="13" font-weight="700">3. Lectura Intensiva ✅</text>
+  <text x="590" y="120" fill="#cbd5e1" font-size="11">• Caché ON: p95 &lt; 200 ms, hit ≥ 90 %</text>
+  <text x="590" y="138" fill="#cbd5e1" font-size="11">• Búsqueda 2.000 ev.: p95 &lt; 500 ms</text>
+  <text x="590" y="156" fill="#fca5a5" font-size="11">• Caché OFF: 200 BYPASS, p95 ~3 s</text>
+
+  <!-- Tarjeta 4: Caos -->
+  <rect x="32" y="196" width="252" height="100" rx="8" fill="#1e293b" stroke="#22c55e" stroke-width="1.5"/>
+  <text x="46" y="218" fill="#86efac" font-size="13" font-weight="700">4. Caos Controlado ✅</text>
+  <text x="46" y="238" fill="#cbd5e1" font-size="11">• Redis OFF: 480/480 BYPASS + 76 compras</text>
+  <text x="46" y="256" fill="#cbd5e1" font-size="11">• Payments OFF: 503 + Retry-After + clave OK</text>
+  <text x="46" y="274" fill="#cbd5e1" font-size="11">• RabbitMQ OFF: 111/111 compras + outbox</text>
+
+  <!-- Tarjeta 5: Resistencia -->
+  <rect x="304" y="196" width="252" height="100" rx="8" fill="#1e293b" stroke="#22c55e" stroke-width="1.5"/>
+  <text x="318" y="218" fill="#86efac" font-size="13" font-weight="700">5. Resistencia Sostenida ✅</text>
+  <text x="318" y="238" fill="#cbd5e1" font-size="11">• 6.002/6.002 checks OK (3.001 compras)</text>
+  <text x="318" y="256" fill="#cbd5e1" font-size="11">• POST /holds p95: 13.5 ms · p99: 20.2 ms</text>
+  <text x="318" y="274" fill="#cbd5e1" font-size="11">• Ventanas 5m: 0.00 % 5xx (límite ≤ 1 %)</text>
+
+  <!-- Tarjeta 6: Integridad SQL -->
+  <rect x="576" y="196" width="252" height="100" rx="8" fill="#1e293b" stroke="#38bdf8" stroke-width="1.5"/>
+  <text x="590" y="218" fill="#7dd3fc" font-size="13" font-weight="700">Integridad SQL (Post-Corrida) ✅</text>
+  <text x="590" y="238" fill="#cbd5e1" font-size="11">• Dobles asignaciones activas: 0</text>
+  <text x="590" y="256" fill="#cbd5e1" font-size="11">• Zonas: capacity = available+held+sold</text>
+  <text x="590" y="274" fill="#cbd5e1" font-size="11">• Outbox pendiente: 0 · Lag p95 &lt; 10 s</text>
+</svg>

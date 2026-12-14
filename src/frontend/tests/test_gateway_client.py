@@ -182,3 +182,76 @@ def test_error_de_conexion_no_se_reintenta_en_un_post():
 def test_el_timeout_configurado_llega_al_cliente_http():
     client = HttpxGatewayClient(BASE, 7.5, lambda: CallContext("r"), transport=httpx.MockTransport(ok({})))
     assert client.timeout_s == 7.5
+
+
+def test_operaciones_administrativas_envian_rutas_payload_y_authorization():
+    client, calls = make_client(ok({"status": "ok"}), token="jwt-admin", request_id="rid-adm")
+    client.approve_refund("ref-1", note="verificado")
+    client.approve_refund("ref-2")
+    client.reject_refund("ref-3", reason="fuera de política")
+    client.update_user_role("usr-1", "event_owner")
+    client.update_user_status("usr-2", is_active=False)
+
+    assert calls[0].method == "POST"
+    assert calls[0].url.path == "/refunds/ref-1/approve"
+    assert json.loads(calls[0].content) == {"note": "verificado"}
+    assert calls[0].headers["Authorization"] == "Bearer jwt-admin"
+    assert calls[0].headers["X-Request-ID"] == "rid-adm"
+
+    assert calls[1].method == "POST"
+    assert calls[1].url.path == "/refunds/ref-2/approve"
+    assert json.loads(calls[1].content) == {}
+
+    assert calls[2].method == "POST"
+    assert calls[2].url.path == "/refunds/ref-3/reject"
+    assert json.loads(calls[2].content) == {"reason": "fuera de política"}
+
+    assert calls[3].method == "PATCH"
+    assert calls[3].url.path == "/admin/users/usr-1/role"
+    assert json.loads(calls[3].content) == {"role": "event_owner"}
+
+    assert calls[4].method == "PATCH"
+    assert calls[4].url.path == "/admin/users/usr-2/status"
+    assert json.loads(calls[4].content) == {"is_active": False}
+
+
+def test_operaciones_web_v2_busqueda_disponibilidad_ordenes_usuarios_y_cola():
+    client, calls = make_client(ok({"items": [], "status": "WAITING"}), token="jwt-cli", request_id="rid-v2")
+    client.list_admin_users(q="demo", role="client", page=2, page_size=10)
+    client.search_events(
+        q="jazz", category="Música", city="La Plata", date_from="2026-12-01T00:00:00Z", date_to=None, sort="date", page=2
+    )
+    client.get_availability("ev-1", include_seats=True)
+    client.list_orders(page=2, page_size=15)
+    client.join_waiting_room("ev-1")
+    client.get_waiting_room_position("ev-1")
+    client.leave_waiting_room("ev-1")
+    client.create_hold({"event_id": "ev-1"}, "idem-1", admission_token="adm-jwt-123")
+
+    assert calls[0].method == "GET" and calls[0].url.path == "/admin/users"
+    assert dict(calls[0].url.params) == {"q": "demo", "role": "client", "page": "2", "page_size": "10"}
+
+    assert calls[1].method == "GET" and calls[1].url.path == "/events/search"
+    assert dict(calls[1].url.params) == {
+        "q": "jazz",
+        "category": "Música",
+        "city": "La Plata",
+        "from": "2026-12-01T00:00:00Z",
+        "sort": "date",
+        "page": "2",
+        "page_size": "20",
+    }
+
+    assert calls[2].method == "GET" and calls[2].url.path == "/events/ev-1/availability"
+    assert dict(calls[2].url.params) == {"include": "seats"}
+
+    assert calls[3].method == "GET" and calls[3].url.path == "/orders"
+    assert dict(calls[3].url.params) == {"page": "2", "page_size": "15"}
+
+    assert calls[4].method == "POST" and calls[4].url.path == "/waiting-room/events/ev-1/join"
+    assert calls[5].method == "GET" and calls[5].url.path == "/waiting-room/events/ev-1/position"
+    assert calls[6].method == "DELETE" and calls[6].url.path == "/waiting-room/events/ev-1/position"
+
+    assert calls[7].method == "POST" and calls[7].url.path == "/holds"
+    assert calls[7].headers["Idempotency-Key"] == "idem-1"
+    assert calls[7].headers["X-Admission-Token"] == "adm-jwt-123"

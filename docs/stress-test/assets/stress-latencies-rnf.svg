@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 360" width="860" height="360" font-family="Segoe UI, Arial, sans-serif">
+  <rect width="860" height="360" rx="12" fill="#0f172a"/>
+  <text x="32" y="38" fill="#f8fafc" font-size="18" font-weight="700">ByteTicket — Latencia p95 Medida vs. Objetivo ADR 012 (ms)</text>
+  <text x="32" y="58" fill="#94a3b8" font-size="12">Corridas locales en Docker Compose (escala reducida) · k6 + Prometheus [30m]</text>
+
+  <!-- Leyenda -->
+  <rect x="590" y="22" width="12" height="12" rx="2" fill="#22c55e"/>
+  <text x="608" y="32" fill="#cbd5e1" font-size="11">Medido (pasa)</text>
+  <rect x="700" y="22" width="12" height="12" rx="2" fill="#ef4444"/>
+  <text x="718" y="32" fill="#cbd5e1" font-size="11">Sin caché (degradado)</text>
+  <line x1="590" y1="48" x2="606" y2="48" stroke="#f59e0b" stroke-width="2" stroke-dasharray="4,2"/>
+  <text x="612" y="52" fill="#cbd5e1" font-size="11">Límite objetivo ADR 012</text>
+
+  <!-- Eje base (x=250 -> x=810 = 560px; escala 0..500ms = 1.0px/ms hasta 500ms, barra 3000ms truncada con etiqueta) -->
+  <line x1="250" y1="80" x2="250" y2="320" stroke="#334155" stroke-width="1"/>
+  <line x1="350" y1="80" x2="350" y2="320" stroke="#1e293b" stroke-width="1"/>
+  <line x1="450" y1="80" x2="450" y2="320" stroke="#1e293b" stroke-width="1"/>
+  <line x1="550" y1="80" x2="550" y2="320" stroke="#1e293b" stroke-width="1"/>
+  <line x1="650" y1="80" x2="650" y2="320" stroke="#1e293b" stroke-width="1"/>
+  <line x1="750" y1="80" x2="750" y2="320" stroke="#1e293b" stroke-width="1"/>
+
+  <text x="250" y="340" fill="#64748b" font-size="11" text-anchor="middle">0 ms</text>
+  <text x="350" y="340" fill="#64748b" font-size="11" text-anchor="middle">100 ms</text>
+  <text x="450" y="340" fill="#64748b" font-size="11" text-anchor="middle">200 ms</text>
+  <text x="550" y="340" fill="#64748b" font-size="11" text-anchor="middle">300 ms</text>
+  <text x="650" y="340" fill="#64748b" font-size="11" text-anchor="middle">400 ms</text>
+  <text x="750" y="340" fill="#64748b" font-size="11" text-anchor="middle">500 ms</text>
+
+  <!-- Fila 1: POST /holds (Resistencia 5m) = 13.5 ms vs <400 ms -->
+  <text x="238" y="106" fill="#e2e8f0" font-size="12" text-anchor="end">POST /holds (resistencia 5m)</text>
+  <rect x="250" y="92" width="14" height="20" rx="3" fill="#22c55e"/>
+  <line x1="650" y1="88" x2="650" y2="116" stroke="#f59e0b" stroke-width="2" stroke-dasharray="4,2"/>
+  <text x="272" y="106" fill="#86efac" font-size="11" font-weight="600">13.5 ms (p99: 20.2 ms · límite &lt; 400 ms)</text>
+
+  <!-- Fila 2: Ticketing servicio (Prometheus 30m) = 24.6 ms -->
+  <text x="238" y="146" fill="#e2e8f0" font-size="12" text-anchor="end">Ticketing p95 (Prometheus)</text>
+  <rect x="250" y="132" width="25" height="20" rx="3" fill="#22c55e"/>
+  <line x1="650" y1="128" x2="650" y2="156" stroke="#f59e0b" stroke-width="2" stroke-dasharray="4,2"/>
+  <text x="283" y="146" fill="#86efac" font-size="11" font-weight="600">24.6 ms (11.928 reqs OK)</text>
+
+  <!-- Fila 3: Catalog detalle con caché = 23.8 ms vs <200 ms -->
+  <text x="238" y="186" fill="#e2e8f0" font-size="12" text-anchor="end">Catálogo detalle (caché ON)</text>
+  <rect x="250" y="172" width="24" height="20" rx="3" fill="#22c55e"/>
+  <line x1="450" y1="168" x2="450" y2="196" stroke="#f59e0b" stroke-width="2" stroke-dasharray="4,2"/>
+  <text x="282" y="186" fill="#86efac" font-size="11" font-weight="600">23.8 ms (hit ratio ≥ 90 % · límite &lt; 200 ms)</text>
+
+  <!-- Fila 4: Gateway global (Prometheus 30m) = 159.5 ms -->
+  <text x="238" y="226" fill="#e2e8f0" font-size="12" text-anchor="end">API Gateway p95 (30m mix)</text>
+  <rect x="250" y="212" width="160" height="20" rx="3" fill="#38bdf8"/>
+  <line x1="650" y1="208" x2="650" y2="236" stroke="#f59e0b" stroke-width="2" stroke-dasharray="4,2"/>
+  <text x="418" y="226" fill="#bae6fd" font-size="11" font-weight="600">159.5 ms (13.316 reqs incl. picos de contención)</text>
+
+  <!-- Fila 5: Búsqueda FTS (caché ON) < 500 ms -->
+  <text x="238" y="266" fill="#e2e8f0" font-size="12" text-anchor="end">Búsqueda FTS (2.000 eventos)</text>
+  <rect x="250" y="252" width="140" height="20" rx="3" fill="#22c55e"/>
+  <line x1="750" y1="248" x2="750" y2="276" stroke="#f59e0b" stroke-width="2" stroke-dasharray="4,2"/>
+  <text x="398" y="266" fill="#86efac" font-size="11" font-weight="600">&lt; 500 ms (umbral k6 lectura OK)</text>
+
+  <!-- Fila 6: Catálogo detalle SIN caché = ~3000 ms (fuera de escala, impacto ADR 004) -->
+  <text x="238" y="306" fill="#fca5a5" font-size="12" text-anchor="end">Catálogo detalle (caché OFF)</text>
+  <rect x="250" y="292" width="560" height="20" rx="3" fill="#ef4444" fill-opacity="0.85"/>
+  <text x="530" y="306" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle">~3.000 ms (3 s) — 200 BYPASS sin 5xx · demuestra impacto de Redis (ADR 004)</text>
+</svg>

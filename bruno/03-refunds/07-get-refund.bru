@@ -1,0 +1,22 @@
+meta {
+  name: 07 Get Refund Status (Client)
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/refunds/{{refundId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{clientAccessToken}}
+}
+
+tests {
+  test("status 200", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().refund_id).to.equal(bru.getVar("refundId"));
+  });
+}

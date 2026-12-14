@@ -16,12 +16,6 @@ from gateway_app.infrastructure.api.routes.proxy import build_proxy_router
 from gateway_app.infrastructure.route_table import ROUTE_TABLE
 
 
-@asynccontextmanager
-async def _lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
-    start_internal_metrics_server()
-    yield
-
-
 def create_gateway_app(
     *,
     token_verifier: TokenVerifierPort | None = None,
@@ -34,11 +28,19 @@ def create_gateway_app(
     )
     upstream_proxy = proxy or HttpxUpstreamProxy()
 
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
+        start_internal_metrics_server()
+        try:
+            yield
+        finally:
+            await upstream_proxy.aclose()
+
     application = FastAPI(
         title="Ticketera Virtual - API Gateway",
         version="1.0.0",
         description="Punto único de entrada, RBAC stateless y observabilidad de la plataforma.",
-        lifespan=_lifespan,
+        lifespan=lifespan,
     )
     application.add_middleware(
         GatewayMiddleware,

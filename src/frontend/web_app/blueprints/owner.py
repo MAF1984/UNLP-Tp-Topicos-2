@@ -21,6 +21,7 @@ from web_app.owner_forms import (
 )
 
 bp = Blueprint("owner", __name__, url_prefix="/owner")
+_OWNER_EVENT_ENDPOINT = "owner.event_page"
 owner_only = role_required("event_owner")
 
 PAGE_SIZE = 20
@@ -109,6 +110,8 @@ def create_event():
             },
             "participants": parse_participants(form.get("participants", "")),
         }
+        if form.get("requires_queue"):
+            payload["requires_queue"] = True
     except OwnerFormError as exc:
         return _event_form_page(str(exc), 422)
     try:
@@ -118,7 +121,7 @@ def create_event():
             return _event_form_page(_validation_message(exc), 422)
         raise
     flash("Evento creado como borrador. Agregá sus secciones y publicalo.", "success")
-    return redirect(url_for("owner.event_page", event_id=event["id"]))
+    return redirect(url_for(_OWNER_EVENT_ENDPOINT, event_id=event["id"]))
 
 
 # --- Página del evento propio ---
@@ -187,7 +190,7 @@ def add_section(event_id: str):
             return _render_event_page(parsed, status=exc.status, error=_validation_message(exc))
         raise
     flash("Sección agregada.", "success")
-    return redirect(url_for("owner.event_page", event_id=parsed))
+    return redirect(url_for(_OWNER_EVENT_ENDPOINT, event_id=parsed))
 
 
 # --- Publicación ---
@@ -204,7 +207,7 @@ def publish_event(event_id: str):
     except ApiError as exc:
         if exc.status in (409, 422):
             flash(_validation_message(exc), "error")  # el evento sigue en borrador
-            return redirect(url_for("owner.event_page", event_id=parsed))
+            return redirect(url_for(_OWNER_EVENT_ENDPOINT, event_id=parsed))
         raise
     flash("Evento publicado.", "success")
-    return redirect(url_for("owner.event_page", event_id=parsed))
+    return redirect(url_for(_OWNER_EVENT_ENDPOINT, event_id=parsed))

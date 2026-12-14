@@ -51,6 +51,13 @@ class UserResponse(BaseModel):
         )
 
 
+class UserPageResponse(BaseModel):
+    items: list[UserResponse]
+    total: int
+    page: int
+    page_size: int
+
+
 class TokenPairResponse(BaseModel):
     access_token: str
     refresh_token: str

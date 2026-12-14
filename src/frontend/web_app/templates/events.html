@@ -1,61 +1,151 @@
 {% extends "base.html" %}
 {% block title %}Eventos · {% endblock %}
 {% block content %}
-<h1>Eventos</h1>
-<section aria-label="Recomendaciones inteligentes">
-  <form method="get" action="{{ url_for('events.list_events') }}" role="search">
-    <label for="reco-q"><strong>¿Qué tenés ganas de hacer?</strong></label>
-    <fieldset role="group">
-      <input id="reco-q" type="text" name="q" value="{{ query }}" placeholder="Ej: algo tranqui para ir con chicos el sábado">
-      <button type="submit">Recomendar</button>
-    </fieldset>
+<section class="hero">
+  <div class="hero-copy">
+    <p class="eyebrow">Entradas oficiales · Confirmación al instante</p>
+    <h1>Descubrí tus próximos eventos</h1>
+    <p class="hero-subtitle">Buscá recitales, teatro, festivales y deportes por artista, ciudad o fecha, o pedile una recomendación a nuestra IA.</p>
+  </div>
+
+  <div role="search" aria-label="Buscador de eventos">
+  <form class="search-bar" method="get" action="{{ url_for('events.list_events') }}">
+    <div class="search-grid">
+      <label class="search-field search-field-wide" for="catalog-search-q">¿Qué evento o artista buscás?
+        <input id="catalog-search-q" type="search" name="search_q" value="{{ search_q }}" maxlength="100" placeholder="Ej: jazz, rock, teatro, banda...">
+      </label>
+      <label class="search-field" for="catalog-category">Categoría
+        <select id="catalog-category" name="category">
+          <option value="">Todas</option>
+          {% for opt in category_options %}
+          <option value="{{ opt }}"{% if category == opt %} selected{% endif %}>{{ opt }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="search-field" for="catalog-city">Ciudad
+        <select id="catalog-city" name="city">
+          <option value="">Todas</option>
+          {% for opt in city_options %}
+          <option value="{{ opt }}"{% if city == opt %} selected{% endif %}>{{ opt }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="search-field" for="catalog-sort">Orden
+        <select id="catalog-sort" name="sort">
+          {% for value, label in sort_options %}
+          <option value="{{ value }}"{% if sort == value %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </div>
+    <details class="search-advanced"{% if date_from or date_to %} open{% endif %}>
+      <summary>Filtrar por rango de fechas</summary>
+      <div class="grid-two">
+        <label for="catalog-from">Desde
+          <input id="catalog-from" type="date" name="from" value="{{ date_from }}">
+        </label>
+        <label for="catalog-to">Hasta
+          <input id="catalog-to" type="date" name="to" value="{{ date_to }}">
+        </label>
+      </div>
+    </details>
+    <div class="search-actions">
+      <button type="submit">Buscar eventos</button>
+      {% if has_filters %}
+      <a class="btn outline secondary" href="{{ url_for('events.list_events') }}">Limpiar filtros</a>
+      {% endif %}
+    </div>
   </form>
-  {% if recommendations %}
-  <h2>Recomendados para vos</h2>
-  {% for rec in recommendations %}
-  <article>
-    <h3><a href="{{ url_for('events.detail', event_id=rec.event_id) }}">{{ rec.title }}</a></h3>
-    <p>
-      {{ rec.starts_at | utc }}{% if rec.venue_city %} · {{ rec.venue_city }}{% endif %} · {{ rec.category }}
-    </p>
-    {% if rec.motivo %}<p><small>{{ rec.motivo }}</small></p>{% endif %}
-  </article>
-  {% endfor %}
-  {% endif %}
-  {% if user %}
-  <details>
-    <summary>Preferencias de recomendaciones</summary>
-    <form method="post" action="{{ url_for('events.toggle_recommendation_preferences') }}">
-      <input type="hidden" name="personalization_enabled" value="{{ 'false' if personalization_enabled is not false else 'true' }}">
-      <button type="submit" class="secondary outline">
-        {{ 'Desactivar personalización' if personalization_enabled is not false else 'Activar personalización' }}
-      </button>
-    </form>
-    <form method="post" action="{{ url_for('events.clear_recommendation_history') }}">
-      <button type="submit" class="secondary outline">Borrar historial de recomendaciones</button>
-    </form>
-  </details>
-  {% endif %}
+  </div>
 </section>
-<form method="get" action="{{ url_for('events.list_events') }}" role="search">
-  <fieldset role="group">
-    <input type="text" name="category" value="{{ category }}" placeholder="Categoría">
-    <input type="text" name="city" value="{{ city }}" placeholder="Ciudad">
-    <button type="submit">Filtrar</button>
-  </fieldset>
-</form>
-{% for event in events %}
-<article>
-  <h2><a href="{{ url_for('events.detail', event_id=event.id) }}">{{ event.title }}</a></h2>
-  <p>
-    {{ event.starts_at | utc }} · {{ event.venue.city }} · {{ event.category }}
-  </p>
-</article>
-{% else %}
-<p>No hay eventos que coincidan con la búsqueda.</p>
-{% endfor %}
-<nav>
-  {% if prev_url %}<a href="{{ prev_url }}">Anterior</a>{% endif %}
-  {% if next_url %}<a href="{{ next_url }}">Siguiente</a>{% endif %}
-</nav>
+
+<div class="home-layout">
+  <section class="catalog-column" aria-label="Cartelera de eventos">
+    <div class="section-header">
+      <h2>Cartelera {% if total %}<span class="badge badge-neutral">{{ total }}</span>{% endif %}</h2>
+    </div>
+    {% if events %}
+    <div class="cards-grid">
+      {% for event in events %}
+      <article class="event-card">
+        <div class="card-badges">
+          <span class="badge badge-primary">{{ event.category }}</span>
+          <span class="badge badge-neutral">{{ event.venue.city }}</span>
+          {% if event.requires_queue %}
+          <span class="badge badge-warning">Sala de espera</span>
+          {% endif %}
+        </div>
+        <h3><a href="{{ url_for('events.detail', event_id=event.id) }}">{{ event.title }}</a></h3>
+        <p class="card-meta">{{ event.starts_at | utc }} · {{ event.venue.name }}</p>
+        <div class="card-footer">
+          <a class="btn outline" href="{{ url_for('events.detail', event_id=event.id) }}">Ver entradas</a>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty-state">
+      <p>No hay eventos que coincidan con la búsqueda.</p>
+      {% if has_filters %}
+      <p><a class="btn outline" href="{{ url_for('events.list_events') }}">Ver todos los eventos</a></p>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    <nav class="pager" aria-label="Paginación del catálogo">
+      {% if prev_url %}<a class="btn outline" href="{{ prev_url }}">Anterior</a>{% endif %}
+      {% if next_url %}<a class="btn outline" href="{{ next_url }}">Siguiente</a>{% endif %}
+    </nav>
+  </section>
+
+  <aside class="reco-sidebar panel-card" aria-label="Recomendaciones inteligentes">
+    <p class="eyebrow">IA · Sugerencias personalizadas</p>
+    {% if recommendations %}
+    <h2>Recomendados para vos</h2>
+    {% else %}
+    <h2>¿Qué tenés ganas de hacer?</h2>
+    {% endif %}
+    <p class="reco-intro">Contanos qué plan buscás y te sugerimos eventos a medida.</p>
+    <form class="reco-sidebar-form" method="get" action="{{ url_for('events.list_events') }}">
+      <label for="reco-q" class="sr-only">¿Qué tenés ganas de hacer?</label>
+      <input id="reco-q" type="text" name="q" value="{{ query }}" placeholder="Ej: recital de rock o algo con chicos">
+      <button type="submit">Recomendar</button>
+    </form>
+
+    {% if recommendations %}
+    <div class="reco-list">
+      {% for rec in recommendations %}
+      <article class="reco-item">
+        <div class="card-badges">
+          <span class="badge badge-accent">{{ rec.category }}</span>
+          {% if rec.venue_city %}<span class="badge badge-neutral">{{ rec.venue_city }}</span>{% endif %}
+        </div>
+        <h3><a href="{{ url_for('events.detail', event_id=rec.event_id) }}">{{ rec.title }}</a></h3>
+        <p class="card-meta">{{ rec.starts_at | utc }}</p>
+        {% if rec.motivo %}<p class="reco-reason">{{ rec.motivo }}</p>{% endif %}
+      </article>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if user %}
+    <details class="reco-prefs">
+      <summary>Preferencias</summary>
+      <div class="reco-prefs-actions">
+        <form method="post" action="{{ url_for('events.toggle_recommendation_preferences') }}">
+          {{ csrf_input() }}
+          <input type="hidden" name="personalization_enabled" value="{{ 'false' if personalization_enabled is not false else 'true' }}">
+          <button type="submit" class="secondary outline">
+            {{ 'Desactivar personalización' if personalization_enabled is not false else 'Activar personalización' }}
+          </button>
+        </form>
+        <form method="post" action="{{ url_for('events.clear_recommendation_history') }}">
+          {{ csrf_input() }}
+          <button type="submit" class="secondary outline">Borrar historial de recomendaciones</button>
+        </form>
+      </div>
+    </details>
+    {% endif %}
+  </aside>
+</div>
 {% endblock %}

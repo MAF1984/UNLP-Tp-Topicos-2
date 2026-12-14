@@ -201,3 +201,66 @@ def test_identity_openapi_matches_contract():
         assert path in generated["paths"], f"Falta la ruta {path} en app.openapi()"
         for method in methods:
             assert method in generated["paths"][path], f"Falta {method.upper()} {path}"
+
+
+@pytest.mark.asyncio
+async def test_admin_list_users_paginates_filters_and_protects_role():
+    app, user_repo, _, _, hasher, km = _build_test_identity_app()
+    admin_id = uuid4()
+    client_id = uuid4()
+    owner_id = uuid4()
+    for uid, mail, role in [
+        (admin_id, "admin@ticketera.local", Role.ADMIN),
+        (client_id, "cliente.demo@ejemplo.com", Role.CLIENT),
+        (owner_id, "owner.demo@ejemplo.com", Role.EVENT_OWNER),
+    ]:
+        await user_repo.create(User(id=uid, email=mail, password_hash=await hasher.hash("Pass123456!"), role=role))
+
+    admin_token, _ = km.issue_access_token(admin_id, Role.ADMIN)
+    client_token, _ = km.issue_access_token(client_id, Role.CLIENT)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://identity") as client:
+        assert (await client.get("/admin/users")).status_code == 401
+        r_forb = await client.get("/admin/users", headers={"Authorization": f"Bearer {client_token}"})
+        assert r_forb.status_code == 403
+
+        r_all = await client.get("/admin/users?page=1&page_size=2", headers={"Authorization": f"Bearer {admin_token}"})
+        assert r_all.status_code == 200
+        body = r_all.json()
+        assert body["total"] == 3
+        assert body["page"] == 1
+        assert body["page_size"] == 2
+        assert len(body["items"]) == 2
+        assert all("password_hash" not in item for item in body["items"])
+
+        r_q = await client.get(
+            "/admin/users?q=DEMO&role=client", headers={"Authorization": f"Bearer {admin_token}"}
+        )
+        assert r_q.status_code == 200
+        q_body = r_q.json()
+        assert q_body["total"] == 1
+        assert q_body["items"][0]["email"] == "cliente.demo@ejemplo.com"
+
+        r_ids = await client.get(
+            f"/admin/users?ids={client_id},{owner_id}", headers={"Authorization": f"Bearer {admin_token}"}
+        )
+        assert r_ids.status_code == 200
+        assert {item["email"] for item in r_ids.json()["items"]} == {
+            "cliente.demo@ejemplo.com",
+            "owner.demo@ejemplo.com",
+        }
+
+        r_bad_ids = await client.get(
+            "/admin/users?ids=no-es-uuid", headers={"Authorization": f"Bearer {admin_token}"}
+        )
+        assert r_bad_ids.status_code == 422
+
+        r_bad_role = await client.get(
+            "/admin/users?role=superadmin", headers={"Authorization": f"Bearer {admin_token}"}
+        )
+        assert r_bad_role.status_code == 422
+
+        r_bad_size = await client.get(
+            "/admin/users?page_size=51", headers={"Authorization": f"Bearer {admin_token}"}
+        )
+        assert r_bad_size.status_code == 422

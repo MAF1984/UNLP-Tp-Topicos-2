@@ -1,37 +1,50 @@
 {% extends "base.html" %}
 {% block title %}Nuevo evento · {% endblock %}
 {% block content %}
-<h1>Nuevo evento</h1>
-{% if error %}<p role="alert">{{ error }}</p>{% endif %}
-<form method="post" action="{{ url_for('owner.create_event') }}">
-  <label>Título
-    <input type="text" name="title" value="{{ form.get('title', '') }}" maxlength="200" required>
-  </label>
-  <label>Descripción
-    <textarea name="description" maxlength="5000">{{ form.get('description', '') }}</textarea>
-  </label>
-  <label>Categoría
-    <input type="text" name="category" value="{{ form.get('category', '') }}" maxlength="64" required>
-  </label>
-  <label>Inicio (UTC)
-    <input type="datetime-local" name="starts_at" value="{{ form.get('starts_at', '') }}" required>
-  </label>
-  <label>Fin (UTC)
-    <input type="datetime-local" name="ends_at" value="{{ form.get('ends_at', '') }}" required>
-  </label>
-  <label>Sede
-    <input type="text" name="venue_name" value="{{ form.get('venue_name', '') }}" maxlength="200" required>
-  </label>
-  <label>Dirección
-    <input type="text" name="venue_address" value="{{ form.get('venue_address', '') }}" maxlength="300" required>
-  </label>
-  <label>Ciudad
-    <input type="text" name="venue_city" value="{{ form.get('venue_city', '') }}" maxlength="120" required>
-  </label>
-  <label>Participantes (uno por línea, con el formato nombre:rol)
-    <textarea name="participants" placeholder="Banda X:Músico">{{ form.get('participants', '') }}</textarea>
-  </label>
-  <button type="submit">Crear evento</button>
-</form>
-<p><small>Las fechas se interpretan como UTC (hora universal), no como hora local.</small></p>
+<section class="panel-card">
+  <h1>Nuevo evento</h1>
+  {% if error %}<p role="alert" class="alert-error">{{ error }}</p>{% endif %}
+  <form method="post" action="{{ url_for('owner.create_event') }}">
+    {{ csrf_input() }}
+    <label for="ev-title">Título
+      <input id="ev-title" type="text" name="title" value="{{ form.get('title', '') }}" maxlength="200" required>
+    </label>
+    <label for="ev-description">Descripción
+      <textarea id="ev-description" name="description" maxlength="5000">{{ form.get('description', '') }}</textarea>
+    </label>
+    <div class="grid-two">
+      <label for="ev-category">Categoría
+        <input id="ev-category" type="text" name="category" value="{{ form.get('category', '') }}" maxlength="64" required>
+      </label>
+      <label for="ev-venue-city">Ciudad
+        <input id="ev-venue-city" type="text" name="venue_city" value="{{ form.get('venue_city', '') }}" maxlength="120" required>
+      </label>
+    </div>
+    <div class="grid-two">
+      <label for="ev-starts-at">Inicio (UTC)
+        <input id="ev-starts-at" type="datetime-local" name="starts_at" value="{{ form.get('starts_at', '') }}" required>
+      </label>
+      <label for="ev-ends-at">Fin (UTC)
+        <input id="ev-ends-at" type="datetime-local" name="ends_at" value="{{ form.get('ends_at', '') }}" required>
+      </label>
+    </div>
+    <div class="grid-two">
+      <label for="ev-venue-name">Sede
+        <input id="ev-venue-name" type="text" name="venue_name" value="{{ form.get('venue_name', '') }}" maxlength="200" required>
+      </label>
+      <label for="ev-venue-address">Dirección
+        <input id="ev-venue-address" type="text" name="venue_address" value="{{ form.get('venue_address', '') }}" maxlength="300" required>
+      </label>
+    </div>
+    <label for="ev-participants">Participantes (uno por línea, con el formato nombre:rol)
+      <textarea id="ev-participants" name="participants" placeholder="Banda X:Músico">{{ form.get('participants', '') }}</textarea>
+    </label>
+    <label for="ev-requires-queue">
+      <input id="ev-requires-queue" type="checkbox" name="requires_queue" value="on"{% if form.get('requires_queue') %} checked{% endif %}>
+      Activar sala de espera virtual (recomendado para eventos masivos)
+    </label>
+    <button type="submit">Crear evento</button>
+  </form>
+  <p class="muted"><small>Las fechas se interpretan como UTC (hora universal), no como hora local.</small></p>
+</section>
 {% endblock %}

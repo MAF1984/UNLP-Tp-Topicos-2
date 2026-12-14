@@ -1,0 +1,22 @@
+meta {
+  name: 04 List Pending Refunds (Admin)
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/refunds?status=REQUESTED&page=1&page_size=20
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminAccessToken}}
+}
+
+tests {
+  test("status 200", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().items).to.be.an("array");
+  });
+}
