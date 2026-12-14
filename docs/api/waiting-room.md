@@ -81,7 +81,7 @@ sequenceDiagram
     actor C as Cliente (JWT client)
     participant WR as Waiting Room (:8004)
     participant RQ as redis-queue (Lua)
-    participant LOOP as AdmissionLoop
+    participant ADM as AdmissionLoop
     participant TCK as Ticketing (:8000)
     participant RMQ as RabbitMQ
 
@@ -99,9 +99,9 @@ sequenceDiagram
     end
 
     rect rgba(245, 158, 11, 0.12)
-    Note over LOOP,RQ: Cada ciclo: purga ausentes (>60s) y vencidos, admite hasta min(N, K - activos)
-    LOOP->>RQ: Script Lua _ADMIT (mueve de queue a active con expires_at)
-    LOOP->>WR: Firma JWT ES256 (sub, evt, exp) y guarda en wr:{id}:tok:{user}
+    Note over ADM,RQ: Cada ciclo: purga ausentes (>60s) y vencidos, admite hasta min(N, K - activos)
+    ADM->>RQ: Script Lua _ADMIT (mueve de queue a active con expires_at)
+    ADM->>WR: Firma JWT ES256 (sub, evt, exp) y guarda en wr:{id}:tok:{user}
 
     C->>WR: GET /waiting-room/events/{id}/position
     WR-->>C: 200 OK {status: ADMITTED, admission_token, expires_at}
