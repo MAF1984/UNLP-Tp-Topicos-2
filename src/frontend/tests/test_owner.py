@@ -134,6 +134,13 @@ def test_los_datos_del_evento_se_recortan_antes_de_enviarse(owner, fake_gateway)
     assert payload["title"] == "Festival" and payload["venue"]["city"] == "La Plata"
 
 
+def test_creacion_con_sala_de_espera_activa_envia_requires_queue_true(owner, fake_gateway):
+    fake_gateway.responses["create_event"] = _draft()
+    resp = owner.post(NEW, data=_event_form(requires_queue="on"))
+    assert resp.status_code == 302
+    assert fake_gateway.calls_to("create_event")[0]["payload"]["requires_queue"] is True
+
+
 def test_fechas_invalidas_vuelven_al_formulario_sin_llamar_al_gateway(owner, fake_gateway):
     resp = owner.post(NEW, data=_event_form(starts_at="ayer", title="Se conserva"))
     assert resp.status_code == 422

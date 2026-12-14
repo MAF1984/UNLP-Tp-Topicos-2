@@ -110,6 +110,8 @@ def create_event():
             },
             "participants": parse_participants(form.get("participants", "")),
         }
+        if form.get("requires_queue"):
+            payload["requires_queue"] = True
     except OwnerFormError as exc:
         return _event_form_page(str(exc), 422)
     try:

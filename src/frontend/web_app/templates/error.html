@@ -1,8 +1,10 @@
 {% extends "base.html" %}
 {% block title %}{{ title }} · {% endblock %}
 {% block content %}
-<h1>{{ title }}</h1>
-<p>{{ message }}</p>
-<p><small>Error {{ status }} · ID de solicitud: <code>{{ request_id }}</code></small></p>
-<p><a href="/">Volver al inicio</a></p>
+<section class="panel-card empty-state">
+  <h1>{{ title }}</h1>
+  <p>{{ message }}</p>
+  <p class="muted"><small>Error {{ status }} · ID de solicitud: <code>{{ request_id }}</code></small></p>
+  <p><a class="btn outline" href="/">Volver al inicio</a></p>
+</section>
 {% endblock %}

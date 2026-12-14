@@ -18,8 +18,13 @@ Change de OpenSpec: `04-web` (proposal, specs `web-*`, design y tasks en `opensp
 - **Hardening y Panel de Administración (Etapa III — `13-web-v2-admin-hardening`, ADR 015):**
   - Protección **CSRF** por sesión en todas las mutaciones HTTP (`POST`, `PUT`, `PATCH`, `DELETE`) con rotación en login/logout y cabeceras de seguridad estándar (`X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Content-Security-Policy: frame-ancestors 'none'`).
   - **Lock distribuido en Redis** (`SET NX EX` + liberación atómica `WATCH/GET/MULTI/DELETE/EXEC`) para la renovación del *access token*, habilitando múltiples workers Gunicorn (`WEB_WORKERS=2` por defecto).
-  - Roles soportados: **cliente**, **organizador (`event_owner`)** y **administrador (`admin`)**. El login de `admin` redirige al panel `/admin` (gestión de devoluciones y roles/estados de usuarios), mientras el registro público sigue restringido a `client` y `event_owner`.
+  - Roles soportados: **cliente**, **organizador (`event_owner`)** y **administrador (`admin`)**. El login de `admin` redirige al panel `/admin` (devoluciones enriquecidas con título del evento y correo del solicitante + tabla paginada y buscador de usuarios por correo vía `GET /admin/users`), mientras el registro público sigue restringido a `client` y `event_owner`.
   - Código productivo (`src/frontend/web_app`) incluido en **SonarCloud** con reporte de cobertura en CI (`coverage-frontend.xml`).
+- **Experiencia Web v2 (Etapa III — `16-web-experience-v2`):**
+  - Hoja de estilos propia (`web_app/static/styles.css`) oscura de alto contraste WCAG AA (inspirada en `ticketya.app`), navbar fija, *hero* de búsqueda multicriterio FTS (`GET /events/search`), grilla responsiva de *cards* con badges y mapa visual de escenario + butacas.
+  - **Disponibilidad real en el detalle** (`GET /events/{id}/availability?include=seats`) marcando asientos ocupados como deshabilitados y mostrando cupo disponible real en zonas (con degradación silenciosa).
+  - **Mis tickets persistente** (`GET /orders`): sobrevive al cierre e inicio de sesión, sin códigos QR.
+  - **Sala de espera virtual** (`/events/<event_id>/waiting-room`) con polling HTMX, `admission_token` resguardado únicamente en sesión de servidor, envío automático en `X-Admission-Token` al retener y opción `requires_queue` al crear eventos como organizador.
 
 ## Levantarla
 
@@ -129,16 +134,16 @@ backend). Los tests no necesitan el stack levantado: el Gateway se sustituye por
 
 ## Límites conocidos
 
-- **Sin ocupación en el mapa / búsqueda FTS / sala de espera web / Mis tickets persistente:** esas mejoras de experiencia visual y funcional quedan planificadas en el change sucesor `16-web-experience-v2`.
-- **CDN:** Pico.css 2.1.1 y HTMX 2.0.11 se cargan con versión exacta e integridad SRI; hace falta red.
+- **CDN:** Pico.css 2.1.1 y HTMX 2.0.11 se cargan con versión exacta e integridad SRI; hace falta red (los estilos v2 propios se sirven localmente desde `/static/styles.css`).
 - **Redis compartido de sesiones:** las sesiones usan la base 1 y un prefijo propio del Redis de Compose (`byteticket:session:`).
 
 ## Estructura
 
 ```
 src/frontend/
-  web_app/            app Flask: blueprints (auth, admin, events, purchase, owner, health), CSRF (csrf.py),
-                      GatewayPort + cliente httpx, sesión y lock distribuido en Redis, plantillas Jinja2
+  web_app/            app Flask: blueprints (auth, admin, events, purchase, owner, waiting_room, health),
+                      CSRF (csrf.py), static/styles.css, GatewayPort + cliente httpx, sesión y lock distribuido
+                      en Redis, plantillas Jinja2
   tests/              pytest con FakeGateway y test de integración del lock contra Redis real
   Dockerfile          gunicorn --workers "${WEB_WORKERS:-2}" --threads 4
 ```

@@ -311,3 +311,86 @@ def test_format_utc_normaliza_a_utc(valor, esperado):
 @pytest.mark.parametrize("valor", [None, "", "ayer", 12345])
 def test_format_utc_no_falla_con_valores_invalidos(valor):
     assert format_utc(valor) == (str(valor) if valor else "-")
+
+
+# --- Búsqueda multicriterio FTS y disponibilidad real (16-web-experience-v2) ---
+
+
+def test_busqueda_multicriterio_usa_get_events_search_y_conserva_filtros(client, fake_gateway):
+    fake_gateway.responses["search_events"] = {
+        "items": [_event(1, title="Noche de Jazz", requires_queue=True)],
+        "total": 25,
+        "page": 1,
+        "page_size": 20,
+    }
+    resp = client.get("/?search_q=jazz&city=La+Plata&sort=date")
+    assert resp.status_code == 200
+    html = _html(resp)
+    assert "Noche de Jazz" in html
+    assert "Sala de espera" in html
+    assert "search_q=jazz" in html
+    assert fake_gateway.calls_to("search_events") == [
+        {
+            "q": "jazz",
+            "category": None,
+            "city": "La Plata",
+            "date_from": None,
+            "date_to": None,
+            "sort": "date",
+            "page": 1,
+            "page_size": 20,
+        }
+    ]
+    assert fake_gateway.calls_to("list_events") == []
+
+
+def test_detalle_muestra_asientos_ocupados_deshabilitados_y_cupo_real_de_zonas(client, detalle, sign_in):
+    sign_in(client, role="client")
+    seats = _seats()
+    seat_a2 = next(s["id"] for s in seats if s["row_label"] == "A" and s["seat_number"] == 2)
+    detalle.responses["get_availability"] = {
+        "event_id": EVENT_ID,
+        "status": "ON_SALE",
+        "sections": [
+            {
+                "section_id": SECTION_NUM,
+                "type": "NUMBERED",
+                "capacity": 10,
+                "available": 9,
+                "unavailable_seat_ids": [seat_a2],
+            },
+            {
+                "section_id": SECTION_GEN,
+                "type": "GENERAL",
+                "capacity": 500,
+                "available": 4,
+            },
+        ],
+    }
+    resp = client.get(f"/events/{EVENT_ID}")
+    assert resp.status_code == 200
+    html = _html(resp)
+    assert f'value="{seat_a2}" disabled' in html or f'value="{seat_a2}"' in html and "disabled" in html
+    assert 'data-unavailable="true"' in html
+    assert "4 / 500" in html
+    assert 'max="4"' in html
+
+
+def test_detalle_degrada_silenciosamente_si_disponibilidad_falla(client, detalle):
+    detalle.responses["get_availability"] = ApiError(503, "UPSTREAM_UNAVAILABLE", "down", "rid-av")
+    resp = client.get(f"/events/{EVENT_ID}")
+    assert resp.status_code == 200
+    assert "disponibilidad se confirma al retener" in _html(resp).lower()
+
+
+def test_hoja_de_estilos_propia_se_sirve_y_esta_enlazada_en_la_home(client, fake_gateway):
+    fake_gateway.responses["list_events"] = {"items": [], "total": 0, "page": 1, "page_size": 20}
+    home = client.get("/")
+    html = _html(home)
+    assert "/static/styles.css" in html
+    assert '<option value="">Todas</option>' in html
+    assert '<aside class="reco-sidebar' in html
+    css = client.get("/static/styles.css")
+    assert css.status_code == 200
+    assert "text/css" in css.headers["Content-Type"]
+    assert "public" in css.headers["Cache-Control"]

@@ -79,14 +79,80 @@ def test_acciones_admin_sin_csrf_responden_403_sin_llamar_gateway(app, fake_gate
 def test_panel_admin_lista_devoluciones_con_filtro_por_defecto_requested(client, fake_gateway, sign_in):
     sign_in(client, role="admin", email="admin@ticketera.local")
     fake_gateway.responses["list_refunds"] = {"items": [SAMPLE_REFUND], "total": 1, "page": 1, "page_size": 20}
+    fake_gateway.responses["get_event"] = {"id": SAMPLE_REFUND["event_id"], "title": "Festival de Jazz LP"}
+    fake_gateway.responses["list_admin_users"] = {
+        "items": [{"id": USER_ID, "email": "comprador@ejemplo.com", "role": "client", "is_active": True}],
+        "total": 1,
+        "page": 1,
+        "page_size": 20,
+    }
     resp = client.get("/admin")
     assert resp.status_code == 200
     html = _html(resp)
-    assert REFUND_ID in html
-    assert ORDER_ID in html
+    assert "Festival de Jazz LP" in html
+    assert "comprador@ejemplo.com" in html
+    assert "Solicitud de cliente" in html
     assert "No puedo asistir" in html
-    assert f"/admin?user_id={USER_ID}#usuarios" in html
+    assert f"user_id={USER_ID}" in html
     assert fake_gateway.calls_to("list_refunds") == [{"status": "REQUESTED", "page": 1, "page_size": 20}]
+
+
+def test_panel_admin_degrada_si_evento_no_responde_al_enriquecer_devolucion(client, fake_gateway, sign_in):
+    sign_in(client, role="admin", email="admin@ticketera.local")
+    fake_gateway.responses["list_refunds"] = {"items": [SAMPLE_REFUND], "total": 1, "page": 1, "page_size": 20}
+    fake_gateway.responses["get_event"] = ApiError(404, "EVENT_NOT_FOUND", "not found", "rid-ev")
+    resp = client.get("/admin")
+    assert resp.status_code == 200
+    html = _html(resp)
+    assert ORDER_ID[:8] in html
+    assert "No puedo asistir" in html
+
+
+def test_panel_admin_lista_y_busca_usuarios_por_correo_y_rol(client, fake_gateway, sign_in):
+    sign_in(client, role="admin", email="admin@ticketera.local")
+    fake_gateway.responses["list_refunds"] = {"items": [], "total": 0, "page": 1, "page_size": 20}
+    fake_gateway.responses["list_admin_users"] = {
+        "items": [
+            {"id": USER_ID, "email": "ana.cliente@ejemplo.com", "role": "client", "is_active": True},
+            {"id": "55555555-5555-4555-8555-555555555555", "email": "bloqueado@ejemplo.com", "role": "event_owner", "is_active": False},
+        ],
+        "total": 2,
+        "page": 1,
+        "page_size": 20,
+    }
+    resp = client.get("/admin?user_q=ejemplo&user_role=client")
+    assert resp.status_code == 200
+    html = _html(resp)
+    assert "ana.cliente@ejemplo.com" in html
+    assert "Habilitado" in html
+    assert "Deshabilitado" in html
+    assert fake_gateway.calls_to("list_admin_users")[0] == {
+        "q": "ejemplo",
+        "role": "client",
+        "page": 1,
+        "page_size": 20,
+    }
+
+
+def test_panel_admin_resuelve_correo_del_solicitante_por_ids_cuando_no_esta_en_pagina_1(client, fake_gateway, sign_in):
+    sign_in(client, role="admin", email="admin@ticketera.local")
+    fake_gateway.responses["list_refunds"] = {"items": [SAMPLE_REFUND], "total": 1, "page": 1, "page_size": 20}
+    fake_gateway.responses["get_event"] = {"id": SAMPLE_REFUND["event_id"], "title": "Recital Paginado"}
+
+    def _users_response(*, q=None, role=None, ids=None, page=1, page_size=20):
+        if ids and USER_ID in ids:
+            return {
+                "items": [{"id": USER_ID, "email": "en-pagina-2@ejemplo.com", "role": "client", "is_active": True}],
+                "total": 1,
+                "page": 1,
+                "page_size": 50,
+            }
+        return {"items": [], "total": 406, "page": page, "page_size": page_size}
+
+    fake_gateway.responses["list_admin_users"] = _users_response
+    resp = client.get("/admin")
+    assert resp.status_code == 200
+    assert "en-pagina-2@ejemplo.com" in _html(resp)
 
 
 def test_panel_admin_filtra_por_estado_y_pagina(client, fake_gateway, sign_in):

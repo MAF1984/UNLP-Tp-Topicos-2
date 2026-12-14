@@ -1,30 +1,54 @@
 {% extends "base.html" %}
 {% block title %}Mis eventos · {% endblock %}
 {% block content %}
-<h1>Mis eventos</h1>
-<p><a role="button" href="{{ url_for('owner.new_event_form') }}">Nuevo evento</a></p>
-<form method="get" action="{{ url_for('owner.list_events') }}">
-  <label>Estado
-    <select name="status" onchange="this.form.submit()">
-      <option value="">Todos</option>
-      {% for value, label in statuses.items() %}
-      <option value="{{ value }}"{% if value == status %} selected{% endif %}>{{ label }}</option>
-      {% endfor %}
-    </select>
-  </label>
-  <noscript><button type="submit">Filtrar</button></noscript>
-</form>
-{% for event in events %}
-<article>
-  <h2><a href="{{ url_for('owner.event_page', event_id=event.id) }}">{{ event.title }}</a>
-    <small>({{ statuses.get(event.status, event.status) }})</small></h2>
-  <p>{{ event.starts_at | utc }} · {{ event.venue.city }} · {{ event.category }}</p>
-</article>
+<section class="section-header">
+  <div>
+    <h1>Mis eventos</h1>
+    <p class="muted">Administrá tus borradores, secciones y publicaciones en el catálogo.</p>
+  </div>
+  <a class="btn" href="{{ url_for('owner.new_event_form') }}">Nuevo evento</a>
+</section>
+
+<section class="panel-card">
+  <form class="inline-filter" method="get" action="{{ url_for('owner.list_events') }}">
+    <label for="owner-status-filter">Estado
+      <select id="owner-status-filter" name="status" onchange="this.form.submit()">
+        <option value="">Todos</option>
+        {% for value, label in statuses.items() %}
+        <option value="{{ value }}"{% if value == status %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <noscript><button type="submit">Filtrar</button></noscript>
+  </form>
+</section>
+
+{% if events %}
+<div class="cards-grid">
+  {% for event in events %}
+  <article class="event-card">
+    <div class="card-badges">
+      <span class="badge badge-primary">{{ event.category }}</span>
+      <span class="badge badge-neutral">{{ statuses.get(event.status, event.status) }}</span>
+      {% if event.requires_queue %}<span class="badge badge-warning">Sala de espera</span>{% endif %}
+    </div>
+    <h2><a href="{{ url_for('owner.event_page', event_id=event.id) }}">{{ event.title }}</a>
+      <small>({{ statuses.get(event.status, event.status) }})</small></h2>
+    <p class="card-meta">{{ event.starts_at | utc }} · {{ event.venue.city }} · {{ event.category }}</p>
+    <div class="card-footer">
+      <a class="btn outline" href="{{ url_for('owner.event_page', event_id=event.id) }}">Gestionar</a>
+    </div>
+  </article>
+  {% endfor %}
+</div>
 {% else %}
-<p>Todavía no creaste eventos. Empezá con <a href="{{ url_for('owner.new_event_form') }}">tu primer evento</a>.</p>
-{% endfor %}
-<nav>
-  {% if prev_url %}<a href="{{ prev_url }}">Anterior</a>{% endif %}
-  {% if next_url %}<a href="{{ next_url }}">Siguiente</a>{% endif %}
+<div class="empty-state">
+  <p>Todavía no creaste eventos. Empezá con <a href="{{ url_for('owner.new_event_form') }}">tu primer evento</a>.</p>
+</div>
+{% endif %}
+
+<nav class="pager" aria-label="Paginación de mis eventos">
+  {% if prev_url %}<a class="btn outline" href="{{ prev_url }}">Anterior</a>{% endif %}
+  {% if next_url %}<a class="btn outline" href="{{ next_url }}">Siguiente</a>{% endif %}
 </nav>
 {% endblock %}

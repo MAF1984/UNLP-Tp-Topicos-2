@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Sala de espera · {% endblock %}
+{% block content %}
+<section class="panel-card queue-card">
+  <p class="eyebrow">Sala de espera virtual</p>
+  <h1>{{ event_title }}</h1>
+  <p class="muted">Mantené esta pestaña abierta para conservar tu lugar en la fila. Tu estado se actualiza automáticamente.</p>
+
+  {% include "_waiting_room_status.html" %}
+
+  <div class="queue-actions">
+    <form method="post" action="{{ url_for('waiting_room.leave', event_id=event_id) }}">
+      {{ csrf_input() }}
+      <button type="submit" class="secondary outline">Salir de la cola</button>
+    </form>
+  </div>
+</section>
+{% endblock %}

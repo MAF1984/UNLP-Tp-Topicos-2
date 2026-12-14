@@ -1,6 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Tu compra · {% endblock %}
 {% block content %}
-<h1>Tu compra</h1>
-{% include "_order_status.html" %}
+<section class="panel-card">
+  <p class="eyebrow">Estado de la compra</p>
+  <h1>Tu compra</h1>
+  {% include "_order_status.html" %}
+</section>
 {% endblock %}

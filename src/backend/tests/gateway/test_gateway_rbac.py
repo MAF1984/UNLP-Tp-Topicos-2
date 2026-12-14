@@ -289,3 +289,30 @@ async def test_gateway_catalog_routes_precedence_rbac_and_normalized_path():
         assert r_owner_del_sec.status_code == 200
         assert proxy.calls[-1]["upstream"] == "catalog"
 
+
+@pytest.mark.asyncio
+async def test_gateway_admin_list_users_rbac_and_query_propagation():
+    factory = TestJWTFactory()
+    proxy = RecordingProxy(body=b'{"items":[],"total":0,"page":1,"page_size":20}')
+    app = create_gateway_app(token_verifier=_make_verifier(factory), proxy=proxy)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://gw") as client:
+        assert (await client.get("/admin/users")).status_code == 401
+        for role in ("client", "event_owner"):
+            tok = factory.mint(role=role)
+            r = await client.get("/admin/users", headers={"Authorization": f"Bearer {tok}"})
+            assert r.status_code == 403
+            assert r.json()["error"]["code"] == "FORBIDDEN_ROLE"
+        assert len(proxy.calls) == 0
+
+        admin_tok = factory.mint(role="admin")
+        r_ok = await client.get(
+            "/admin/users?q=demo&role=client&page=2",
+            headers={"Authorization": f"Bearer {admin_tok}", "X-User-Role": "spoofed"},
+        )
+        assert r_ok.status_code == 200
+        assert proxy.calls[-1]["upstream"] == "identity"
+        assert proxy.calls[-1]["path"] == "/admin/users"
+        assert proxy.calls[-1]["query"] == "q=demo&role=client&page=2"
+        assert "x-user-role" not in {k.lower() for k in proxy.calls[-1]["headers"]}
+

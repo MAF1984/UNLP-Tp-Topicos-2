@@ -1,54 +1,69 @@
 {% extends "base.html" %}
 {% block title %}{{ event.title }} · {% endblock %}
 {% block content %}
-<h1>{{ event.title }} <small>({{ status_label }})</small></h1>
-<p>{{ event.starts_at | utc }} a {{ event.ends_at | utc }} · {{ event.venue.name }}, {{ event.venue.city }}</p>
-<p><a href="{{ url_for('owner.list_events') }}">Volver a mis eventos</a> · <a href="{{ url_for('events.detail', event_id=event.id) }}">Ver como lo ve el público</a></p>
-{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<section class="event-hero">
+  <div class="card-badges">
+    <span class="badge badge-neutral">{{ status_label }}</span>
+    {% if event.requires_queue %}<span class="badge badge-warning">Sala de espera</span>{% endif %}
+  </div>
+  <h1>{{ event.title }} <small>({{ status_label }})</small></h1>
+  <p class="card-meta">{{ event.starts_at | utc }} a {{ event.ends_at | utc }} · {{ event.venue.name }}, {{ event.venue.city }}</p>
+  <p><a href="{{ url_for('owner.list_events') }}">Volver a mis eventos</a> · <a href="{{ url_for('events.detail', event_id=event.id) }}">Ver como lo ve el público</a></p>
+  {% if error %}<p role="alert" class="alert-error">{{ error }}</p>{% endif %}
+</section>
 
-<h2>Secciones</h2>
-{% for section in sections %}
-<article>
-  <h3>{{ section.name }} <small>({{ section_types.get(section.section_type, section.section_type) }})</small></h3>
-  <p>{{ section.price_cents | money(section.currency) }} · Capacidad: {{ section.capacity }}</p>
-</article>
-{% else %}
-<p>Todavía no tiene secciones.</p>
-{% endfor %}
+<section class="panel-card">
+  <h2>Secciones</h2>
+  {% for section in sections %}
+  <article class="section-box">
+    <div class="section-header">
+      <h3>{{ section.name }} <small>({{ section_types.get(section.section_type, section.section_type) }})</small></h3>
+      <strong class="price-tag">{{ section.price_cents | money(section.currency) }}</strong>
+    </div>
+    <p class="muted">Capacidad: {{ section.capacity }}</p>
+  </article>
+  {% else %}
+  <p class="muted">Todavía no tiene secciones.</p>
+  {% endfor %}
 
-{% if event.status == "DRAFT" %}
-<h3>Agregar una sección</h3>
-<form method="post" action="{{ url_for('owner.add_section', event_id=event.id) }}">
-  {{ csrf_input() }}
-  <label>Nombre
-    <input type="text" name="name" value="{{ form.get('name', '') }}" maxlength="120" required>
-  </label>
-  <label>Tipo
-    <select name="section_type">
-      {% for value, label in section_types.items() %}
-      <option value="{{ value }}"{% if form.get('section_type') == value %} selected{% endif %}>{{ label }}</option>
-      {% endfor %}
-    </select>
-  </label>
-  <label>Precio por entrada (ARS, por ejemplo 15000 o 15000,50)
-    <input type="text" name="price" value="{{ form.get('price', '') }}" inputmode="decimal" required>
-  </label>
-  <label>Capacidad (solo para zonas generales)
-    <input type="number" name="capacity" value="{{ form.get('capacity', '') }}" min="1">
-  </label>
-  <label>Filas (solo para secciones numeradas; una por línea, fila:cantidad)
-    <textarea name="rows" placeholder="A:10">{{ form.get('rows', '') }}</textarea>
-  </label>
-  <button type="submit">Agregar sección</button>
-</form>
+  {% if event.status == "DRAFT" %}
+  <h3>Agregar una sección</h3>
+  <form method="post" action="{{ url_for('owner.add_section', event_id=event.id) }}">
+    {{ csrf_input() }}
+    <div class="grid-two">
+      <label for="sec-name">Nombre
+        <input id="sec-name" type="text" name="name" value="{{ form.get('name', '') }}" maxlength="120" required>
+      </label>
+      <label for="sec-type">Tipo
+        <select id="sec-type" name="section_type">
+          {% for value, label in section_types.items() %}
+          <option value="{{ value }}"{% if form.get('section_type') == value %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </div>
+    <div class="grid-two">
+      <label for="sec-price">Precio por entrada (ARS, por ejemplo 15000 o 15000,50)
+        <input id="sec-price" type="text" name="price" value="{{ form.get('price', '') }}" inputmode="decimal" required>
+      </label>
+      <label for="sec-capacity">Capacidad (solo para zonas generales)
+        <input id="sec-capacity" type="number" name="capacity" value="{{ form.get('capacity', '') }}" min="1">
+      </label>
+    </div>
+    <label for="sec-rows">Filas (solo para secciones numeradas; una por línea, fila:cantidad)
+      <textarea id="sec-rows" name="rows" placeholder="A:10">{{ form.get('rows', '') }}</textarea>
+    </label>
+    <button type="submit">Agregar sección</button>
+  </form>
 
-<form method="post" action="{{ url_for('owner.publish_event', event_id=event.id) }}">
-  {{ csrf_input() }}
-  <button type="submit">Publicar evento</button>
-</form>
-{% elif event.status == "PUBLISHED" %}
-<p role="status">El evento está publicado en el catálogo. Catalog lo envía a Ticketing y la venta de entradas se habilita en unos segundos, sin pasos manuales.</p>
-{% else %}
-<p>El evento está cancelado.</p>
-{% endif %}
+  <form method="post" action="{{ url_for('owner.publish_event', event_id=event.id) }}">
+    {{ csrf_input() }}
+    <button type="submit">Publicar evento</button>
+  </form>
+  {% elif event.status == "PUBLISHED" %}
+  <output class="flash-msg success">El evento está publicado en el catálogo. Catalog lo envía a Ticketing y la venta de entradas se habilita en unos segundos, sin pasos manuales.</output>
+  {% else %}
+  <p class="muted">El evento está cancelado.</p>
+  {% endif %}
+</section>
 {% endblock %}

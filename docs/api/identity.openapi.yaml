@@ -115,6 +115,24 @@ components:
       properties:
         is_active:
           type: boolean
+    UserPageResponse:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/UserResponse"
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 50
     JWKSResponse:
       type: object
       required: [keys]
@@ -273,6 +291,71 @@ paths:
                 $ref: "#/components/schemas/UserResponse"
         "401":
           description: No autenticado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /admin/users:
+    get:
+      summary: Listar y buscar usuarios paginados (solo admin)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Subcadena de email (insensible a mayúsculas, máximo 100 caracteres)
+          schema:
+            type: string
+            maxLength: 100
+        - name: ids
+          in: query
+          required: false
+          description: Lista separada por comas de hasta 50 UUIDs de usuario para resolución directa por PK
+          schema:
+            type: string
+        - name: role
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [admin, event_owner, client]
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        "200":
+          description: Página de usuarios (sin password_hash)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserPageResponse"
+        "401":
+          description: No autenticado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Rol insuficiente
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Parámetros inválidos
           content:
             application/json:
               schema:
