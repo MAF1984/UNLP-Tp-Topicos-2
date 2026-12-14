@@ -14,7 +14,7 @@ Change de OpenSpec: `04-web` (proposal, specs `web-*`, design y tasks en `opensp
 - El flujo **owner** crea el evento, sus secciones y lo publica en Catalog; el flujo **cliente** (retener, confirmar, pagar)
   funciona sobre los eventos ya proyectados en Ticketing.
 - **Recomendaciones semánticas (Etapa II — `08-recommendations-service`):** la Home `/` incluye la caja *"¿Qué tenés ganas de hacer?"* (`?q=`), el bloque **"Recomendados para vos"** (con `motivo` cuando `GEMINI_API_KEY` está configurada) y controles de preferencias/opt-out y borrado de historial para clientes autenticados. Si `recommendation` cae o excede timeout, la Home degrada silenciosamente a `200 OK` mostrando el catálogo normal.
-- **Carga rápida de eventos de demo:** ejecutá `bash scripts/seed_demo.sh` (o `scripts\seed_demo.bat` en Windows) para publicar 20 eventos variados vía Gateway.
+- **Carga automática de eventos de demo:** al levantar el stack con `bash scripts/setup.sh` (o `scripts\setup.bat` en Windows) se publican automáticamente **40 eventos variados** vía Gateway (incluyendo 3 con sala de espera virtual). Para levantar el stack sin eventos iniciales, usá `--no-seed`.
 - **Hardening y Panel de Administración (Etapa III — `13-web-v2-admin-hardening`, ADR 015):**
   - Protección **CSRF** por sesión en todas las mutaciones HTTP (`POST`, `PUT`, `PATCH`, `DELETE`) con rotación en login/logout y cabeceras de seguridad estándar (`X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Content-Security-Policy: frame-ancestors 'none'`).
   - **Lock distribuido en Redis** (`SET NX EX` + liberación atómica `WATCH/GET/MULTI/DELETE/EXEC`) para la renovación del *access token*, habilitando múltiples workers Gunicorn (`WEB_WORKERS=2` por defecto).

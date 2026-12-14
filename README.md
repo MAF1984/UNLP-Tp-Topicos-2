@@ -115,7 +115,7 @@ El script espera a que todos los servicios estén `healthy` y aplica automática
 
 > Para borrar volúmenes y empezar de cero (pide confirmación y solo afecta al proyecto `byteticket-tp2`): `bash scripts/reset.sh` / `scripts\reset.bat`. Para apagar sin borrar datos: `docker compose down`. Guion paso a paso de la demo en [`src/frontend/README.md`](./src/frontend/README.md).
 >
-> **Cargar eventos ficticios de demo (idempotente):** una vez levantado el stack, ejecutá `bash scripts/seed_demo.sh` (macOS/Linux) o `scripts\seed_demo.bat` (Windows) para publicar 20 eventos variados vía API Gateway (disparando automáticamente los eventos RabbitMQ hacia Ticketing y Recommendation).
+> **Eventos ficticios de demo (40 eventos, idempotente):** `scripts/setup.sh` y `scripts\setup.bat` cargan automáticamente **40 eventos variados** (incluyendo 3 eventos masivos con sala de espera virtual `requires_queue = true`) vía API Gateway (`scripts/seed_demo_events.py`), disparando automáticamente los eventos RabbitMQ hacia Ticketing, Waiting Room y Recommendation. Si querés levantar el stack con la base vacía, pasá `--no-seed` (`bash scripts/setup.sh --no-seed` o `scripts\setup.bat --no-seed`).
 
 > **API Key de Gemini (opcional para recomendaciones con LLM):** el ecosistema funciona **100% sin credenciales** (`scripts/setup` y `scripts/test` no requieren `.env`). Sin `GEMINI_API_KEY`, el servicio `recommendation` usa embeddings locales determinísticos y degradación automática a top-k. Para activar el LLM real (`gemini-2.5-flash`) con explicaciones personalizadas en local, copiar `.env.example` a `.env` (ignorado por Git), definir `GEMINI_API_KEY=<tu_key>` y reiniciar `docker compose up -d recommendation`. Nunca subir API keys al repositorio.
 
@@ -490,7 +490,7 @@ UNLP-Tp-Topicos-2/
 │   ├── config.yaml                # Contexto y reglas SDD
 │   ├── changes/archive/           # 17 changes archivados
 │   └── specs/                     # 37 specs vigentes
-├── scripts/                       # setup, test, reset, seed_demo, stress (.sh/.bat), stress/ (k6 + SQL), e2e_*.sh, ci/
+├── scripts/                       # setup (incl. seed_demo_events.py), test, reset, stress (.sh/.bat), stress/ (k6 + SQL), e2e_*.sh, ci/
 ├── src/
 │   ├── backend/                   # gateway, identity, catalog, ticketing, payments, recommendation, waiting_room, e2e y tests
 │   └── frontend/                  # ByteTicket Web v2 (Flask + HTMX) y sus tests

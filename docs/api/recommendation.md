@@ -242,8 +242,8 @@ erDiagram
 # Levantar Recommendation y dependencias
 docker compose up -d --build postgres redis rabbitmq recommendation gateway
 
-# Poblar 20 eventos variados de demo para probar recomendaciones
-bash scripts/seed_demo.sh
+# Levantar todo el stack y cargar automáticamente los 40 eventos de demo (idempotente)
+bash scripts/setup.sh
 
 # Correr tests de Recommendation (scoring, guardrail, breaker, ingesta, API)
 docker compose --profile test run --rm test-runner pytest src/backend/tests/recommendation -v
