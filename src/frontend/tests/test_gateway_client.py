@@ -182,3 +182,34 @@ def test_error_de_conexion_no_se_reintenta_en_un_post():
 def test_el_timeout_configurado_llega_al_cliente_http():
     client = HttpxGatewayClient(BASE, 7.5, lambda: CallContext("r"), transport=httpx.MockTransport(ok({})))
     assert client.timeout_s == 7.5
+
+
+def test_operaciones_administrativas_envian_rutas_payload_y_authorization():
+    client, calls = make_client(ok({"status": "ok"}), token="jwt-admin", request_id="rid-adm")
+    client.approve_refund("ref-1", note="verificado")
+    client.approve_refund("ref-2")
+    client.reject_refund("ref-3", reason="fuera de política")
+    client.update_user_role("usr-1", "event_owner")
+    client.update_user_status("usr-2", is_active=False)
+
+    assert calls[0].method == "POST"
+    assert calls[0].url.path == "/refunds/ref-1/approve"
+    assert json.loads(calls[0].content) == {"note": "verificado"}
+    assert calls[0].headers["Authorization"] == "Bearer jwt-admin"
+    assert calls[0].headers["X-Request-ID"] == "rid-adm"
+
+    assert calls[1].method == "POST"
+    assert calls[1].url.path == "/refunds/ref-2/approve"
+    assert json.loads(calls[1].content) == {}
+
+    assert calls[2].method == "POST"
+    assert calls[2].url.path == "/refunds/ref-3/reject"
+    assert json.loads(calls[2].content) == {"reason": "fuera de política"}
+
+    assert calls[3].method == "PATCH"
+    assert calls[3].url.path == "/admin/users/usr-1/role"
+    assert json.loads(calls[3].content) == {"role": "event_owner"}
+
+    assert calls[4].method == "PATCH"
+    assert calls[4].url.path == "/admin/users/usr-2/status"
+    assert json.loads(calls[4].content) == {"is_active": False}

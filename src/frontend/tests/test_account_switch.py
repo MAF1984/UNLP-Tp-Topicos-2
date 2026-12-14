@@ -138,9 +138,24 @@ def test_el_login_sobre_una_sesion_sin_tokens_no_intenta_revocar_nada(client, pa
     assert "Mis eventos" in _nav(_html(client.get("/")))
 
 
-def test_un_admin_que_entra_sobre_una_sesion_abierta_no_deja_ni_la_anterior_ni_la_suya(client, pages, redis_client):
+def test_un_admin_que_entra_sobre_una_sesion_abierta_reemplaza_la_anterior_y_va_al_panel_admin(
+    client, pages, redis_client
+):
     _login(client, pages, "cliente@ejemplo.com", "client", "acc-C", "ref-C")
     resp = _login(client, pages, "admin@ejemplo.com", "admin", "acc-A", "ref-A")
+    assert resp.status_code == 302
+    assert resp.headers["Location"] == "/admin"
+    assert len(_token_keys(redis_client)) == 1
+    assert [c["refresh_token"] for c in pages.calls_to("logout")] == ["ref-C"]
+    nav = _nav(_html(client.get("/")))
+    assert "Administrador" in nav and "Administración" in nav
+
+
+def test_un_rol_desconocido_que_entra_sobre_una_sesion_abierta_no_deja_ni_la_anterior_ni_la_suya(
+    client, pages, redis_client
+):
+    _login(client, pages, "cliente@ejemplo.com", "client", "acc-C", "ref-C")
+    resp = _login(client, pages, "otro@ejemplo.com", "rol_desconocido", "acc-U", "ref-U")
     assert resp.status_code == 403
     assert _token_keys(redis_client) == []
-    assert sorted(c["refresh_token"] for c in pages.calls_to("logout")) == ["ref-A", "ref-C"]
+    assert sorted(c["refresh_token"] for c in pages.calls_to("logout")) == ["ref-C", "ref-U"]

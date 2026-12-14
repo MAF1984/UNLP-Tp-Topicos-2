@@ -1,17 +1,21 @@
 """Renovación del access token con lock por sesión (spec web-session-auth)."""
 
+import os
 import threading
 import time
+from pathlib import Path
 
+import fakeredis
 import httpx
 import pytest
+import redis
 from flask import jsonify
 
 from web_app import create_app
 from web_app.deps import get_gateway
 from web_app.errors import ApiError
 from web_app.gateway_client import HttpxGatewayClient
-from web_app.session_store import SessionExpired, TokenManager, Tokens
+from web_app.session_store import RefreshLockTimeout, SessionExpired, TokenManager, Tokens
 
 SID = "sid-de-prueba"
 NUEVO = {"access_token": "acceso-NUEVO", "refresh_token": "refresco-NUEVO", "token_type": "bearer", "expires_in": 900}
@@ -269,3 +273,145 @@ def test_si_el_refresh_es_rechazado_la_web_destruye_la_sesion_y_redirige_al_logi
     assert "sesión expiró" in login.get_data(as_text=True)
     with c.session_transaction() as sess:
         assert "role" not in sess
+
+
+# --- Lock distribuido en Redis (multi-worker, ADR 015) ---
+
+
+def test_dos_instancias_independientes_en_redis_compartido_rotan_una_sola_vez(reloj):
+    """GIVEN dos workers (dos TokenManager) compartiendo Redis WHEN renuevan en paralelo THEN 1 solo refresh."""
+    server = fakeredis.FakeServer()
+    r1 = fakeredis.FakeStrictRedis(server=server)
+    r2 = fakeredis.FakeStrictRedis(server=server)
+    gw = _GatewayLento(demora=0.15)
+    mgr1 = _manager(r1, gw, reloj)
+    mgr2 = _manager(r2, gw, reloj)
+    mgr1.store(SID, Tokens("acceso-1", "refresco-1", reloj.ahora + 5))
+
+    resultados, largada = [], threading.Barrier(2)
+
+    def pedir(mgr):
+        largada.wait()
+        resultados.append(mgr.access_token(SID))
+
+    hilos = [threading.Thread(target=pedir, args=(m,)) for m in (mgr1, mgr2)]
+    [h.start() for h in hilos]
+    [h.join(5) for h in hilos]
+    assert gw.llamadas == ["refresco-1"]
+    assert resultados == ["acceso-NUEVO", "acceso-NUEVO"]
+    assert r1.get(f"byteticket:session:tokens:lock:{SID}") is None
+
+
+def test_ttl_del_lock_es_estrictamente_mayor_que_gateway_timeout(base_settings, redis_client):
+    app_default = create_app({**base_settings, "SESSION_REDIS": redis_client, "GATEWAY_TIMEOUT_S": "10"})
+    app_slow = create_app({**base_settings, "SESSION_REDIS": redis_client, "GATEWAY_TIMEOUT_S": "20"})
+    assert app_default.extensions["tokens"].lock_ttl_s > 10
+    assert app_slow.extensions["tokens"].lock_ttl_s > 20
+
+
+def test_liberacion_atomica_no_borra_un_lock_ajeno(redis_client, reloj):
+    """GIVEN un lock que expiró y fue tomado por otro worker WHEN el primero libera THEN conserva el lock ajeno."""
+    lock_key = f"byteticket:session:tokens:lock:{SID}"
+    mgr = _manager(redis_client, _GatewayLento(demora=0), reloj)
+
+    class _GatewayQueSimulaExpiracion:
+        def refresh(self, _refresh_token):
+            # Simula que el lock original expiró y otro worker adquirió el suyo con distinto token.
+            redis_client.set(lock_key, b"otro-worker-token", ex=30)
+            return NUEVO
+
+    mgr = _manager(redis_client, _GatewayQueSimulaExpiracion(), reloj)
+    mgr.store(SID, Tokens("acceso-1", "refresco-1", reloj.ahora + 5))
+    assert mgr.access_token(SID) == "acceso-NUEVO"
+    assert redis_client.get(lock_key) == b"otro-worker-token"
+
+
+def test_timeout_al_esperar_el_lock_responde_503_sin_llamar_refresh(base_settings, redis_client):
+    """GIVEN un lock retenido más allá de lock_wait_s WHEN llega otro request THEN HTTP 503 y 0 llamadas a refresh."""
+    llamadas_refresh = []
+
+    def gateway(request: httpx.Request):
+        if request.url.path == "/auth/refresh":
+            llamadas_refresh.append(request.content)
+            return httpx.Response(200, json=NUEVO)
+        return httpx.Response(200, json={"role": "client"})
+
+    app = _app_con_gateway_real(base_settings, redis_client, gateway)
+    app.extensions["tokens"].lock_wait_s = 0.15
+    sid = _sesion_con_tokens(app, expira_en=5)
+    redis_client.set(f"byteticket:session:tokens:lock:{sid}", b"worker-ocupado", ex=30)
+
+    c = app.test_client()
+    c.set_cookie("byteticket_session", sid)
+    resp = c.get("/_prueba/me")
+    assert resp.status_code == 503
+    assert resp.headers["X-Request-ID"] in resp.get_data(as_text=True)
+    assert llamadas_refresh == []
+
+
+def test_timeout_al_esperar_el_lock_lanza_excepcion_especifica(redis_client, reloj):
+    gw = _GatewayLento(demora=0)
+    mgr = TokenManager(
+        redis_client,
+        "byteticket:session:tokens:",
+        3600,
+        lambda: gw,
+        clock=reloj,
+        lock_wait_s=0.1,
+    )
+    mgr.store(SID, Tokens("acceso-1", "refresco-1", reloj.ahora + 5))
+    redis_client.set(f"byteticket:session:tokens:lock:{SID}", b"worker-ocupado", ex=30)
+    with pytest.raises(RefreshLockTimeout):
+        mgr.access_token(SID)
+    assert gw.llamadas == []
+
+
+def test_lock_distribuido_en_redis_real_serializa_dos_instancias_y_libera_atomicamente(reloj):
+    """Test de integración contra Redis real: exclusión mutua multi-instancia y liberación segura WATCH/MULTI/EXEC."""
+    host = os.environ.get("REDIS_HOST", "redis")
+    port = int(os.environ.get("REDIS_PORT", "6379"))
+    real_r1 = redis.Redis(host=host, port=port, db=1, socket_connect_timeout=1, socket_timeout=2)
+    real_r2 = redis.Redis(host=host, port=port, db=1, socket_connect_timeout=1, socket_timeout=2)
+    try:
+        real_r1.ping()
+    except redis.RedisError:
+        if os.environ.get("REQUIRE_INTEGRATION") == "1":
+            pytest.fail(f"REQUIRE_INTEGRATION=1 pero Redis real no responde en {host}:{port}")
+        pytest.skip(f"Redis real no disponible en {host}:{port}")
+
+    prefix = f"byteticket:test:lock:{time.time_ns()}:"
+    sid = "sid-real-redis"
+    lock_key = f"{prefix}lock:{sid}"
+    try:
+        gw = _GatewayLento(demora=0.15)
+        mgr1 = TokenManager(real_r1, prefix, 60, lambda: gw, clock=reloj)
+        mgr2 = TokenManager(real_r2, prefix, 60, lambda: gw, clock=reloj)
+        mgr1.store(sid, Tokens("acceso-1", "refresco-1", reloj.ahora + 5))
+
+        resultados, largada = [], threading.Barrier(2)
+
+        def pedir(mgr):
+            largada.wait()
+            resultados.append(mgr.access_token(sid))
+
+        hilos = [threading.Thread(target=pedir, args=(m,)) for m in (mgr1, mgr2)]
+        [h.start() for h in hilos]
+        [h.join(5) for h in hilos]
+        assert gw.llamadas == ["refresco-1"]
+        assert resultados == ["acceso-NUEVO", "acceso-NUEVO"]
+        assert real_r1.get(lock_key) is None
+
+        # Liberación atómica sobre Redis real no borra un lock de otro dueño
+        real_r1.set(lock_key, b"dueno-nuevo", ex=30)
+        mgr1._release_lock(lock_key, "dueno-viejo")
+        assert real_r1.get(lock_key) == b"dueno-nuevo"
+    finally:
+        real_r1.delete(f"{prefix}{sid}", lock_key)
+
+
+def test_dockerfile_configura_multiples_workers():
+    dockerfile = Path(__file__).resolve().parents[1] / "Dockerfile"
+    content = dockerfile.read_text(encoding="utf-8")
+    assert "--workers 1" not in content
+    assert '"--workers", "1"' not in content
+    assert "WEB_WORKERS:-2" in content

@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 from flask import Blueprint, current_app, flash, g, redirect, render_template, request, session, url_for
 
 from web_app.access import expire_session_response
+from web_app.csrf import rotate_csrf_token
 from web_app.deps import get_gateway
 from web_app.errors import ApiError, friendly_message
 from web_app.session_store import SessionExpired, Tokens, current_sid, current_user
@@ -14,9 +15,10 @@ bp = Blueprint("auth", __name__)
 logger = logging.getLogger(__name__)
 
 REGISTRATION_ROLES = ("client", "event_owner")
-SUPPORTED_ROLES = frozenset(REGISTRATION_ROLES)
-ROLE_LABELS = {"client": "Cliente", "event_owner": "Organizador"}
+SUPPORTED_ROLES = frozenset({"client", "event_owner", "admin"})
+ROLE_LABELS = {"client": "Cliente", "event_owner": "Organizador", "admin": "Administrador"}
 HOME = "/"
+ADMIN_HOME = "/admin"
 _FORM_ERROR_STATUSES = frozenset({401, 403, 409, 422, 429})
 
 
@@ -56,7 +58,7 @@ def register():
     email = request.form.get("email", "").strip()
     password = request.form.get("password", "")
     role = request.form.get("role", "")
-    if role not in SUPPORTED_ROLES:
+    if role not in REGISTRATION_ROLES:
         return _register_page(email, "client", "Elegí un tipo de cuenta válido.", 422)
     try:
         get_gateway().register(email, password, role)
@@ -118,12 +120,14 @@ def login():
     if profile.get("role") not in SUPPORTED_ROLES:
         _revoke_quietly(gateway, tokens.refresh_token)
         _discard_session(sid)
-        return _login_page(email, next_url, "El rol admin no está soportado en esta demo de ByteTicket.", 403)
+        return _login_page(email, next_url, "El rol de tu cuenta no está soportado en ByteTicket.", 403)
 
     session.pop("pending", None)
     session["role"] = profile["role"]
     session["email"] = profile.get("email", email)
-    return redirect(next_url or HOME)
+    rotate_csrf_token()
+    default_dest = ADMIN_HOME if profile["role"] == "admin" else HOME
+    return redirect(next_url or default_dest)
 
 
 def _close_previous_session(gateway) -> None:

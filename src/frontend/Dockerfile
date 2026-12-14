@@ -22,8 +22,9 @@ ENV SERVICE_NAME=web
 
 EXPOSE 8080
 
-# Un solo worker, a propósito (design 04-web, decisión 3): el lock que serializa el refresh del access token es un
-# threading.Lock en memoria y solo protege a los hilos de un mismo proceso. Con varios workers dos requests de la
-# misma sesión podrían rotar el refresh token a la vez, y su reutilización revoca toda la familia (ADR 010).
-# Mover la sesión a Redis resuelve el almacenamiento, no ese lock. Varios workers exigen un lock distribuido (E3).
-CMD ["gunicorn", "--workers", "1", "--threads", "4", "--bind", "0.0.0.0:8080", "web_app:create_app()"]
+ENV WEB_WORKERS=2
+
+# Múltiples workers Gunicorn (ADR 015): el lock de renovación del access token es distribuido en Redis
+# (SET NX EX + liberación atómica WATCH/MULTI/EXEC), garantizando una sola rotación del refresh token
+# por sesión incluso entre procesos distintos.
+CMD ["sh", "-c", "exec gunicorn --workers \"${WEB_WORKERS:-2}\" --threads 4 --bind 0.0.0.0:8080 \"web_app:create_app()\""]

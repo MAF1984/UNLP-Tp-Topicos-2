@@ -19,6 +19,7 @@
 {% if event.status == "DRAFT" %}
 <h3>Agregar una sección</h3>
 <form method="post" action="{{ url_for('owner.add_section', event_id=event.id) }}">
+  {{ csrf_input() }}
   <label>Nombre
     <input type="text" name="name" value="{{ form.get('name', '') }}" maxlength="120" required>
   </label>
@@ -42,6 +43,7 @@
 </form>
 
 <form method="post" action="{{ url_for('owner.publish_event', event_id=event.id) }}">
+  {{ csrf_input() }}
   <button type="submit">Publicar evento</button>
 </form>
 {% elif event.status == "PUBLISHED" %}

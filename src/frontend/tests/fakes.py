@@ -86,6 +86,18 @@ class FakeGateway(GatewayPort):
             return {"items": [], "total": 0, "page": page, "page_size": page_size}
         return self._call("list_refunds", status=status, page=page, page_size=page_size)
 
+    def approve_refund(self, refund_id, note=None):
+        return self._call("approve_refund", refund_id=refund_id, note=note)
+
+    def reject_refund(self, refund_id, reason):
+        return self._call("reject_refund", refund_id=refund_id, reason=reason)
+
+    def update_user_role(self, user_id, role):
+        return self._call("update_user_role", user_id=user_id, role=role)
+
+    def update_user_status(self, user_id, is_active):
+        return self._call("update_user_status", user_id=user_id, is_active=is_active)
+
     def get_recommendations(self, q=None, limit=5):
         if "get_recommendations" not in self.responses:
             return {"items": [], "personalized": False, "degraded": False, "strategy": "popularity"}

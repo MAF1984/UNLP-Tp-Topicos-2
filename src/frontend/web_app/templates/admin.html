@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% block title %}Administración · {% endblock %}
+{% block content %}
+<h1>Panel de administración</h1>
+
+<section aria-label="Gestión de devoluciones">
+  <h2>Devoluciones ({{ total }})</h2>
+  <form method="get" action="{{ url_for('admin.panel') }}">
+    <label for="refund-status-filter">Estado
+      <select id="refund-status-filter" name="status">
+        {% for value, label in status_options %}
+        <option value="{{ value }}"{% if status_filter == value %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    {% if selected_user_id %}
+    <input type="hidden" name="user_id" value="{{ selected_user_id }}">
+    {% endif %}
+    <button type="submit">Filtrar</button>
+  </form>
+
+  {% if refunds %}
+  <table>
+    <caption>Solicitudes de devolución</caption>
+    <thead>
+      <tr>
+        <th scope="col">Devolución / Orden</th>
+        <th scope="col">Usuario</th>
+        <th scope="col">Estado</th>
+        <th scope="col">Motivo</th>
+        <th scope="col">Acciones</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in refunds %}
+      <tr>
+        <td>
+          <code>{{ item.refund_id }}</code><br>
+          <small>Orden: <code>{{ item.order_id }}</code></small>
+        </td>
+        <td>
+          {% if item.user_id %}
+          <code>{{ item.user_id }}</code><br>
+          <a href="{{ url_for('admin.panel', user_id=item.user_id) }}#usuarios">Gestionar usuario</a>
+          {% else %}
+          <small>—</small>
+          {% endif %}
+        </td>
+        <td>
+          <strong>{{ item.status }}</strong><br>
+          <small>{{ item.created_at | utc }}</small>
+        </td>
+        <td>{{ item.reason or "Sin motivo indicado" }}</td>
+        <td>
+          {% if item.status == "REQUESTED" %}
+          <form method="post" action="{{ url_for('admin.approve_refund', refund_id=item.refund_id) }}">
+            {{ csrf_input() }}
+            <label for="approve-note-{{ item.refund_id }}">Nota (opcional)
+              <input id="approve-note-{{ item.refund_id }}" type="text" name="note" maxlength="500" placeholder="Nota opcional">
+            </label>
+            <button type="submit">Aprobar</button>
+          </form>
+          <form method="post" action="{{ url_for('admin.reject_refund', refund_id=item.refund_id) }}">
+            {{ csrf_input() }}
+            <label for="reject-reason-{{ item.refund_id }}">Motivo del rechazo
+              <input id="reject-reason-{{ item.refund_id }}" type="text" name="reason" maxlength="500" placeholder="Motivo del rechazo" required>
+            </label>
+            <button type="submit" class="secondary">Rechazar</button>
+          </form>
+          {% elif item.decision_note %}
+          <small>Nota: {{ item.decision_note }}</small>
+          {% else %}
+          <small>Procesada</small>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>No hay devoluciones para el filtro seleccionado.</p>
+  {% endif %}
+
+  <nav aria-label="Paginación de devoluciones">
+    {% if prev_url %}<a href="{{ prev_url }}">Anterior</a>{% endif %}
+    {% if next_url %}<a href="{{ next_url }}">Siguiente</a>{% endif %}
+  </nav>
+</section>
+
+<section id="usuarios" aria-label="Gestión de usuarios">
+  <h2>Gestión de usuarios</h2>
+  <article>
+    <h3>Cambiar rol</h3>
+    <form method="post" action="{{ url_for('admin.update_user_role') }}">
+      {{ csrf_input() }}
+      <label>UUID de usuario
+        <input type="text" name="user_id" value="{{ selected_user_id }}" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" required>
+      </label>
+      <label>Nuevo rol
+        <select name="role">
+          {% for value, label in managed_roles %}
+          <option value="{{ value }}">{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <button type="submit">Actualizar rol</button>
+    </form>
+  </article>
+
+  <article>
+    <h3>Habilitar o deshabilitar usuario</h3>
+    <form method="post" action="{{ url_for('admin.update_user_status') }}">
+      {{ csrf_input() }}
+      <label>UUID de usuario
+        <input type="text" name="user_id" value="{{ selected_user_id }}" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" required>
+      </label>
+      <label>Estado de cuenta
+        <select name="is_active">
+          <option value="true">Habilitado</option>
+          <option value="false">Deshabilitado</option>
+        </select>
+      </label>
+      <button type="submit">Actualizar estado</button>
+    </form>
+  </article>
+</section>
+{% endblock %}

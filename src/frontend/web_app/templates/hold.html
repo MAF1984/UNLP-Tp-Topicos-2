@@ -6,20 +6,23 @@
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
 <p>Tiempo restante: <strong><time id="countdown" data-until="{{ hold.held_until }}" data-remaining="{{ remaining }}">{{ remaining | countdown }}</time></strong></p>
 <table>
-  <thead><tr><th>Entrada</th><th>Importe</th></tr></thead>
+  <caption>Resumen de tu reserva</caption>
+  <thead><tr><th scope="col">Entrada</th><th scope="col">Importe</th></tr></thead>
   <tbody>
     {% for line in hold.lines %}
     <tr><td>{{ line.label }} × {{ line.quantity }}</td><td>{{ (line.unit_price_cents * line.quantity) | money(hold.currency) }}</td></tr>
     {% endfor %}
   </tbody>
-  <tfoot><tr><th>Total estimado</th><th>{{ hold.total_cents | money(hold.currency) }}</th></tr></tfoot>
+  <tfoot><tr><th scope="row">Total estimado</th><td><strong>{{ hold.total_cents | money(hold.currency) }}</strong></td></tr></tfoot>
 </table>
 <div data-hold-action>
   <form method="post" action="{{ url_for('purchase.confirm_hold') }}">
+    {{ csrf_input() }}
     <input type="hidden" name="idempotency_key" value="{{ idempotency_key }}">
     <button type="submit">Confirmar compra</button>
   </form>
   <form method="post" action="{{ url_for('purchase.release_hold') }}">
+    {{ csrf_input() }}
     <button type="submit" class="secondary">Liberar reserva</button>
   </form>
 </div>

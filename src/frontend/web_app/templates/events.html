@@ -26,12 +26,14 @@
   <details>
     <summary>Preferencias de recomendaciones</summary>
     <form method="post" action="{{ url_for('events.toggle_recommendation_preferences') }}">
+      {{ csrf_input() }}
       <input type="hidden" name="personalization_enabled" value="{{ 'false' if personalization_enabled is not false else 'true' }}">
       <button type="submit" class="secondary outline">
         {{ 'Desactivar personalización' if personalization_enabled is not false else 'Activar personalización' }}
       </button>
     </form>
     <form method="post" action="{{ url_for('events.clear_recommendation_history') }}">
+      {{ csrf_input() }}
       <button type="submit" class="secondary outline">Borrar historial de recomendaciones</button>
     </form>
   </details>
