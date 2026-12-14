@@ -43,7 +43,7 @@ Cada nueva funcionalidad, ajuste de infraestructura o etapa se gestiona como un 
 Toda contribución parte desde `Development` bajo la convención:
 * `E{Número de Etapa}-feature/<nombre-descriptivo>` (ej. `E1-feature/01-auth-gateway`, `E1-feature/03-ticketing-checkout`, `E1-feature/04-web`).
 * `E{Número de Etapa}-fix/<nombre-descriptivo>` para correcciones de bugs o remediaciones de código.
-* `docs/<nombre-descriptivo>` para contribuciones exclusivas de documentación, bitácora, ADRs o relevamientos (*Lane Docs / ADR*).
+* `E{Número de Etapa}-docs/<nombre-descriptivo>` o `docs/<nombre-descriptivo>` para contribuciones exclusivas de documentación, bitácora, ADRs, archivo OpenSpec o relevamientos (*Lane Docs / ADR*).
 
 ### Sistema de Carriles (Lanes)
 
@@ -81,9 +81,9 @@ Para mergear a `Development`, se deben satisfacer todos los Quality Gates automa
 1. **Target:** Siempre apuntar a `Development` (y de `Development` a `main` solo para cortes de entrega).
 2. **Integración Continua (`Run Tests`):**
    * **Linters y Arquitectura:** `ruff check .` y `lint-imports` (verifica contratos de Arquitectura Hexagonal y aislamiento entre servicios y frontend).
-   * **Contratos API:** Validación con `openapi-spec-validator` de `docs/api/identity.openapi.yaml`, `docs/api/catalog.openapi.yaml`, `docs/api/ticketing.openapi.yaml` y `docs/api/payments.openapi.yaml`.
-   * **Tests y Cobertura:** `pytest --cov=src/backend --cov-report=xml` contra servicios reales (PostgreSQL 16, Redis 7, RabbitMQ 3) + suite del frontend (`src/frontend`).
-3. **Análisis Estático y Calidad (`SonarCloud Analysis`):** Escaneo con el reporte unificado `coverage.xml` exigiendo superar el Quality Gate (cobertura sobre código nuevo ≥ 80%, duplicación ≤ 3%, sin vulnerabilidades críticas).
+   * **Contratos API:** Validación con `openapi-spec-validator` de los 6 contratos (`identity.openapi.yaml`, `catalog.openapi.yaml`, `ticketing.openapi.yaml`, `payments.openapi.yaml`, `recommendation.openapi.yaml` y `waiting-room.openapi.yaml`).
+   * **Tests y Cobertura:** `pytest --cov=src/backend --cov-report=xml` contra servicios reales (PostgreSQL 16, Redis 7 ×3, RabbitMQ 3) + suite del frontend (`src/frontend/tests` con `coverage-frontend.xml`).
+3. **Análisis Estático y Calidad (`SonarCloud Analysis`):** Escaneo con ambos reportes (`coverage.xml` y `coverage-frontend.xml`) exigiendo superar el Quality Gate (cobertura sobre código nuevo ≥ 80%, duplicación ≤ 3%, sin vulnerabilidades críticas).
 4. **Revisiones Requeridas:**
    * **Revisión automática por IA (`Gemini PR Review`):** Ejecutada por `scripts/ci/gemini_pr_review.py` sobre el *diff* filtrado de `src/`.
    * **Revisión humana cruzada:** Aprobación obligatoria de un par del equipo verificando comprensión del *diff* y alineación con los ADRs.
@@ -96,8 +96,8 @@ Para garantizar la reproducibilidad entre Windows, Linux y macOS:
 * **Prohibido instalar dependencias de desarrollo localmente con pip global.**
 * Toda la ejecución y pruebas se orquestan mediante **Docker Compose**:
   ```bash
-  # Levantar el entorno completo y esperar a que esté sano (Windows: scripts\setup.bat)
-  bash scripts/setup.sh
+  # Levantar el entorno completo, esperar a que esté sano y cargar 40 eventos de demo (usar --no-seed para omitir)
+  bash scripts/setup.sh          # Windows: scripts\setup.bat
 
   # Ver estado de los contenedores
   docker compose ps

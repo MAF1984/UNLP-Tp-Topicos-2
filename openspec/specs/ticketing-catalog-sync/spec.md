@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change 06-catalog-ticketing-relay. Update Purpose after archive.
+Proyección local idempotente del catálogo y sus secciones en el esquema `ticketing` mediante consumo de la cola quorum `ticketing.catalog-events` (`catalog.event.#`, `catalog.section.#`) con capa anticorrupción, reintentos y DLQ.
 
 ## Requirements
 
