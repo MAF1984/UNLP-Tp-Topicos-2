@@ -41,7 +41,7 @@ La web SHALL autenticar con `POST /auth/login`, guardar el par de tokens y el ro
 - **THEN** la web muestra que la cuenta está bloqueada temporalmente e indica los segundos de espera
 
 ### Requirement: Renovación del access token con lock por sesión
-La web SHALL renovar el access token con `POST /auth/refresh` antes de que venza (margen de 30 segundos) o cuando esté vencido, serializando la renovación con un lock por sesión y releyendo la sesión dentro del lock, de modo que dos requests simultáneos de una misma sesión provoquen una sola rotación del refresh token.
+La web SHALL renovar el access token con `POST /auth/refresh` antes de que venza (margen de 30 segundos) o cuando esté vencido, serializando la renovación con un lock distribuido en Redis por sesión y releyendo la sesión dentro del lock, de modo que dos requests simultáneos de una misma sesión (incluso atendidos por distintos workers) provoquen una sola rotación del refresh token.
 
 #### Scenario: Dos requests concurrentes con el token vencido
 - **GIVEN** una sesión con el access token vencido
@@ -74,17 +74,22 @@ La web SHALL mostrar el formulario de login aunque haya una sesión abierta, ind
 - **THEN** la web muestra el error y la sesión del cliente sigue abierta
 
 ### Requirement: Navegación según el rol
-La web SHALL mostrar en el encabezado el email y el tipo de la cuenta activa y solo los enlaces de su rol: un cliente ve "Mi reserva" y "Mis tickets"; un organizador ve "Mis eventos" y "Nuevo evento".
+La web SHALL mostrar en el encabezado el email y el tipo de la cuenta activa y solo los enlaces de su rol: un cliente ve "Mi reserva" y "Mis tickets"; un organizador ve "Mis eventos" y "Nuevo evento"; y un administrador ve el tipo "Administrador" y el enlace "Administración".
 
 #### Scenario: Navegación del organizador
 - **GIVEN** un usuario que inició sesión como `event_owner`
 - **WHEN** abre el inicio
-- **THEN** el encabezado muestra su email con el tipo "Organizador" y los enlaces "Mis eventos" y "Nuevo evento", y no muestra "Mi reserva" ni "Mis tickets"
+- **THEN** el encabezado muestra su email con el tipo "Organizador" y los enlaces "Mis eventos" y "Nuevo evento", y no muestra "Mi reserva", "Mis tickets" ni "Administración"
 
 #### Scenario: Navegación del cliente
 - **GIVEN** un usuario que inició sesión como `client`
 - **WHEN** abre el inicio
-- **THEN** el encabezado muestra su email con el tipo "Cliente" y los enlaces "Mi reserva" y "Mis tickets", y no muestra los del organizador
+- **THEN** el encabezado muestra su email con el tipo "Cliente" y los enlaces "Mi reserva" y "Mis tickets", y no muestra los del organizador ni "Administración"
+
+#### Scenario: Navegación del administrador
+- **GIVEN** un usuario que inició sesión como `admin`
+- **WHEN** abre el inicio
+- **THEN** el encabezado muestra su email con el tipo "Administrador" y el enlace "Administración", y no muestra los enlaces de compra ni de organizador
 
 ### Requirement: Cierre de sesión
 La web SHALL cerrar la sesión llamando a `POST /auth/logout` del Gateway con el refresh token y SHALL destruir la sesión de servidor aunque esa llamada falle.
@@ -100,11 +105,11 @@ La web SHALL cerrar la sesión llamando a `POST /auth/logout` del Gateway con el
 - **THEN** la sesión de servidor se destruye igualmente y el usuario ve el listado público sin sesión
 
 ### Requirement: Acceso por rol en la web
-La web SHALL redirigir al login a quien acceda sin sesión a una página protegida, SHALL mostrar un 403 propio al acceder a una página de otro rol y, para un usuario `admin`, SHALL informar que el rol no está soportado en esta demo sin crear sesión.
+La web SHALL redirigir al login a quien acceda sin sesión a una página protegida, SHALL mostrar un 403 propio al acceder a una página de otro rol y SHALL permitir el inicio de sesión del rol `admin` redirigiendo al panel `/admin` por defecto.
 
 #### Scenario: Página protegida sin sesión
 - **GIVEN** un visitante sin sesión
-- **WHEN** abre la página de sus tickets
+- **WHEN** abre la página de sus tickets o `/admin`
 - **THEN** la web redirige al login
 
 #### Scenario: Cliente accede al panel de owner
@@ -112,8 +117,12 @@ La web SHALL redirigir al login a quien acceda sin sesión a una página protegi
 - **WHEN** abre el panel de eventos del owner
 - **THEN** la web responde 403 con un mensaje claro
 
+#### Scenario: Cliente u organizador accede al panel admin
+- **GIVEN** un usuario con rol `client` o `event_owner`
+- **WHEN** abre `/admin`
+- **THEN** la web responde 403 con un mensaje claro
+
 #### Scenario: Login de un admin
 - **GIVEN** credenciales válidas de un usuario `admin`
 - **WHEN** envía el formulario de login
-- **THEN** la web informa que el rol admin no está soportado en esta demo
-- **AND** no queda ninguna sesión creada
+- **THEN** la web crea la sesión con rol `admin` sin exponer tokens al navegador y redirige a `/admin`

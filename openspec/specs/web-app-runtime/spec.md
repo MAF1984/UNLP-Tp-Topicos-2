@@ -7,7 +7,7 @@ Define el comportamiento operativo de la web demo ByteTicket: cómo se levanta j
 ## Requirements
 
 ### Requirement: Servicio web en el entorno Docker
-La plataforma SHALL levantar la web (ByteTicket) como servicio `web` de `docker compose`, publicada en un puerto del host configurable, con la URL del Gateway, la clave de sesión y la URL de Redis tomadas del entorno, y SHALL negarse a arrancar si falta la clave de sesión.
+La plataforma SHALL levantar la web (ByteTicket) como servicio `web` de `docker compose`, publicada en un puerto del host configurable, con la URL del Gateway, la clave de sesión y la URL de Redis tomadas del entorno, ejecutando Gunicorn con múltiples workers (`--workers` ≥ 2 por defecto, configurable mediante `WEB_WORKERS`), y SHALL negarse a arrancar si falta la clave de sesión.
 
 #### Scenario: Arranque con Compose
 - **GIVEN** el stack levantado con `docker compose up -d`
@@ -18,6 +18,11 @@ La plataforma SHALL levantar la web (ByteTicket) como servicio `web` de `docker 
 - **GIVEN** la variable de la clave de sesión sin definir
 - **WHEN** se intenta arrancar la web
 - **THEN** el proceso termina con un error que indica la variable faltante
+
+#### Scenario: Ejecución con múltiples workers
+- **GIVEN** la imagen Docker del servicio `web` construida con su `Dockerfile` por defecto
+- **WHEN** el contenedor arranca sin sobrescribir `WEB_WORKERS`
+- **THEN** el servidor WSGI se ejecuta con al menos 2 procesos worker compartiendo la sesión y el lock de renovación en Redis
 
 ### Requirement: Sesiones en Redis con base y prefijo propios
 La web SHALL guardar las sesiones en el Redis de Compose usando una base y un prefijo de claves propios, de modo que no colisionen con otros usos, y SHALL responder 503 con un mensaje de sesión no disponible (sin error 500 ni traza) cuando Redis no responda.
