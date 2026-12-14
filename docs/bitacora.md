@@ -1,4 +1,4 @@
-# 📓 Bitácora de Proyecto — ByteTicket (Etapas I y II)
+# 📓 Bitácora de Proyecto — ByteTicket (Etapas I, II y III)
 
 > **Proyecto:** ByteTicket — Plataforma de Venta de Tickets para Eventos  
 > **Carrera:** Maestría y Especialización en Ingeniería de Software (UNLP)  
@@ -12,7 +12,7 @@
 
 ## 1. Propósito de esta Bitácora
 
-Este documento registra de manera cronológica y trazable las decisiones metodológicas, arquitectónicas, de infraestructura y de ingeniería tomadas durante el desarrollo de **ByteTicket** (**Etapa I — Core del Negocio** y **Etapa II — Observabilidad, Caché e Inteligencia**). Combina el registro vivo mantenido durante el desarrollo con la evidencia verificable en el repositorio (ADRs, *changes* archivados de OpenSpec, Pull Requests, contratos OpenAPI y análisis estático en SonarCloud).
+Este documento registra de manera cronológica y trazable las decisiones metodológicas, arquitectónicas, de infraestructura y de ingeniería tomadas durante el desarrollo de **ByteTicket** (**Etapa I — Core del Negocio**, **Etapa II — Observabilidad, Caché e Inteligencia** y **Etapa III — Escalabilidad, Resiliencia y Cierre**). Combina el registro vivo mantenido durante el desarrollo con la evidencia verificable en el repositorio (ADRs, *changes* archivados de OpenSpec, Pull Requests, contratos OpenAPI y análisis estático en SonarCloud).
 
 ---
 
