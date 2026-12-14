@@ -1,25 +1,27 @@
 <div id="order-status"{% if poll %} hx-get="{{ status_url }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
 {% if error %}
-  <p role="alert">{{ error }}</p>
-  <button hx-get="{{ status_url }}" hx-target="#order-status" hx-swap="outerHTML">Reintentar</button>
+  <p role="alert" class="alert-error">{{ error }}</p>
+  <button type="button" class="outline" hx-get="{{ status_url }}" hx-target="#order-status" hx-swap="outerHTML">Reintentar</button>
 {% elif order.status == "PENDING_PAYMENT" %}
   {% if poll %}
   <p aria-busy="true">Pago en proceso…</p>
   {% else %}
-  <p>El pago sigue en proceso. Podés actualizar el estado en unos instantes.</p>
-  <button hx-get="{{ status_url }}" hx-target="#order-status" hx-swap="outerHTML">
+  <p class="muted">El pago sigue en proceso. Podés actualizar el estado en unos instantes.</p>
+  <button type="button" class="outline" hx-get="{{ status_url }}" hx-target="#order-status" hx-swap="outerHTML">
     Actualizar
   </button>
   {% endif %}
 {% elif order.status == "PAID" %}
-  <h2>Compra confirmada</h2>
-  <p>Total: {{ order.total_minor | money(order.currency) }}</p>
-  <ul>{% for ticket in tickets %}<li>{{ ticket }}</li>{% endfor %}</ul>
-  <p><a href="{{ url_for('purchase.my_tickets') }}">Ver mis tickets</a></p>
+  <div class="admitted-box">
+    <h2>Compra confirmada</h2>
+    <p>Total: <strong>{{ order.total_minor | money(order.currency) }}</strong></p>
+    <ul>{% for ticket in tickets %}<li>{{ ticket }}</li>{% endfor %}</ul>
+    <p><a role="button" href="{{ url_for('purchase.my_tickets') }}">Ver mis tickets</a></p>
+  </div>
 {% elif message %}
-  <p role="alert">{{ message }}</p>
-  {% if event_url %}<p><a href="{{ event_url }}">Volver al evento</a></p>{% endif %}
+  <p role="alert" class="alert-error">{{ message }}</p>
+  {% if event_url %}<p><a role="button" class="outline" href="{{ event_url }}">Volver al evento</a></p>{% endif %}
 {% else %}
-  <p>Estado de la orden: {{ order.status }}</p>
+  <p>Estado de la orden: <span class="badge badge-neutral">{{ order.status }}</span></p>
 {% endif %}
 </div>

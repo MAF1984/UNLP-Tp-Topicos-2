@@ -106,7 +106,10 @@ def init_observability(app: Flask) -> None:
 
         response.headers["X-Request-ID"] = request_id
         response.headers["traceparent"] = traceparent
-        response.headers["Cache-Control"] = "no-store"
+        if request.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "public, max-age=3600"
+        else:
+            response.headers["Cache-Control"] = "no-store"
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         response.headers.setdefault("X-Frame-Options", "DENY")

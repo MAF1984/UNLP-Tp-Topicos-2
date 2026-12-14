@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,12 +9,13 @@
       openssl dgst -sha384 -binary <archivo> | openssl base64 -A -#}
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2.1.1/css/pico.min.css"
         integrity="sha384-L1dWfspMTHU/ApYnFiMz2QID/PlP1xCW9visvBdbEkOLkSSWsP6ZJWhPw6apiXxU" crossorigin="anonymous">
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
   <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.11/dist/htmx.min.js"
           integrity="sha384-2OatzQy1H+Zd/IIrjr1TcuDGqLXeHhbooAyJY1KdQMKnr4LZ22k31GBLdYKHmVjg" crossorigin="anonymous" defer></script>
 </head>
 {% set _hx_csrf = csrf_header_token() %}
 <body{% if _hx_csrf %} hx-headers='{"X-CSRF-Token": "{{ _hx_csrf }}"}'{% endif %}>
-  <div class="container">
+  <div class="site-shell">
   <header>
     <a href="/">ByteTicket</a>
     <nav>
@@ -30,8 +31,8 @@
       {% if current_user.role == "admin" %}
       <a href="{{ url_for('admin.panel') }}">Administración</a>
       {% endif %}
-      <span>{{ current_user.email }} ({{ role_labels.get(current_user.role, current_user.role) }})</span>
-      <form method="post" action="{{ url_for('auth.logout') }}" style="display:inline">{{ csrf_input() }}<button type="submit">Salir</button></form>
+      <span class="user-pill">{{ current_user.email }} ({{ role_labels.get(current_user.role, current_user.role) }})</span>
+      <form class="logout-form" method="post" action="{{ url_for('auth.logout') }}">{{ csrf_input() }}<button type="submit" class="outline secondary">Salir</button></form>
       {% else %}
       <a href="{{ url_for('auth.login') }}">Ingresar</a>
       <a href="{{ url_for('auth.register_form') }}">Registrarse</a>
@@ -41,7 +42,7 @@
   <main>
     {% with mensajes = get_flashed_messages(with_categories=true) %}
     {% for categoria, mensaje in mensajes %}
-    <p role="status" class="{{ categoria }}">{{ mensaje }}</p>
+    <p role="status" class="flash-msg {{ categoria }}">{{ mensaje }}</p>
     {% endfor %}
     {% endwith %}
     {% block content %}{% endblock %}

@@ -1,57 +1,102 @@
 {% extends "base.html" %}
 {% block title %}{{ event.title }} · {% endblock %}
 {% block content %}
-<h1>{{ event.title }} {% if status_label %}<small>({{ status_label }})</small>{% endif %}</h1>
-<p>{{ event.description }}</p>
-<ul>
-  <li><strong>Cuándo:</strong> {{ event.starts_at | utc }} a {{ event.ends_at | utc }}</li>
-  <li><strong>Dónde:</strong> {{ event.venue.name }}, {{ event.venue.address }}, {{ event.venue.city }}</li>
-  <li><strong>Categoría:</strong> {{ event.category }}</li>
-  {% if event.participants %}
-  <li><strong>Participantes:</strong>
-    {% for p in event.participants %}{{ p.name }} ({{ p.role }}){% if not loop.last %}, {% endif %}{% endfor %}
-  </li>
-  {% endif %}
-</ul>
-
-<h2>Entradas</h2>
-<p><small>La disponibilidad se confirma al retener las entradas.</small></p>
-{% if error %}<p role="alert">{{ error }}</p>{% endif %}
-{% if can_buy %}
-<form method="post" action="{{ url_for('purchase.create_hold', event_id=event.id) }}">
-  {{ csrf_input() }}
-  <input type="hidden" name="idempotency_key" value="{{ idempotency_key }}">
-{% endif %}
-{% for section in sections %}
-<article>
-  <h3>{{ section.name }}</h3>
-  <p>{{ section.price_cents | money(section.currency) }} · {% if section.section_type == "NUMBERED" %}Asientos numerados{% else %}Capacidad: {{ section.capacity }}{% endif %}</p>
-  {% if section.section_type == "NUMBERED" %}
-  {% for row in section.rows %}
-  <div data-row="{{ row.label }}">
-    <strong>Fila {{ row.label }}</strong>
-    {% for seat in row.seats %}
-    {% if can_buy %}
-    <label><input type="checkbox" name="seat" value="{{ seat.id }}"{% if seat.id in selected_seats %} checked{% endif %}><span data-seat="{{ seat.label }}">{{ seat.label }}</span></label>
-    {% else %}
-    <span data-seat="{{ seat.label }}">{{ seat.label }}</span>
-    {% endif %}
-    {% endfor %}
+<section class="event-hero">
+  <div class="card-badges">
+    <span class="badge badge-primary">{{ event.category }}</span>
+    <span class="badge badge-neutral">{{ event.venue.city }}</span>
+    {% if status_label %}<span class="badge badge-warning">{{ status_label }}</span>{% endif %}
+    {% if requires_queue %}<span class="badge badge-warning">Sala de espera</span>{% endif %}
   </div>
-  {% endfor %}
-  {% elif can_buy %}
-  <label>Cantidad (máximo {{ section.max_per_order }})
-    <input type="number" name="zone_{{ section.id }}" value="{{ quantities.get(section.id, 0) }}" min="0" max="{{ section.max_per_order }}">
-  </label>
+  <h1>{{ event.title }} {% if status_label %}<small>({{ status_label }})</small>{% endif %}</h1>
+  <p class="hero-subtitle">{{ event.description }}</p>
+  <ul class="meta-list">
+    <li><strong>Cuándo:</strong> {{ event.starts_at | utc }} a {{ event.ends_at | utc }}</li>
+    <li><strong>Dónde:</strong> {{ event.venue.name }}, {{ event.venue.address }}, {{ event.venue.city }}</li>
+    <li><strong>Categoría:</strong> {{ event.category }}</li>
+    {% if event.participants %}
+    <li><strong>Participantes:</strong>
+      {% for p in event.participants %}{{ p.name }} ({{ p.role }}){% if not loop.last %}, {% endif %}{% endfor %}
+    </li>
+    {% endif %}
+  </ul>
+</section>
+
+{% if requires_queue and can_buy %}
+<section class="queue-banner" aria-label="Sala de espera virtual">
+  {% if has_admission %}
+  <p><strong>Tenés acceso habilitado desde la sala de espera.</strong> Elegí tus entradas y retenelas antes de que venza tu turno.</p>
+  {% else %}
+  <p><strong>Este evento utiliza sala de espera virtual.</strong> Ingresá a la cola para obtener tu turno de compra.</p>
+  <a role="button" href="{{ url_for('waiting_room.enter', event_id=event.id) }}">Entrar a la sala de espera</a>
   {% endif %}
-</article>
-{% else %}
-<p>Este evento todavía no tiene secciones.</p>
-{% endfor %}
-{% if can_buy %}
-  <button type="submit">Retener entradas</button>
-</form>
-{% elif not user %}
-<p><a role="button" href="{{ url_for('auth.login', next=url_for('events.detail', event_id=event.id)) }}">Ingresá para comprar</a></p>
+</section>
 {% endif %}
+
+<section class="panel-card" aria-label="Selección de entradas">
+  <h2>Entradas</h2>
+  <p class="muted"><small>La disponibilidad se confirma al retener las entradas.</small></p>
+  {% if has_availability %}
+  <div class="seat-legend" aria-label="Leyenda del mapa">
+    <span class="legend-item"><span class="seat-dot seat-dot-free" aria-hidden="true"></span> Libre</span>
+    <span class="legend-item"><span class="seat-dot seat-dot-selected" aria-hidden="true"></span> Seleccionado</span>
+    <span class="legend-item"><span class="seat-dot seat-dot-taken" aria-hidden="true"></span> Ocupado</span>
+  </div>
+  {% endif %}
+  {% if error %}<p role="alert" class="alert-error">{{ error }}</p>{% endif %}
+  {% if can_buy %}
+  <form method="post" action="{{ url_for('purchase.create_hold', event_id=event.id) }}">
+    {{ csrf_input() }}
+    <input type="hidden" name="idempotency_key" value="{{ idempotency_key }}">
+  {% endif %}
+  {% for section in sections %}
+  <article class="section-box">
+    <div class="section-header">
+      <h3>{{ section.name }}</h3>
+      <strong class="price-tag">{{ section.price_cents | money(section.currency) }}</strong>
+    </div>
+    <p class="muted">
+      {% if section.section_type == "NUMBERED" %}
+      Asientos numerados{% if section.available is not none %} · {{ section.available }} / {{ section.capacity }} libres{% endif %}
+      {% else %}
+      Capacidad: {{ section.capacity }}{% if section.available is not none %} · Cupo real: <strong>{{ section.available }} / {{ section.capacity }}</strong>{% if section.available == 0 %} <span class="badge badge-danger">Agotada</span>{% endif %}{% endif %}
+      {% endif %}
+    </p>
+    {% if section.section_type == "NUMBERED" %}
+    <div class="stage-bar" aria-hidden="true">ESCENARIO</div>
+    <div class="seat-map">
+      {% for row in section.rows %}
+      <div class="seat-row" data-row="{{ row.label }}">
+        <strong class="row-label">Fila {{ row.label }}</strong>
+        <div class="seat-pills">
+          {% for seat in row.seats %}
+          {% if can_buy %}
+          <label class="seat-pill{% if seat.unavailable %} seat-taken{% endif %}"{% if seat.unavailable %} data-unavailable="true"{% endif %}>
+            <input type="checkbox" name="seat" value="{{ seat.id }}"{% if seat.unavailable %} disabled{% elif seat.id in selected_seats %} checked{% endif %}>
+            <span data-seat="{{ seat.label }}">{{ seat.label }}</span>
+          </label>
+          {% else %}
+          <span class="seat-pill seat-readonly{% if seat.unavailable %} seat-taken{% endif %}" data-seat="{{ seat.label }}"{% if seat.unavailable %} data-unavailable="true"{% endif %}>{{ seat.label }}</span>
+          {% endif %}
+          {% endfor %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% elif can_buy %}
+    <label for="zone-qty-{{ section.id }}">Cantidad (máximo {{ section.effective_max }})
+      <input id="zone-qty-{{ section.id }}" type="number" name="zone_{{ section.id }}" value="{{ quantities.get(section.id, 0) }}" min="0" max="{{ section.effective_max }}"{% if section.available == 0 %} disabled{% endif %}>
+    </label>
+    {% endif %}
+  </article>
+  {% else %}
+  <p class="muted">Este evento todavía no tiene secciones.</p>
+  {% endfor %}
+  {% if can_buy %}
+    <button type="submit">Retener entradas</button>
+  </form>
+  {% elif not user %}
+  <p><a role="button" href="{{ url_for('auth.login', next=url_for('events.detail', event_id=event.id)) }}">Ingresá para comprar</a></p>
+  {% endif %}
+</section>
 {% endblock %}

@@ -1,127 +1,233 @@
 {% extends "base.html" %}
 {% block title %}Administración · {% endblock %}
 {% block content %}
-<h1>Panel de administración</h1>
-
-<section aria-label="Gestión de devoluciones">
-  <h2>Devoluciones ({{ total }})</h2>
-  <form method="get" action="{{ url_for('admin.panel') }}">
-    <label for="refund-status-filter">Estado
-      <select id="refund-status-filter" name="status">
-        {% for value, label in status_options %}
-        <option value="{{ value }}"{% if status_filter == value %} selected{% endif %}>{{ label }}</option>
-        {% endfor %}
-      </select>
-    </label>
-    {% if selected_user_id %}
-    <input type="hidden" name="user_id" value="{{ selected_user_id }}">
-    {% endif %}
-    <button type="submit">Filtrar</button>
-  </form>
-
-  {% if refunds %}
-  <table>
-    <caption>Solicitudes de devolución</caption>
-    <thead>
-      <tr>
-        <th scope="col">Devolución / Orden</th>
-        <th scope="col">Usuario</th>
-        <th scope="col">Estado</th>
-        <th scope="col">Motivo</th>
-        <th scope="col">Acciones</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for item in refunds %}
-      <tr>
-        <td>
-          <code>{{ item.refund_id }}</code><br>
-          <small>Orden: <code>{{ item.order_id }}</code></small>
-        </td>
-        <td>
-          {% if item.user_id %}
-          <code>{{ item.user_id }}</code><br>
-          <a href="{{ url_for('admin.panel', user_id=item.user_id) }}#usuarios">Gestionar usuario</a>
-          {% else %}
-          <small>—</small>
-          {% endif %}
-        </td>
-        <td>
-          <strong>{{ item.status }}</strong><br>
-          <small>{{ item.created_at | utc }}</small>
-        </td>
-        <td>{{ item.reason or "Sin motivo indicado" }}</td>
-        <td>
-          {% if item.status == "REQUESTED" %}
-          <form method="post" action="{{ url_for('admin.approve_refund', refund_id=item.refund_id) }}">
-            {{ csrf_input() }}
-            <label for="approve-note-{{ item.refund_id }}">Nota (opcional)
-              <input id="approve-note-{{ item.refund_id }}" type="text" name="note" maxlength="500" placeholder="Nota opcional">
-            </label>
-            <button type="submit">Aprobar</button>
-          </form>
-          <form method="post" action="{{ url_for('admin.reject_refund', refund_id=item.refund_id) }}">
-            {{ csrf_input() }}
-            <label for="reject-reason-{{ item.refund_id }}">Motivo del rechazo
-              <input id="reject-reason-{{ item.refund_id }}" type="text" name="reason" maxlength="500" placeholder="Motivo del rechazo" required>
-            </label>
-            <button type="submit" class="secondary">Rechazar</button>
-          </form>
-          {% elif item.decision_note %}
-          <small>Nota: {{ item.decision_note }}</small>
-          {% else %}
-          <small>Procesada</small>
-          {% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  {% else %}
-  <p>No hay devoluciones para el filtro seleccionado.</p>
-  {% endif %}
-
-  <nav aria-label="Paginación de devoluciones">
-    {% if prev_url %}<a href="{{ prev_url }}">Anterior</a>{% endif %}
-    {% if next_url %}<a href="{{ next_url }}">Siguiente</a>{% endif %}
-  </nav>
+<section class="page-head">
+  <h1>Panel de administración</h1>
+  <p class="muted">Gestioná solicitudes de devolución y cuentas de usuario sin salir del navegador.</p>
 </section>
 
-<section id="usuarios" aria-label="Gestión de usuarios">
-  <h2>Gestión de usuarios</h2>
-  <article>
-    <h3>Cambiar rol</h3>
-    <form method="post" action="{{ url_for('admin.update_user_role') }}">
-      {{ csrf_input() }}
-      <label>UUID de usuario
-        <input type="text" name="user_id" value="{{ selected_user_id }}" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" required>
-      </label>
-      <label>Nuevo rol
-        <select name="role">
-          {% for value, label in managed_roles %}
-          <option value="{{ value }}">{{ label }}</option>
+<section class="panel-card" aria-label="Gestión de devoluciones">
+  <div class="section-header">
+    <h2>Devoluciones <span class="badge badge-neutral">{{ total }}</span></h2>
+    <form class="inline-filter" method="get" action="{{ url_for('admin.panel') }}">
+      <label for="refund-status-filter">Estado
+        <select id="refund-status-filter" name="status">
+          {% for value, label in status_options %}
+          <option value="{{ value }}"{% if status_filter == value %} selected{% endif %}>{{ label }}</option>
           {% endfor %}
         </select>
       </label>
-      <button type="submit">Actualizar rol</button>
+      {% if user_q %}<input type="hidden" name="user_q" value="{{ user_q }}">{% endif %}
+      {% if user_role %}<input type="hidden" name="user_role" value="{{ user_role }}">{% endif %}
+      {% if selected_user_id %}<input type="hidden" name="user_id" value="{{ selected_user_id }}">{% endif %}
+      <button type="submit">Filtrar</button>
     </form>
-  </article>
+  </div>
 
-  <article>
-    <h3>Habilitar o deshabilitar usuario</h3>
-    <form method="post" action="{{ url_for('admin.update_user_status') }}">
-      {{ csrf_input() }}
-      <label>UUID de usuario
-        <input type="text" name="user_id" value="{{ selected_user_id }}" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" required>
+  {% if refunds %}
+  <div class="table-wrap">
+    <table>
+      <caption>Solicitudes de devolución</caption>
+      <thead>
+        <tr>
+          <th scope="col">Evento / Orden</th>
+          <th scope="col">Solicitante</th>
+          <th scope="col">Estado</th>
+          <th scope="col">Motivo</th>
+          <th scope="col">Acciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in refunds %}
+        {% set ev_title = event_titles.get(item.event_id, '') if item.event_id else '' %}
+        {% set u_email = user_emails.get(item.user_id, '') if item.user_id else '' %}
+        <tr>
+          <td>
+            {% if ev_title %}
+            <strong><a href="{{ url_for('events.detail', event_id=item.event_id) }}">{{ ev_title }}</a></strong><br>
+            {% endif %}
+            <small>Orden <code title="{{ item.order_id }}">#{{ item.order_id[:8] }}</code> · {{ kind_labels.get(item.kind, item.kind) }}</small><br>
+            <small class="muted">Ref. <code title="{{ item.refund_id }}">#{{ item.refund_id[:8] }}</code></small>
+          </td>
+          <td>
+            {% if item.user_id %}
+            {% if u_email %}
+            <strong>{{ u_email }}</strong><br>
+            <small class="muted"><code title="{{ item.user_id }}">{{ item.user_id[:8] }}…</code></small><br>
+            <a href="{{ url_for('admin.panel', user_q=u_email, user_id=item.user_id) }}#usuarios">Gestionar usuario</a>
+            {% else %}
+            <code title="{{ item.user_id }}">{{ item.user_id }}</code><br>
+            <a href="{{ url_for('admin.panel', user_id=item.user_id) }}#usuarios">Gestionar usuario</a>
+            {% endif %}
+            {% else %}
+            <small class="muted">—</small>
+            {% endif %}
+          </td>
+          <td>
+            <span class="badge badge-status-{{ item.status | lower }}">{{ item.status }}</span><br>
+            <small class="muted">{{ item.created_at | utc }}</small>
+          </td>
+          <td>{{ item.reason or "Sin motivo indicado" }}</td>
+          <td>
+            {% if item.status == "REQUESTED" %}
+            <form class="action-stack" method="post" action="{{ url_for('admin.approve_refund', refund_id=item.refund_id) }}">
+              {{ csrf_input() }}
+              <label for="approve-note-{{ item.refund_id }}">Nota (opcional)
+                <input id="approve-note-{{ item.refund_id }}" type="text" name="note" maxlength="500" placeholder="Nota opcional">
+              </label>
+              <button type="submit">Aprobar</button>
+            </form>
+            <form class="action-stack" method="post" action="{{ url_for('admin.reject_refund', refund_id=item.refund_id) }}">
+              {{ csrf_input() }}
+              <label for="reject-reason-{{ item.refund_id }}">Motivo del rechazo
+                <input id="reject-reason-{{ item.refund_id }}" type="text" name="reason" maxlength="500" placeholder="Motivo del rechazo" required>
+              </label>
+              <button type="submit" class="secondary">Rechazar</button>
+            </form>
+            {% elif item.decision_note %}
+            <small>Nota: {{ item.decision_note }}</small>
+            {% else %}
+            <small class="muted">Procesada</small>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">No hay devoluciones para el filtro seleccionado.</p>
+  {% endif %}
+
+  <nav class="pager" aria-label="Paginación de devoluciones">
+    {% if prev_url %}<a role="button" class="outline" href="{{ prev_url }}">Anterior</a>{% endif %}
+    {% if next_url %}<a role="button" class="outline" href="{{ next_url }}">Siguiente</a>{% endif %}
+  </nav>
+</section>
+
+<section id="usuarios" class="panel-card" aria-label="Gestión de usuarios">
+  <div class="section-header">
+    <h2>Gestión de usuarios <span class="badge badge-neutral">{{ users_total }}</span></h2>
+    <form class="inline-filter" method="get" action="{{ url_for('admin.panel') }}#usuarios">
+      <input type="hidden" name="status" value="{{ status_filter }}">
+      <label for="admin-user-q">Correo
+        <input id="admin-user-q" type="search" name="user_q" value="{{ user_q }}" placeholder="Buscar por email...">
       </label>
-      <label>Estado de cuenta
-        <select name="is_active">
-          <option value="true">Habilitado</option>
-          <option value="false">Deshabilitado</option>
+      <label for="admin-user-role">Rol
+        <select id="admin-user-role" name="user_role">
+          <option value="">Todos</option>
+          {% for value, label in managed_roles %}
+          <option value="{{ value }}"{% if user_role == value %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
         </select>
       </label>
-      <button type="submit">Actualizar estado</button>
+      <button type="submit">Buscar</button>
+      {% if user_q or user_role %}
+      <a href="{{ url_for('admin.panel', status=status_filter) }}#usuarios">Limpiar</a>
+      {% endif %}
     </form>
-  </article>
+  </div>
+
+  {% if users %}
+  <div class="table-wrap">
+    <table>
+      <caption>Usuarios registrados</caption>
+      <thead>
+        <tr>
+          <th scope="col">Usuario</th>
+          <th scope="col">Estado</th>
+          <th scope="col">Cambiar rol</th>
+          <th scope="col">Acceso</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for u in users %}
+        <tr>
+          <td>
+            <strong>{{ u.email }}</strong><br>
+            <small class="muted"><code title="{{ u.id }}">{{ u.id[:8] }}…</code></small>
+          </td>
+          <td>
+            {% if u.is_active %}
+            <span class="badge badge-success">Habilitado</span>
+            {% else %}
+            <span class="badge badge-danger">Deshabilitado</span>
+            {% endif %}
+          </td>
+          <td>
+            <form class="inline-action" method="post" action="{{ url_for('admin.update_user_role') }}">
+              {{ csrf_input() }}
+              <input type="hidden" name="user_id" value="{{ u.id }}">
+              <label for="row-role-{{ u.id }}" class="sr-only">Rol para {{ u.email }}</label>
+              <select id="row-role-{{ u.id }}" name="role">
+                {% for value, label in managed_roles %}
+                <option value="{{ value }}"{% if u.role == value %} selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+              <button type="submit" class="outline">Guardar</button>
+            </form>
+          </td>
+          <td>
+            <form method="post" action="{{ url_for('admin.update_user_status') }}">
+              {{ csrf_input() }}
+              <input type="hidden" name="user_id" value="{{ u.id }}">
+              <input type="hidden" name="is_active" value="{{ 'false' if u.is_active else 'true' }}">
+              <button type="submit" class="{{ 'secondary outline' if u.is_active else '' }}">
+                {{ 'Deshabilitar' if u.is_active else 'Habilitar' }}
+              </button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <nav class="pager" aria-label="Paginación de usuarios">
+    {% if user_prev_url %}<a role="button" class="outline" href="{{ user_prev_url }}#usuarios">Anterior</a>{% endif %}
+    {% if user_next_url %}<a role="button" class="outline" href="{{ user_next_url }}#usuarios">Siguiente</a>{% endif %}
+  </nav>
+  {% else %}
+  <p class="muted">No se encontraron usuarios para los filtros aplicados.</p>
+  {% endif %}
+
+  <details{% if selected_user_id %} open{% endif %}>
+    <summary>Gestionar usuario por UUID manualmente</summary>
+    <div class="grid-two">
+      <article>
+        <h3>Cambiar rol</h3>
+        <form method="post" action="{{ url_for('admin.update_user_role') }}">
+          {{ csrf_input() }}
+          <label for="manual-role-user-id">UUID de usuario
+            <input id="manual-role-user-id" type="text" name="user_id" value="{{ selected_user_id }}" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" required>
+          </label>
+          <label for="manual-role-select">Nuevo rol
+            <select id="manual-role-select" name="role">
+              {% for value, label in managed_roles %}
+              <option value="{{ value }}">{{ label }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <button type="submit">Actualizar rol</button>
+        </form>
+      </article>
+
+      <article>
+        <h3>Habilitar o deshabilitar usuario</h3>
+        <form method="post" action="{{ url_for('admin.update_user_status') }}">
+          {{ csrf_input() }}
+          <label for="manual-status-user-id">UUID de usuario
+            <input id="manual-status-user-id" type="text" name="user_id" value="{{ selected_user_id }}" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" required>
+          </label>
+          <label for="manual-status-select">Estado de cuenta
+            <select id="manual-status-select" name="is_active">
+              <option value="true">Habilitado</option>
+              <option value="false">Deshabilitado</option>
+            </select>
+          </label>
+          <button type="submit">Actualizar estado</button>
+        </form>
+      </article>
+    </div>
+  </details>
 </section>
 {% endblock %}

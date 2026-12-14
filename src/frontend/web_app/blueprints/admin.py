@@ -1,5 +1,6 @@
 """Panel de administración `/admin`: devoluciones y gestión de usuarios (spec web-admin-panel & ADR 015)."""
 
+import contextlib
 import uuid
 
 from flask import Blueprint, flash, redirect, render_template, request, url_for
@@ -22,6 +23,11 @@ REFUND_STATUS_OPTIONS = (
     ("FAILED", "Fallidas"),
     (ALL_STATUS, "Todas"),
 )
+REFUND_KIND_LABELS = {
+    "CUSTOMER_REQUEST": "Solicitud de cliente",
+    "EVENT_CANCELLED": "Evento cancelado",
+    "LATE_PAYMENT": "Pago tardío",
+}
 _VALID_STATUS_KEYS = frozenset(code for code, _ in REFUND_STATUS_OPTIONS)
 MANAGED_ROLES = (
     ("client", "Cliente"),
@@ -53,6 +59,11 @@ def _parse_status_filter(raw: str | None) -> str:
     return candidate if candidate in _VALID_STATUS_KEYS else DEFAULT_REFUND_STATUS
 
 
+def _parse_role_filter(raw: str | None) -> str | None:
+    candidate = (raw or "").strip()
+    return candidate if candidate in _VALID_ROLES else None
+
+
 def _parse_bool(raw: str | None) -> bool | None:
     value = (raw or "").strip().lower()
     if value == "true":
@@ -68,27 +79,93 @@ def _flash_api_error(exc: ApiError) -> None:
     flash(friendly_message(exc), "error")
 
 
-def _panel_url(status_filter: str, page: int, selected_user_id: str) -> str:
+def _panel_url(
+    *,
+    status_filter: str,
+    page: int,
+    selected_user_id: str,
+    user_q: str,
+    user_role: str,
+    user_page: int,
+) -> str:
     params: dict[str, object] = {"status": status_filter, "page": page}
     if selected_user_id:
         params["user_id"] = selected_user_id
+    if user_q:
+        params["user_q"] = user_q
+    if user_role:
+        params["user_role"] = user_role
+    if user_page > 1:
+        params["user_page"] = user_page
     return url_for(ADMIN_PANEL_ENDPOINT, **params)
+
+
+def _resolve_event_titles(gateway, refunds: list[dict]) -> dict[str, str]:
+    titles: dict[str, str] = {}
+    unique_ids = {str(item["event_id"]) for item in refunds if item.get("event_id")}
+    for event_id in unique_ids:
+        with contextlib.suppress(ApiError):
+            event = gateway.get_event(event_id)
+            if isinstance(event, dict) and event.get("title"):
+                titles[event_id] = str(event["title"])
+    return titles
+
+
+def _resolve_user_emails(gateway, users: list[dict], refunds: list[dict]) -> dict[str, str]:
+    emails = {str(u["id"]): str(u["email"]) for u in users if u.get("id") and u.get("email")}
+    missing = sorted({str(item["user_id"]) for item in refunds if item.get("user_id")} - set(emails))
+    if not missing:
+        return emails
+    with contextlib.suppress(ApiError):
+        directory = gateway.list_admin_users(ids=missing[:50], page=1, page_size=50)
+        for u in (directory or {}).get("items") or []:
+            if u.get("id") and u.get("email"):
+                emails[str(u["id"])] = str(u["email"])
+    return emails
 
 
 @bp.get("")
 @role_required("admin")
 def panel():
+    gateway = get_gateway()
     status_filter = _parse_status_filter(request.args.get("status"))
     page = _parse_page(request.args.get("page"))
     api_status = None if status_filter == ALL_STATUS else status_filter
-    raw_user_id = request.args.get("user_id", "").strip()
-    selected_user_id = _parse_uuid(raw_user_id) or ""
+    selected_user_id = _parse_uuid(request.args.get("user_id", "")) or ""
+    user_q = request.args.get("user_q", "").strip()
+    user_role = _parse_role_filter(request.args.get("user_role")) or ""
+    user_page = _parse_page(request.args.get("user_page"))
 
-    refund_page = get_gateway().list_refunds(status=api_status, page=page, page_size=PAGE_SIZE)
+    refund_page = gateway.list_refunds(status=api_status, page=page, page_size=PAGE_SIZE)
     items = refund_page.get("items") or []
     total = int(refund_page.get("total") or 0)
-    prev_url = _panel_url(status_filter, page - 1, selected_user_id) if page > 1 else None
-    next_url = _panel_url(status_filter, page + 1, selected_user_id) if page * PAGE_SIZE < total else None
+
+    users_page = {"items": [], "total": 0}
+    with contextlib.suppress(ApiError):
+        users_page = gateway.list_admin_users(
+            q=user_q or None,
+            role=user_role or None,
+            page=user_page,
+            page_size=PAGE_SIZE,
+        )
+    users = users_page.get("items") or []
+    users_total = int(users_page.get("total") or 0)
+
+    event_titles = _resolve_event_titles(gateway, items)
+    user_emails = _resolve_user_emails(gateway, users, items)
+
+    common = {
+        "status_filter": status_filter,
+        "selected_user_id": selected_user_id,
+        "user_q": user_q,
+        "user_role": user_role,
+    }
+    prev_url = _panel_url(**common, page=page - 1, user_page=user_page) if page > 1 else None
+    next_url = _panel_url(**common, page=page + 1, user_page=user_page) if page * PAGE_SIZE < total else None
+    user_prev_url = _panel_url(**common, page=page, user_page=user_page - 1) if user_page > 1 else None
+    user_next_url = (
+        _panel_url(**common, page=page, user_page=user_page + 1) if user_page * PAGE_SIZE < users_total else None
+    )
 
     return render_template(
         "admin.html",
@@ -97,6 +174,15 @@ def panel():
         page=page,
         status_filter=status_filter,
         status_options=REFUND_STATUS_OPTIONS,
+        kind_labels=REFUND_KIND_LABELS,
+        event_titles=event_titles,
+        user_emails=user_emails,
+        users=users,
+        users_total=users_total,
+        user_q=user_q,
+        user_role=user_role,
+        user_prev_url=user_prev_url,
+        user_next_url=user_next_url,
         managed_roles=MANAGED_ROLES,
         selected_user_id=selected_user_id,
         prev_url=prev_url,

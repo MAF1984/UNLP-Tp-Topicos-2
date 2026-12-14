@@ -213,3 +213,45 @@ def test_operaciones_administrativas_envian_rutas_payload_y_authorization():
     assert calls[4].method == "PATCH"
     assert calls[4].url.path == "/admin/users/usr-2/status"
     assert json.loads(calls[4].content) == {"is_active": False}
+
+
+def test_operaciones_web_v2_busqueda_disponibilidad_ordenes_usuarios_y_cola():
+    client, calls = make_client(ok({"items": [], "status": "WAITING"}), token="jwt-cli", request_id="rid-v2")
+    client.list_admin_users(q="demo", role="client", page=2, page_size=10)
+    client.search_events(
+        q="jazz", category="Música", city="La Plata", date_from="2026-12-01T00:00:00Z", date_to=None, sort="date", page=2
+    )
+    client.get_availability("ev-1", include_seats=True)
+    client.list_orders(page=2, page_size=15)
+    client.join_waiting_room("ev-1")
+    client.get_waiting_room_position("ev-1")
+    client.leave_waiting_room("ev-1")
+    client.create_hold({"event_id": "ev-1"}, "idem-1", admission_token="adm-jwt-123")
+
+    assert calls[0].method == "GET" and calls[0].url.path == "/admin/users"
+    assert dict(calls[0].url.params) == {"q": "demo", "role": "client", "page": "2", "page_size": "10"}
+
+    assert calls[1].method == "GET" and calls[1].url.path == "/events/search"
+    assert dict(calls[1].url.params) == {
+        "q": "jazz",
+        "category": "Música",
+        "city": "La Plata",
+        "from": "2026-12-01T00:00:00Z",
+        "sort": "date",
+        "page": "2",
+        "page_size": "20",
+    }
+
+    assert calls[2].method == "GET" and calls[2].url.path == "/events/ev-1/availability"
+    assert dict(calls[2].url.params) == {"include": "seats"}
+
+    assert calls[3].method == "GET" and calls[3].url.path == "/orders"
+    assert dict(calls[3].url.params) == {"page": "2", "page_size": "15"}
+
+    assert calls[4].method == "POST" and calls[4].url.path == "/waiting-room/events/ev-1/join"
+    assert calls[5].method == "GET" and calls[5].url.path == "/waiting-room/events/ev-1/position"
+    assert calls[6].method == "DELETE" and calls[6].url.path == "/waiting-room/events/ev-1/position"
+
+    assert calls[7].method == "POST" and calls[7].url.path == "/holds"
+    assert calls[7].headers["Idempotency-Key"] == "idem-1"
+    assert calls[7].headers["X-Admission-Token"] == "adm-jwt-123"

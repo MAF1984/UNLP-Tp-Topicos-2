@@ -3,10 +3,11 @@
 Se apoya en lo que expone el Gateway hoy: el hold activo y las órdenes viven en la sesión (design, decisiones 7 y 8).
 """
 
+import contextlib
 import uuid
 from typing import Any
 
-from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
+from flask import Blueprint, abort, flash, redirect, render_template, request, session, url_for
 
 from web_app import purchase_state as state
 from web_app.access import role_required
@@ -17,6 +18,7 @@ from web_app.errors import ApiError, friendly_message
 bp = Blueprint("purchase", __name__)
 _NO_ACTIVE_HOLD_MSG = "No tenés una reserva activa."
 _EVENTS_LIST_ENDPOINT = "events.list_events"
+_ADMISSION_TOKENS_KEY = "admission_tokens"
 
 MAX_ZONE_QUANTITY = 100
 TRANSPORT_CODES = frozenset({"UPSTREAM_UNAVAILABLE", "UPSTREAM_TIMEOUT"})
@@ -129,7 +131,27 @@ def _build_hold_payload(event_id: str, seat_ids: list[str], zones: dict[str, int
     return payload
 
 
+def _get_admission_token(event_id: str) -> str | None:
+    tokens = session.get(_ADMISSION_TOKENS_KEY)
+    if not isinstance(tokens, dict):
+        return None
+    entry = tokens.get(event_id)
+    return str(entry["token"]) if isinstance(entry, dict) and entry.get("token") else None
+
+
+def _clear_admission_token(event_id: str) -> None:
+    tokens = dict(session.get(_ADMISSION_TOKENS_KEY) or {})
+    if event_id in tokens:
+        tokens.pop(event_id, None)
+        session[_ADMISSION_TOKENS_KEY] = tokens
+
+
 def _handle_create_hold_error(exc: ApiError, event_id: str, layout: EventLayout, selection_page):
+    if exc.code == "ADMISSION_REQUIRED":
+        _clear_admission_token(layout.event.get("id", event_id))
+        _clear_admission_token(event_id)
+        flash(friendly_message(exc), "warning")
+        return redirect(url_for("waiting_room.enter", event_id=layout.event.get("id", event_id)))
     if exc.code in ("SEAT_NOT_FOUND", "ZONE_NOT_FOUND"):
         flash(friendly_message(exc), "warning")  # evento todavía no proyectado en Ticketing
         return redirect(_event_url(event_id))
@@ -178,8 +200,10 @@ def create_hold(event_id: str):
             idempotency_key=state.new_idempotency_key() if new_key else key,
         )
 
+    canonical_event_id = layout.event.get("id", event_id)
+    admission_token = _get_admission_token(canonical_event_id) or _get_admission_token(event_id)
     try:
-        hold = get_gateway().create_hold(payload, key)
+        hold = get_gateway().create_hold(payload, key, admission_token=admission_token)
     except ApiError as exc:
         return _handle_create_hold_error(exc, event_id, layout, selection_page)
 
@@ -376,12 +400,80 @@ def _load_refunds_by_order() -> dict[str, dict[str, Any]]:
     return by_order
 
 
+def _resolve_ticket_event_titles(records: list[dict[str, Any]]) -> dict[str, str]:
+    titles: dict[str, str] = {}
+    missing = {str(rec["event_id"]) for rec in records if rec.get("event_id") and not rec.get("event_title")}
+    for event_id in missing:
+        with contextlib.suppress(ApiError):
+            ev = get_gateway().get_event(event_id)
+            if isinstance(ev, dict) and ev.get("title"):
+                titles[event_id] = str(ev["title"])
+    return titles
+
+
+def _load_order_records() -> list[dict[str, Any]]:
+    """Consulta `GET /orders` (persistente) y enriquece con etiquetas locales de la sesión si existen."""
+    local_orders = state.orders()[: state.MAX_ORDERS]
+    local_by_id = {rec["order_id"]: rec for rec in local_orders}
+    try:
+        remote_page = get_gateway().list_orders(page=1, page_size=state.MAX_ORDERS)
+    except ApiError as exc:
+        if exc.status == 401:
+            raise
+        return local_orders
+    if not isinstance(remote_page, dict) or "items" not in remote_page:
+        return local_orders
+
+    records: list[dict[str, Any]] = []
+    for item in remote_page.get("items") or []:
+        oid = item.get("order_id")
+        if not oid:
+            continue
+        local = local_by_id.get(oid)
+        records.append(
+            {
+                "order_id": oid,
+                "event_id": (local or {}).get("event_id") or item.get("event_id", ""),
+                "event_title": (local or {}).get("event_title", ""),
+                "labels": (local or {}).get("labels", {"seat": {}, "zone": {}}),
+            }
+        )
+    titles = _resolve_ticket_event_titles(records)
+    for rec in records:
+        if not rec["event_title"]:
+            rec["event_title"] = titles.get(rec["event_id"], f"Evento #{str(rec['event_id'])[:8]}")
+    return records
+
+
+def _build_ticket_entry(record: dict[str, Any], order: dict[str, Any], refunds_by_order: dict[str, dict[str, Any]]):
+    order_status = order.get("status")
+    if order_status not in ("PAID", "REFUNDED"):
+        return None
+    tickets = [_ticket_label(t, record["labels"]) for t in order.get("tickets", [])]
+    refund = refunds_by_order.get(order.get("order_id", record["order_id"]))
+    refund_status = refund.get("status") if refund else None
+    can_request = order_status == "PAID" and (
+        refund_status is None or refund_status in RE_REQUESTABLE_REFUND_STATUSES
+    )
+    return {
+        "record": record,
+        "error": False,
+        "order": order,
+        "tickets": tickets,
+        "refund": refund,
+        "refund_label": REFUND_STATUS_LABELS.get(refund_status, refund_status) if refund_status else None,
+        "can_request_refund": can_request,
+        "refund_idempotency_key": state.new_idempotency_key() if can_request else None,
+    }
+
+
 @bp.get("/tickets")
 @client_only
 def my_tickets():
     refunds_by_order = _load_refunds_by_order()
+    records = _load_order_records()
     entries = []
-    for record in state.orders()[: state.MAX_ORDERS]:
+    for record in records:
         try:
             order = get_gateway().get_order(record["order_id"])
         except ApiError as exc:
@@ -389,27 +481,10 @@ def my_tickets():
                 raise
             entries.append({"record": record, "error": True, "tickets": []})
             continue
-        order_status = order.get("status")
-        if order_status in ("PAID", "REFUNDED"):
-            tickets = [_ticket_label(t, record["labels"]) for t in order.get("tickets", [])]
-            refund = refunds_by_order.get(order.get("order_id", record["order_id"]))
-            refund_status = refund.get("status") if refund else None
-            can_request = order_status == "PAID" and (
-                refund_status is None or refund_status in RE_REQUESTABLE_REFUND_STATUSES
-            )
-            entries.append(
-                {
-                    "record": record,
-                    "error": False,
-                    "order": order,
-                    "tickets": tickets,
-                    "refund": refund,
-                    "refund_label": REFUND_STATUS_LABELS.get(refund_status, refund_status) if refund_status else None,
-                    "can_request_refund": can_request,
-                    "refund_idempotency_key": state.new_idempotency_key() if can_request else None,
-                }
-            )
-    return render_template("tickets.html", entries=entries, has_orders=bool(state.orders()))
+        entry = _build_ticket_entry(record, order, refunds_by_order)
+        if entry is not None:
+            entries.append(entry)
+    return render_template("tickets.html", entries=entries, has_orders=bool(records))
 
 
 @bp.post("/orders/<order_id>/refund")
