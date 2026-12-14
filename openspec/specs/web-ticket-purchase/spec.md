@@ -144,20 +144,28 @@ La web SHALL mostrar un mensaje distinto para cada estado final: `PAID` con los 
 - **WHEN** la web la muestra
 - **THEN** informa que el lugar ya no estaba disponible y que se solicitó el reembolso
 
-### Requirement: Mis tickets desde la sesión
-La web SHALL listar los tickets de las órdenes `PAID` registradas en la sesión del usuario, mostrando para cada ticket el evento y la etiqueta del asiento (fila y número) o de la zona, obtenida de la información guardada al crear el hold, y MUST NOT consultar al backend un listado de órdenes inexistente.
+### Requirement: Propagación del token de admisión al retener
+Cuando un cliente crea un hold (`POST /events/<event_id>/hold`), la web SHALL adjuntar la cabecera `X-Admission-Token` si la sesión de servidor posee un token de admisión vigente para ese `event_id`. Si el Gateway responde HTTP 403 `ADMISSION_REQUIRED`, la web SHALL descartar cualquier token previo de ese evento y redirigir a `/events/<event_id>/waiting-room`.
 
-#### Scenario: Ticket de asiento numerado
-- **GIVEN** una orden `PAID` con un ticket cuyo `seat_id` corresponde al asiento "B3" de "Platea Baja"
-- **WHEN** el cliente abre "Mis tickets"
-- **THEN** la web muestra el título del evento y "Platea Baja, fila B, asiento 3"
+#### Scenario: Hold en evento con cola envía X-Admission-Token guardado en sesión
+- **GIVEN** un `client` autenticado cuya sesión de servidor guarda un `admission_token` vigente para `event_id`
+- **WHEN** envía la selección de entradas en `POST /events/<event_id>/hold`
+- **THEN** la web llama a `POST /holds` incluyendo la cabecera `X-Admission-Token` con ese token
 
-#### Scenario: Ticket de zona
-- **GIVEN** una orden `PAID` con un ticket de la zona "Campo"
-- **WHEN** el cliente abre "Mis tickets"
-- **THEN** la web muestra el título del evento y "Campo (sin asiento fijo)"
+#### Scenario: Hold rechazado por ADMISSION_REQUIRED redirige a la sala de espera
+- **GIVEN** un `client` sin token de admisión o con token vencido para un evento con `requires_queue = true`
+- **WHEN** `POST /holds` responde HTTP 403 `ADMISSION_REQUIRED`
+- **THEN** la web limpia el token de ese evento en sesión y redirige a `/events/<event_id>/waiting-room`
 
-#### Scenario: Sesión nueva sin órdenes
-- **GIVEN** un cliente que inicia una sesión nueva sin órdenes registradas
-- **WHEN** abre "Mis tickets"
-- **THEN** la web explica que la demo solo lista las compras hechas en la sesión actual
+### Requirement: Mis tickets persistentes desde el historial de órdenes
+La vista "Mis tickets" (`/tickets`) SHALL consultar el historial paginado de órdenes del cliente mediante `GET /orders`, complementando los títulos de eventos (`GET /events/{id}` deduplicado, con degradación silenciosa) y etiquetas locales de asientos/zonas cuando existan en sesión, de modo que las compras pagadas y su estado de devolución sobrevivan al cierre e inicio de sesión, sin renderizar códigos QR.
+
+#### Scenario: Mis tickets sobreviven a una nueva sesión tras cerrar sesión
+- **GIVEN** un `client` que inicia una sesión nueva (sin historial local de órdenes en sesión) y tiene órdenes `PAID` en `GET /orders`
+- **WHEN** abre `/tickets`
+- **THEN** la web lista sus órdenes pagadas con el título del evento, detalle de tickets, total y estado/solicitud de devolución
+
+#### Scenario: Cliente sin órdenes en su cuenta
+- **GIVEN** un `client` para el cual `GET /orders` devuelve `items` vacío
+- **WHEN** abre `/tickets`
+- **THEN** la web muestra un estado vacío claro con enlace al catálogo de eventos

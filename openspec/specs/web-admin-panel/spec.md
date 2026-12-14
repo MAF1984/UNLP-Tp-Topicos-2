@@ -19,7 +19,7 @@ La web SHALL exponer las rutas bajo `/admin` únicamente a usuarios autenticados
 - **THEN** la web responde HTTP 403 sin invocar al API Gateway
 
 ### Requirement: Gestión administrativa de devoluciones
-El panel `/admin` SHALL listar devoluciones paginadas vía `GET /refunds` (filtro opcional por `status`, por defecto `REQUESTED`), permitir aprobar (`POST /refunds/{refund_id}/approve`) y rechazar con motivo obligatorio (`POST /refunds/{refund_id}/reject`) con protección CSRF, traducir `409 REFUND_INVALID_STATE` a un aviso en español y enlazar cada fila para precargar el `user_id` en el formulario de usuarios.
+El panel `/admin` SHALL listar devoluciones paginadas vía `GET /refunds` (filtro opcional por `status`, por defecto `REQUESTED`), enriquecer cada fila con el título del evento (`GET /events/{event_id}`, con degradación silenciosa) y el correo del usuario (`GET /admin/users`), permitir aprobar y rechazar con motivo obligatorio protegidos con CSRF, traducir `409 REFUND_INVALID_STATE` y enlazar cada fila para filtrar/precargar al usuario en la sección de usuarios.
 
 #### Scenario: Administrador aprueba una devolución pendiente
 - **GIVEN** un `admin` viendo una devolución en estado `REQUESTED` en `/admin`
@@ -27,7 +27,7 @@ El panel `/admin` SHALL listar devoluciones paginadas vía `GET /refunds` (filtr
 - **THEN** la web invoca `POST /refunds/{refund_id}/approve`, muestra confirmación y redirige al panel
 
 #### Scenario: Administrador rechaza una devolución con motivo
-- **GIVEN** un `admin` viendo una devolución en estado `REQUESTED` en `/admin`
+- **GIVEN** un `admin` viendo una devolución `REQUESTED`
 - **WHEN** envía el rechazo con un motivo no vacío y `csrf_token` válido
 - **THEN** la web invoca `POST /refunds/{refund_id}/reject`, muestra confirmación y redirige al panel
 
@@ -43,11 +43,21 @@ El panel `/admin` SHALL listar devoluciones paginadas vía `GET /refunds` (filtr
 
 #### Scenario: Atajo desde una devolución precarga el usuario en gestión de usuarios
 - **GIVEN** un `admin` consultando `/admin` con al menos una devolución listada
-- **WHEN** sigue el enlace "Gestionar usuario" de una fila (con parámetro `user_id`)
-- **THEN** el panel `/admin` precarga ese UUID en los formularios de cambio de rol y estado de usuario
+- **WHEN** sigue el enlace "Gestionar usuario" de una fila (con parámetro `user_id` o email)
+- **THEN** el panel `/admin` enfoca y precarga ese usuario en la sección de gestión de usuarios
+
+#### Scenario: Fila de devolución muestra título del evento y correo del solicitante
+- **GIVEN** una devolución en `GET /refunds` con `event_id` y `user_id`
+- **WHEN** el `admin` abre `/admin`
+- **THEN** la fila muestra el título del evento y el correo electrónico del solicitante; si la consulta de evento falla, degrada mostrando el identificador sin romper la vista
 
 ### Requirement: Gestión administrativa de roles y estados de usuarios
-El panel `/admin` SHALL permitir al administrador actualizar el rol (`PATCH /admin/users/{user_id}/role` con `{"role": ...}`) y el estado activo (`PATCH /admin/users/{user_id}/status` con `{"is_active": true|false}`) de un usuario indicando su UUID válido, validando el formato UUID localmente y traduciendo los errores del backend (`404 USER_NOT_FOUND`, `409 LAST_ADMIN_PROTECTED`, `422 VALIDATION_ERROR`) a mensajes claros en español.
+El panel `/admin` SHALL listar usuarios paginados consultando `GET /admin/users` con buscador por correo (`user_q`) y filtro por rol (`user_role`), permitiendo actualizar rol (`PATCH /admin/users/{user_id}/role`) y estado activo (`PATCH /admin/users/{user_id}/status` con `{"is_active": true|false}`) directamente desde cada fila sin copiar UUIDs, manteniendo validación de UUID y traduciendo `404`, `409 LAST_ADMIN_PROTECTED` y `422` al español.
+
+#### Scenario: Listado y búsqueda de usuarios por correo
+- **GIVEN** un `admin` autenticado en `/admin`
+- **WHEN** busca usuarios con `?user_q=cliente`
+- **THEN** la web consulta `GET /admin/users?q=cliente` y muestra la tabla con email, rol, estado (Habilitado/Deshabilitado) y formularios CSRF de cambio de rol y estado por fila
 
 #### Scenario: Cambio de rol exitoso
 - **GIVEN** un `admin` autenticado en `/admin`
