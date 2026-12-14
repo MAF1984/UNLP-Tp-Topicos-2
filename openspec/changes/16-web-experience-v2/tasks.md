@@ -37,3 +37,4 @@
 
 - [x] 7.1 Ejecutar Ruff (incluyendo `C901`, `S`, `B`, `SIM` en `src/frontend/web_app`), `lint-imports` (16/16 contratos), validación de los 6 contratos OpenAPI, suite completa del backend (con PostgreSQL/Redis/RabbitMQ) y suite completa del frontend con cobertura (`>= 85 %`).
 - [x] 7.2 Verificar visual y funcionalmente el stack completo en Docker (Home v2 + búsqueda FTS, detalle con disponibilidad real, sala de espera virtual, `Mis tickets` persistente tras relogin y panel `/admin` con emails y títulos de eventos) y actualizar `src/frontend/README.md`, `README.md` y `docs/bitacora.md`.
+- [x] 7.3 Corregir todos los hallazgos del Quality Gate de SonarCloud en PR #43 (reemplazar `<a role="button">` por clase `.btn`, usar `<output>` / `aria-live="polite"` en lugar de `role="status"`, respetar `prefers-reduced-motion`, garantizar contraste WCAG AA opaco en badges/pills y reducir complejidad cognitiva/literales duplicados en `purchase.py` y `waiting_room.py`).

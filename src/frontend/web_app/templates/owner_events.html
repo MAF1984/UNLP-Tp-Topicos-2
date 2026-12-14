@@ -6,7 +6,7 @@
     <h1>Mis eventos</h1>
     <p class="muted">Administrá tus borradores, secciones y publicaciones en el catálogo.</p>
   </div>
-  <a role="button" href="{{ url_for('owner.new_event_form') }}">Nuevo evento</a>
+  <a class="btn" href="{{ url_for('owner.new_event_form') }}">Nuevo evento</a>
 </section>
 
 <section class="panel-card">
@@ -36,7 +36,7 @@
       <small>({{ statuses.get(event.status, event.status) }})</small></h2>
     <p class="card-meta">{{ event.starts_at | utc }} · {{ event.venue.city }} · {{ event.category }}</p>
     <div class="card-footer">
-      <a role="button" class="outline" href="{{ url_for('owner.event_page', event_id=event.id) }}">Gestionar</a>
+      <a class="btn outline" href="{{ url_for('owner.event_page', event_id=event.id) }}">Gestionar</a>
     </div>
   </article>
   {% endfor %}
@@ -48,7 +48,7 @@
 {% endif %}
 
 <nav class="pager" aria-label="Paginación de mis eventos">
-  {% if prev_url %}<a role="button" class="outline" href="{{ prev_url }}">Anterior</a>{% endif %}
-  {% if next_url %}<a role="button" class="outline" href="{{ next_url }}">Siguiente</a>{% endif %}
+  {% if prev_url %}<a class="btn outline" href="{{ prev_url }}">Anterior</a>{% endif %}
+  {% if next_url %}<a class="btn outline" href="{{ next_url }}">Siguiente</a>{% endif %}
 </nav>
 {% endblock %}

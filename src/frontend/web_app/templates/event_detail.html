@@ -28,7 +28,7 @@
   <p><strong>Tenés acceso habilitado desde la sala de espera.</strong> Elegí tus entradas y retenelas antes de que venza tu turno.</p>
   {% else %}
   <p><strong>Este evento utiliza sala de espera virtual.</strong> Ingresá a la cola para obtener tu turno de compra.</p>
-  <a role="button" href="{{ url_for('waiting_room.enter', event_id=event.id) }}">Entrar a la sala de espera</a>
+  <a class="btn" href="{{ url_for('waiting_room.enter', event_id=event.id) }}">Entrar a la sala de espera</a>
   {% endif %}
 </section>
 {% endif %}
@@ -96,7 +96,7 @@
     <button type="submit">Retener entradas</button>
   </form>
   {% elif not user %}
-  <p><a role="button" href="{{ url_for('auth.login', next=url_for('events.detail', event_id=event.id)) }}">Ingresá para comprar</a></p>
+  <p><a class="btn" href="{{ url_for('auth.login', next=url_for('events.detail', event_id=event.id)) }}">Ingresá para comprar</a></p>
   {% endif %}
 </section>
 {% endblock %}

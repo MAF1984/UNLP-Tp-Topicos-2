@@ -13,6 +13,8 @@ bp = Blueprint("waiting_room", __name__)
 
 _ADMISSION_TOKENS_KEY = "admission_tokens"
 _EVENT_DETAIL_ENDPOINT = "events.detail"
+_WAITING_ROOM_STATUS_ENDPOINT = "waiting_room.status"
+_STATUS_TEMPLATE = "_waiting_room_status.html"
 _DEFAULT_POLL_MS = 3000
 
 
@@ -56,7 +58,7 @@ def _status_context(event_id: str, data: dict) -> dict:
         "ahead": data.get("ahead"),
         "poll_after_ms": poll_ms,
         "expires_at": data.get("expires_at"),
-        "status_url": url_for("waiting_room.status", event_id=event_id),
+        "status_url": url_for(_WAITING_ROOM_STATUS_ENDPOINT, event_id=event_id),
         "event_url": url_for(_EVENT_DETAIL_ENDPOINT, event_id=event_id),
         "error": None,
     }
@@ -78,6 +80,17 @@ def enter(event_id: str):
     return render_template("waiting_room.html", **context)
 
 
+def _render_status_error(event_id: str, exc: ApiError):
+    return render_template(
+        _STATUS_TEMPLATE,
+        event_id=event_id,
+        status="ERROR",
+        error=friendly_message(exc),
+        status_url=url_for(_WAITING_ROOM_STATUS_ENDPOINT, event_id=event_id),
+        event_url=url_for(_EVENT_DETAIL_ENDPOINT, event_id=event_id),
+    )
+
+
 @bp.get("/events/<event_id>/waiting-room/status")
 @role_required("client")
 def status(event_id: str):
@@ -92,24 +105,10 @@ def status(event_id: str):
             try:
                 data = gateway.join_waiting_room(valid_id)
             except ApiError as join_exc:
-                return render_template(
-                    "_waiting_room_status.html",
-                    event_id=valid_id,
-                    status="ERROR",
-                    error=friendly_message(join_exc),
-                    status_url=url_for("waiting_room.status", event_id=valid_id),
-                    event_url=url_for(_EVENT_DETAIL_ENDPOINT, event_id=valid_id),
-                )
+                return _render_status_error(valid_id, join_exc)
         else:
-            return render_template(
-                "_waiting_room_status.html",
-                event_id=valid_id,
-                status="ERROR",
-                error=friendly_message(exc),
-                status_url=url_for("waiting_room.status", event_id=valid_id),
-                event_url=url_for(_EVENT_DETAIL_ENDPOINT, event_id=valid_id),
-            )
-    return render_template("_waiting_room_status.html", **_status_context(valid_id, data))
+            return _render_status_error(valid_id, exc)
+    return render_template(_STATUS_TEMPLATE, **_status_context(valid_id, data))
 
 
 @bp.post("/events/<event_id>/waiting-room/leave")

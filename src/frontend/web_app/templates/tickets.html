@@ -45,12 +45,12 @@
 {% if not has_orders %}
 <div class="empty-state">
   <p>Todavía no tenés compras registradas en tu cuenta.</p>
-  <p><a role="button" href="/">Explorar cartelera de eventos</a></p>
+  <p><a class="btn" href="/">Explorar cartelera de eventos</a></p>
 </div>
 {% elif not entries %}
 <div class="empty-state">
   <p>Todavía no tenés tickets pagados.</p>
-  <p><a role="button" href="/">Explorar cartelera de eventos</a></p>
+  <p><a class="btn" href="/">Explorar cartelera de eventos</a></p>
 </div>
 {% endif %}
 {% endblock %}

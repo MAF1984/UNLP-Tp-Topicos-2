@@ -8,13 +8,13 @@
   <p role="alert" class="alert-error">{{ error }}</p>
   <button type="button" class="outline" hx-get="{{ status_url }}" hx-target="#waiting-room-status" hx-swap="outerHTML">Reintentar</button>
   {% elif status == "ADMITTED" %}
-  <div class="admitted-box" role="status">
+  <div class="admitted-box" aria-live="polite" aria-atomic="true">
     <h2>¡Es tu turno!</h2>
     <p>Ya tenés acceso habilitado para seleccionar tus entradas{% if expires_at %} (válido hasta {{ expires_at | utc }}){% endif %}.</p>
-    <p><a role="button" href="{{ event_url }}">Elegir entradas ahora</a></p>
+    <p><a class="btn" href="{{ event_url }}">Elegir entradas ahora</a></p>
   </div>
   {% else %}
-  <div class="queue-metrics" role="status">
+  <div class="queue-metrics" aria-live="polite" aria-atomic="true">
     <div class="metric-tile">
       <span class="metric-label">Tu posición</span>
       <strong class="metric-value">#{{ position }}</strong>

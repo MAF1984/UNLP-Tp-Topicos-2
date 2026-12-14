@@ -16,11 +16,11 @@
     <h2>Compra confirmada</h2>
     <p>Total: <strong>{{ order.total_minor | money(order.currency) }}</strong></p>
     <ul>{% for ticket in tickets %}<li>{{ ticket }}</li>{% endfor %}</ul>
-    <p><a role="button" href="{{ url_for('purchase.my_tickets') }}">Ver mis tickets</a></p>
+    <p><a class="btn" href="{{ url_for('purchase.my_tickets') }}">Ver mis tickets</a></p>
   </div>
 {% elif message %}
   <p role="alert" class="alert-error">{{ message }}</p>
-  {% if event_url %}<p><a role="button" class="outline" href="{{ event_url }}">Volver al evento</a></p>{% endif %}
+  {% if event_url %}<p><a class="btn outline" href="{{ event_url }}">Volver al evento</a></p>{% endif %}
 {% else %}
   <p>Estado de la orden: <span class="badge badge-neutral">{{ order.status }}</span></p>
 {% endif %}

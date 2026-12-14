@@ -61,7 +61,7 @@
     <button type="submit">Publicar evento</button>
   </form>
   {% elif event.status == "PUBLISHED" %}
-  <p role="status" class="flash-msg success">El evento está publicado en el catálogo. Catalog lo envía a Ticketing y la venta de entradas se habilita en unos segundos, sin pasos manuales.</p>
+  <output class="flash-msg success">El evento está publicado en el catálogo. Catalog lo envía a Ticketing y la venta de entradas se habilita en unos segundos, sin pasos manuales.</output>
   {% else %}
   <p class="muted">El evento está cancelado.</p>
   {% endif %}

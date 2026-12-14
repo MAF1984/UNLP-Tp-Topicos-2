@@ -100,8 +100,8 @@
   {% endif %}
 
   <nav class="pager" aria-label="Paginación de devoluciones">
-    {% if prev_url %}<a role="button" class="outline" href="{{ prev_url }}">Anterior</a>{% endif %}
-    {% if next_url %}<a role="button" class="outline" href="{{ next_url }}">Siguiente</a>{% endif %}
+    {% if prev_url %}<a class="btn outline" href="{{ prev_url }}">Anterior</a>{% endif %}
+    {% if next_url %}<a class="btn outline" href="{{ next_url }}">Siguiente</a>{% endif %}
   </nav>
 </section>
 
@@ -183,8 +183,8 @@
     </table>
   </div>
   <nav class="pager" aria-label="Paginación de usuarios">
-    {% if user_prev_url %}<a role="button" class="outline" href="{{ user_prev_url }}#usuarios">Anterior</a>{% endif %}
-    {% if user_next_url %}<a role="button" class="outline" href="{{ user_next_url }}#usuarios">Siguiente</a>{% endif %}
+    {% if user_prev_url %}<a class="btn outline" href="{{ user_prev_url }}#usuarios">Anterior</a>{% endif %}
+    {% if user_next_url %}<a class="btn outline" href="{{ user_next_url }}#usuarios">Siguiente</a>{% endif %}
   </nav>
   {% else %}
   <p class="muted">No se encontraron usuarios para los filtros aplicados.</p>

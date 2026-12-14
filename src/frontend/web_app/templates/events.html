@@ -52,7 +52,7 @@
     <div class="search-actions">
       <button type="submit">Buscar eventos</button>
       {% if has_filters %}
-      <a role="button" class="outline secondary" href="{{ url_for('events.list_events') }}">Limpiar filtros</a>
+      <a class="btn outline secondary" href="{{ url_for('events.list_events') }}">Limpiar filtros</a>
       {% endif %}
     </div>
   </form>
@@ -78,7 +78,7 @@
         <h3><a href="{{ url_for('events.detail', event_id=event.id) }}">{{ event.title }}</a></h3>
         <p class="card-meta">{{ event.starts_at | utc }} · {{ event.venue.name }}</p>
         <div class="card-footer">
-          <a role="button" class="outline" href="{{ url_for('events.detail', event_id=event.id) }}">Ver entradas</a>
+          <a class="btn outline" href="{{ url_for('events.detail', event_id=event.id) }}">Ver entradas</a>
         </div>
       </article>
       {% endfor %}
@@ -87,14 +87,14 @@
     <div class="empty-state">
       <p>No hay eventos que coincidan con la búsqueda.</p>
       {% if has_filters %}
-      <p><a role="button" class="outline" href="{{ url_for('events.list_events') }}">Ver todos los eventos</a></p>
+      <p><a class="btn outline" href="{{ url_for('events.list_events') }}">Ver todos los eventos</a></p>
       {% endif %}
     </div>
     {% endif %}
 
     <nav class="pager" aria-label="Paginación del catálogo">
-      {% if prev_url %}<a role="button" class="outline" href="{{ prev_url }}">Anterior</a>{% endif %}
-      {% if next_url %}<a role="button" class="outline" href="{{ next_url }}">Siguiente</a>{% endif %}
+      {% if prev_url %}<a class="btn outline" href="{{ prev_url }}">Anterior</a>{% endif %}
+      {% if next_url %}<a class="btn outline" href="{{ next_url }}">Siguiente</a>{% endif %}
     </nav>
   </section>
 

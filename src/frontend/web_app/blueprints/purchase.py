@@ -411,6 +411,27 @@ def _resolve_ticket_event_titles(records: list[dict[str, Any]]) -> dict[str, str
     return titles
 
 
+def _merge_remote_order_records(
+    items: list[dict[str, Any]],
+    local_by_id: dict[str, dict[str, Any]],
+) -> list[dict[str, Any]]:
+    records: list[dict[str, Any]] = []
+    for item in items:
+        oid = item.get("order_id")
+        if not oid:
+            continue
+        local = local_by_id.get(oid) or {}
+        records.append(
+            {
+                "order_id": oid,
+                "event_id": local.get("event_id") or item.get("event_id", ""),
+                "event_title": local.get("event_title", ""),
+                "labels": local.get("labels", {"seat": {}, "zone": {}}),
+            }
+        )
+    return records
+
+
 def _load_order_records() -> list[dict[str, Any]]:
     """Consulta `GET /orders` (persistente) y enriquece con etiquetas locales de la sesión si existen."""
     local_orders = state.orders()[: state.MAX_ORDERS]
@@ -424,20 +445,7 @@ def _load_order_records() -> list[dict[str, Any]]:
     if not isinstance(remote_page, dict) or "items" not in remote_page:
         return local_orders
 
-    records: list[dict[str, Any]] = []
-    for item in remote_page.get("items") or []:
-        oid = item.get("order_id")
-        if not oid:
-            continue
-        local = local_by_id.get(oid)
-        records.append(
-            {
-                "order_id": oid,
-                "event_id": (local or {}).get("event_id") or item.get("event_id", ""),
-                "event_title": (local or {}).get("event_title", ""),
-                "labels": (local or {}).get("labels", {"seat": {}, "zone": {}}),
-            }
-        )
+    records = _merge_remote_order_records(remote_page.get("items") or [], local_by_id)
     titles = _resolve_ticket_event_titles(records)
     for rec in records:
         if not rec["event_title"]:
