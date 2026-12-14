@@ -99,7 +99,7 @@ La heterogeneidad de sistemas operativos del equipo (**Windows + macOS**) motiv�
 
 **macOS y Linux**
 ```bash
-bash scripts/setup.sh
+scripts/setup.sh
 ```
 
 **Windows**
@@ -327,7 +327,7 @@ Todos los servicios (`web`, `gateway`, `identity`, `catalog`, `ticketing`, `paym
 | **Decisiones de Arquitectura (ADRs)** | [`docs/adr/`](./docs/adr/) | 15 ADRs cubriendo microservicios, prevención de doble venta, cola virtual, caché, observabilidad (005 y 013), búsqueda, recomendación RAG (007 rev. 2), devoluciones (008 rev. 2), pagos/saga, auth, inventario, RNFs, contrato de eventos de Catalog (014) y hardening web/admin (015). |
 | **APIs y Contratos OpenAPI** | [`docs/api/README.md`](./docs/api/README.md) · [`bruno/`](./bruno/) | Los 6 contratos OpenAPI centralizados (`identity`, `catalog`, `ticketing`, `payments`, `recommendation`, `waiting-room`) validados en CI + colecciones ejecutables de Bruno y scripts E2E. |
 | **Mockups y Demo Web funcional** | [`docs/mockups/E1-byteticket-mockups.md`](./docs/mockups/E1-byteticket-mockups.md) · [`src/frontend/`](./src/frontend/) | Wireframes, mapa de pantallas/rutas y app BFF **ByteTicket** (Flask 3 + Jinja2 + HTMX + Pico.css) operando contra el Gateway real. |
-| **Calidad y Deuda Técnica** | [`E1-Sonar-tech-debt.md`](./docs/tech-debt/E1-Sonar-tech-debt.md) · [`E2-Sonar-tech-debt.md`](./docs/tech-debt/E2-Sonar-tech-debt.md) | Relevamientos históricos de SonarCloud (Etapa I: PR #1–#8; Etapa II: PR #13–#22) con tableros, gráficos SVG, comparativa E1→E2 y ejes de remediación. |
+| **Calidad y Deuda Técnica** | [`E1-Sonar-tech-debt.md`](./docs/tech-debt/E1-Sonar-tech-debt.md) · [`E2-Sonar-tech-debt.md`](./docs/tech-debt/E2-Sonar-tech-debt.md) · [`E3-Sonar-tech-debt.md`](./docs/tech-debt/E3-Sonar-tech-debt.md) | Relevamientos históricos de SonarCloud (Etapa I: PR #1–#8; Etapa II: PR #13–#22; Etapa III: PR #24–#44) con tableros, gráficos SVG, evolución E1→E2→E3 y ejes de remediación. |
 
 ### Trazabilidad con los desafíos del enunciado
 
@@ -459,8 +459,9 @@ Documenta el setup de OpenSpec, la configuración de protección de ramas y CI, 
 ### 🛡️ Relevamiento de Calidad y Deuda Técnica (SonarCloud)
 - **Informe Etapa I (PR #1 → #8):** [`docs/tech-debt/E1-Sonar-tech-debt.md`](./docs/tech-debt/E1-Sonar-tech-debt.md)
 - **Informe Etapa II (PR #13 → #22):** [`docs/tech-debt/E2-Sonar-tech-debt.md`](./docs/tech-debt/E2-Sonar-tech-debt.md)
+- **Informe Etapa III (PR #24 → #44):** [`docs/tech-debt/E3-Sonar-tech-debt.md`](./docs/tech-debt/E3-Sonar-tech-debt.md)
 
-En la Etapa II los issues totales bajaron un **60%** (`80` → `32`), las vulnerabilidades un **76.7%** (`43` → `10`), el esfuerzo estimado un **75.2%** (`35h 49m` → `8h 52m`), la duplicación llegó a **`0.0%`** y el **83.3%** de los PRs (5/6) pasaron el Quality Gate en verde con una cobertura promedio del **`91.9%`**. Ambos informes incluyen tableros de grados Sonar, escala de severidad verde → rojo, gráficos SVG y ejes priorizados de remediación.
+De **Etapa I → Etapa III** los issues totales se redujeron un **81.3%** (`80` → `32` → **`15`**), los bugs llegaron a **`0`** (`1` → `4` → **`0`**), los *blockers* a **`0`** (`10` → `4` → **`0`**), las vulnerabilidades bajaron un **86.0%** (`43` → `10` → **`6`**), el Quality Gate en verde subió al **`92.3%`** (`12/13` PRs) y la cobertura promedio alcanzó **`96.0%`** (incluyendo `src/frontend/web_app` desde PR #40, cerrando PR #40 y PR #43 con **`0` issues**). Los tres informes incluyen tableros, gráficos SVG y ejes priorizados de remediación.
 
 ---
 
@@ -484,7 +485,7 @@ UNLP-Tp-Topicos-2/
 │   ├── assets/                    # Diagramas SVG de arquitectura y observabilidad
 │   ├── mockups/                   # Wireframes y recorrido de la demo
 │   ├── stress-test/               # Informe de pruebas de estrés (ADR 012) y gráficos SVG
-│   ├── tech-debt/                 # Informes de SonarCloud (E1 y E2) y gráficos SVG
+│   ├── tech-debt/                 # Informes de SonarCloud (E1, E2 y E3) y gráficos SVG
 │   └── bitacora.md                # Bitácora del proyecto (Etapas I, II y III)
 ├── openspec/
 │   ├── config.yaml                # Contexto y reglas SDD
@@ -508,7 +509,7 @@ UNLP-Tp-Topicos-2/
 | Categoría | Documentos |
 | :--- | :--- |
 | **Gobernanza y Bitácora** | [`CONTRIBUTE.md`](./CONTRIBUTE.md) · [`docs/bitacora.md`](./docs/bitacora.md) · [`openspec/config.yaml`](./openspec/config.yaml) |
-| **Calidad, Estrés y Deuda Técnica** | [`docs/stress-test/README.md`](./docs/stress-test/README.md) · [`E1-Sonar-tech-debt.md`](./docs/tech-debt/E1-Sonar-tech-debt.md) · [`E2-Sonar-tech-debt.md`](./docs/tech-debt/E2-Sonar-tech-debt.md) · [`sonar-project.properties`](./sonar-project.properties) |
+| **Calidad, Estrés y Deuda Técnica** | [`docs/stress-test/README.md`](./docs/stress-test/README.md) · [`E1-Sonar-tech-debt.md`](./docs/tech-debt/E1-Sonar-tech-debt.md) · [`E2-Sonar-tech-debt.md`](./docs/tech-debt/E2-Sonar-tech-debt.md) · [`E3-Sonar-tech-debt.md`](./docs/tech-debt/E3-Sonar-tech-debt.md) · [`sonar-project.properties`](./sonar-project.properties) |
 | **Contratos API y Pruebas** | [`docs/api/README.md`](./docs/api/README.md) · [`identity.openapi.yaml`](./docs/api/identity.openapi.yaml) · [`catalog.openapi.yaml`](./docs/api/catalog.openapi.yaml) · [`ticketing.openapi.yaml`](./docs/api/ticketing.openapi.yaml) · [`payments.openapi.yaml`](./docs/api/payments.openapi.yaml) · [`recommendation.openapi.yaml`](./docs/api/recommendation.openapi.yaml) · [`waiting-room.openapi.yaml`](./docs/api/waiting-room.openapi.yaml) · [`bruno/`](./bruno/) |
 | **Mockups y Guías de Servicios** | [`docs/mockups/E1-byteticket-mockups.md`](./docs/mockups/E1-byteticket-mockups.md) · [`src/frontend/README.md`](./src/frontend/README.md) · [`gateway`](./docs/api/gateway.md) · [`identity`](./docs/api/identity.md) · [`catalog`](./docs/api/catalog.md) · [`ticketing`](./docs/api/ticketing.md) · [`payments`](./docs/api/payments.md) · [`recommendation`](./docs/api/recommendation.md) · [`waiting-room`](./docs/api/waiting-room.md) |
 | **ADRs — Etapa I (Core)** | [`001 Microservicios`](./docs/adr/001-Arquitectura%20base%20de%20microservicios.md) · [`002 Doble venta`](./docs/adr/002-Prevención%20de%20doble%20venta%20%28idempotencia%20y%20concurrencia%29.md) · [`005 Observabilidad`](./docs/adr/005-Observabilidad,%20bitácora%20de%20solicitudes%20HTTP%20y%20auditoría.md) · [`009 Pagos/Saga/Outbox`](./docs/adr/009-Pagos,%20Saga%20y%20Outbox.md) · [`010 Auth y RBAC`](./docs/adr/010-Autenticación%20y%20autorización.md) · [`011 Inventario`](./docs/adr/011-Modelo%20de%20inventario%20numerado%20y%20no%20numerado.md) · [`014 Eventos de Catalog`](./docs/adr/014-Contrato%20de%20eventos%20de%20Catalog%20y%20su%20consumo.md) |
