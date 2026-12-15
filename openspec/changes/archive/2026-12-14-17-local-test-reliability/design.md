@@ -15,7 +15,8 @@
 
 ## Decisions
 
-1. **Aislar por configuración.** En el entorno de `test-runner`, las URL de base apuntan a `ticketera_test` y `CACHE_REDIS_URL`/`WR_REDIS_URL` a la base lógica 15. Un fixture de sesión crea `ticketera_test` si falta y aplica las migraciones de Identity, Catalog y Recommendation.
+1. **Aislar por configuración.** `test-runner` declara `TEST_DATABASE_NAME=ticketera_test`, con la que `tests/conftest.py` arma las URL de base, y `CACHE_REDIS_URL`/`WR_REDIS_URL` usan la base lógica 15. Un fixture de sesión crea `ticketera_test` si falta y aplica las migraciones de Identity, Catalog y Recommendation.
+   - Alternativa: reescribir cada URL en Compose. Descartada: repite las claves de desarrollo en líneas nuevas y SonarCloud las marca.
    - Alternativa: detener los servicios antes de probar. Descartada: no evita el borrado de datos.
    - Alternativa: otro proyecto Compose. Descartada: los `container_name` fijos chocan.
 2. **Opciones de filtro desde la web.** La Home pide `GET /events` sin filtros con `page_size=100` y recorre las páginas hasta un máximo de 10; si falla, degrada a lo actual.
