@@ -505,20 +505,22 @@ services:
       context: .
       dockerfile: docker/test-runner.Dockerfile
     environment:
-      # Las pruebas usan su propia base y su propia base lógica de Redis: no tocan los datos de la aplicación
+      # Las pruebas usan su propia base y su propia base lógica de Redis: no tocan los datos de la aplicación.
+      # tests/conftest.py cambia la base de las URL de abajo por TEST_DATABASE_NAME.
+      TEST_DATABASE_NAME: ticketera_test
       REQUIRE_INTEGRATION: "1"
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
       POSTGRES_USER: ${POSTGRES_USER:-admin}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-secret_password}
       POSTGRES_DB: ${POSTGRES_DB:-ticketera_db}
-      DATABASE_MIGRATION_URL: postgresql+asyncpg://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-secret_password}@postgres:5432/ticketera_test
-      DATABASE_URL: postgresql+asyncpg://identity_svc:${IDENTITY_DB_PASSWORD:-identity_svc_pass}@postgres:5432/ticketera_test
-      CATALOG_DATABASE_MIGRATION_URL: postgresql+asyncpg://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-secret_password}@postgres:5432/ticketera_test
-      CATALOG_DATABASE_URL: postgresql+asyncpg://catalog_svc:${CATALOG_DB_PASSWORD:-catalog_svc_pass}@postgres:5432/ticketera_test
+      DATABASE_MIGRATION_URL: postgresql+asyncpg://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-secret_password}@postgres:5432/${POSTGRES_DB:-ticketera_db}
+      DATABASE_URL: postgresql+asyncpg://identity_svc:${IDENTITY_DB_PASSWORD:-identity_svc_pass}@postgres:5432/${POSTGRES_DB:-ticketera_db}
+      CATALOG_DATABASE_MIGRATION_URL: postgresql+asyncpg://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-secret_password}@postgres:5432/${POSTGRES_DB:-ticketera_db}
+      CATALOG_DATABASE_URL: postgresql+asyncpg://catalog_svc:${CATALOG_DB_PASSWORD:-catalog_svc_pass}@postgres:5432/${POSTGRES_DB:-ticketera_db}
       CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:-catalog_svc_pass}
-      RECO_DATABASE_MIGRATION_URL: postgresql+asyncpg://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-secret_password}@postgres:5432/ticketera_test
-      RECO_DATABASE_URL: postgresql+asyncpg://reco_svc:${RECO_DB_PASSWORD:-reco_svc_pass}@postgres:5432/ticketera_test
+      RECO_DATABASE_MIGRATION_URL: postgresql+asyncpg://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-secret_password}@postgres:5432/${POSTGRES_DB:-ticketera_db}
+      RECO_DATABASE_URL: postgresql+asyncpg://reco_svc:${RECO_DB_PASSWORD:-reco_svc_pass}@postgres:5432/${POSTGRES_DB:-ticketera_db}
       TEST_ADMIN_URL: postgresql+asyncpg://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-secret_password}@postgres:5432/postgres
       REDIS_HOST: redis
       REDIS_PORT: 6379

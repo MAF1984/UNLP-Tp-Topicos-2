@@ -68,6 +68,19 @@ def _load_facet_events_safe() -> list[dict]:
     return events
 
 
+def _filter_options(
+    shown: list[dict], is_whole_catalog: bool, category: str | None, city: str | None
+) -> tuple[list[str], list[str]]:
+    """Opciones de los desplegables de categoría y ciudad, a partir de todos los eventos publicados."""
+    events = shown if is_whole_catalog else [*shown, *_load_facet_events_safe()]
+    categories = [str(ev.get("category") or "") for ev in events]
+    cities = [str((ev.get("venue") or {}).get("city") or "") for ev in events]
+    return (
+        _facet_options(DEFAULT_CATEGORIES, categories, category),
+        _facet_options(DEFAULT_CITIES, cities, city),
+    )
+
+
 def _page_param() -> int:
     try:
         page = int(request.args.get("page", "1"))
@@ -178,17 +191,7 @@ def list_events():
     items = data.get("items", [])
     # Si lo mostrado ya es todo el catálogo no hace falta volver a pedirlo
     is_whole_catalog = not filters and page == 1 and total <= len(items)
-    facet_events = items if is_whole_catalog else [*items, *_load_facet_events_safe()]
-    category_options = _facet_options(
-        DEFAULT_CATEGORIES,
-        [str(ev.get("category") or "") for ev in facet_events],
-        category,
-    )
-    city_options = _facet_options(
-        DEFAULT_CITIES,
-        [str((ev.get("venue") or {}).get("city") or "") for ev in facet_events],
-        city,
-    )
+    category_options, city_options = _filter_options(items, is_whole_catalog, category, city)
     return render_template(
         "events.html",
         events=items,
