@@ -33,6 +33,11 @@ def _page(total, page=1, size=20, **extra):
     return {"items": [_event(i + 1, **extra) for i in range(shown)], "total": total, "page": page, "page_size": size}
 
 
+def _listados(fake_gateway):
+    """Llamadas del listado mostrado; las de las opciones de filtro piden páginas de 100."""
+    return [c for c in fake_gateway.calls_to("list_events") if c["page_size"] == 20]
+
+
 def _html(resp):
     return resp.get_data(as_text=True)
 
@@ -52,7 +57,7 @@ def test_listado_con_paginacion(client, fake_gateway):
     assert "01/12/2026 20:00 UTC" in html
     assert 'href="/?page=2"' in html
     assert "Anterior" not in html
-    assert fake_gateway.calls_to("list_events") == [{"page": 1, "page_size": 20, "category": None, "city": None}]
+    assert _listados(fake_gateway) == [{"page": 1, "page_size": 20, "category": None, "city": None}]
 
 
 def test_segunda_pagina_tiene_anterior_y_no_tiene_siguiente(client, fake_gateway):
@@ -75,7 +80,7 @@ def test_filtro_por_ciudad_llega_al_gateway_y_se_conserva_en_los_enlaces(client,
     """WHEN el visitante filtra por ciudad THEN la llamada lleva el parámetro city y los enlaces lo conservan."""
     fake_gateway.responses["list_events"] = _page(45)
     html = _html(client.get("/?city=La+Plata&category=M%C3%BAsica"))
-    assert fake_gateway.calls_to("list_events") == [{"page": 1, "page_size": 20, "category": "Música", "city": "La Plata"}]
+    assert _listados(fake_gateway) == [{"page": 1, "page_size": 20, "category": "Música", "city": "La Plata"}]
     assert 'value="La Plata"' in html
     siguiente = re.search(r'href="(/\?[^"]*page=2[^"]*)"', html).group(1).replace("&amp;", "&")
     assert "city=La+Plata" in siguiente and "category=M%C3%BAsica" in siguiente
@@ -341,7 +346,7 @@ def test_busqueda_multicriterio_usa_get_events_search_y_conserva_filtros(client,
             "page_size": 20,
         }
     ]
-    assert fake_gateway.calls_to("list_events") == []
+    assert _listados(fake_gateway) == []
 
 
 def test_detalle_muestra_asientos_ocupados_deshabilitados_y_cupo_real_de_zonas(client, detalle, sign_in):
@@ -394,3 +399,44 @@ def test_hoja_de_estilos_propia_se_sirve_y_esta_enlazada_en_la_home(client, fake
     assert css.status_code == 200
     assert "text/css" in css.headers["Content-Type"]
     assert "public" in css.headers["Cache-Control"]
+
+
+# --- Opciones de los filtros (change 17) ---
+
+
+def _catalogo(**filtros_ignorados):
+    """120 eventos; `Salta`/`Circo` solo existen en la segunda página de 100."""
+    eventos = [_event(i) for i in range(1, 121)]
+    eventos[-1] = _event(120, category="Circo", venue={"name": "Sala", "address": "Calle 2", "city": "Salta"})
+
+    def listar(page=1, page_size=20, category=None, city=None):
+        inicio = (page - 1) * page_size
+        return {"items": eventos[inicio : inicio + page_size], "total": 120, "page": page, "page_size": page_size}
+
+    return listar
+
+
+@pytest.mark.parametrize("url", ["/", "/?city=La+Plata", "/?page=2"])
+def test_los_desplegables_incluyen_valores_de_todos_los_eventos(client, fake_gateway, url):
+    fake_gateway.responses["list_events"] = _catalogo()
+    resp = client.get(url)
+    assert resp.status_code == 200
+    assert 'value="Salta"' in _html(resp) and 'value="Circo"' in _html(resp)
+
+
+def test_las_opciones_recorren_como_maximo_diez_paginas(client, fake_gateway):
+    fake_gateway.responses["list_events"] = _page(5000, size=100)
+    assert client.get("/").status_code == 200
+    assert len([c for c in fake_gateway.calls_to("list_events") if c["page_size"] == 100]) == 10
+
+
+def test_si_falla_la_consulta_de_opciones_la_home_responde_igual(client, fake_gateway):
+    def listar(page=1, page_size=20, category=None, city=None):
+        if page_size == 100:
+            raise ApiError(503, "UNAVAILABLE", "catálogo caído", "req-1")
+        return _page(25)
+
+    fake_gateway.responses["list_events"] = listar
+    resp = client.get("/")
+    assert resp.status_code == 200
+    assert 'value="CABA"' in _html(resp) and 'value="La Plata"' in _html(resp)

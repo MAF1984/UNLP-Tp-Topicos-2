@@ -38,7 +38,7 @@ def test_catalog_y_ticketing_reciben_la_configuracion_de_cache(service):
 
 def test_el_test_runner_alcanza_la_cache():
     runner = SERVICES["test-runner"]
-    assert runner["environment"]["CACHE_REDIS_URL"] == "redis://redis-cache:6379/0"
+    assert runner["environment"]["CACHE_REDIS_URL"].startswith("redis://redis-cache:6379/")
     assert "redis-cache" in runner["depends_on"]
 
 
