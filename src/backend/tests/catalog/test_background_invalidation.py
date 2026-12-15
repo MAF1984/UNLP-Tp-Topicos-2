@@ -20,6 +20,7 @@ from catalog_app.infrastructure.messaging.rabbitmq_topology import CACHE_INVALID
 
 from tests.catalog.test_cache_invalidation_consumer import amqp_url
 from tests.shared.catalog_event_samples import envelope_for
+from tests.shared.rabbit import wait_for_consumer
 
 
 @pytest.mark.integration
@@ -41,16 +42,8 @@ async def test_el_consumidor_arranca_con_background_tasks_e_invalida_la_cache(mo
     tasks.start()
     connection = await aio_pika.connect_robust(amqp_url())
     try:
-        channel = await connection.channel()
-        ex = None
-        for _ in range(100):  # el supervisor declara la topología al conectar
-            try:
-                ex = await channel.get_exchange(exchange, ensure=True)
-                await channel.declare_queue(spec.queue, passive=True)
-                break
-            except Exception:  # noqa: BLE001
-                channel = await connection.channel()
-                await asyncio.sleep(0.05)
+        await wait_for_consumer(connection, spec.queue)
+        ex = await (await connection.channel()).get_exchange(exchange, ensure=True)
         envelope = envelope_for("catalog.event.cancelled.v1")
         await ex.publish(aio_pika.Message(body=json.dumps(envelope).encode(), message_id=envelope["message_id"]),
                          routing_key=envelope["type"])

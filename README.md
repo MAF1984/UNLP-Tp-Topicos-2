@@ -138,7 +138,7 @@ El script espera a que todos los servicios estén `healthy`, aplica automáticam
 
 ### 2. Correr toda la suite de tests y validaciones en Docker
 
-Un único comando ejecuta localmente —sin instalar Python en el host— `ruff`, `lint-imports` (16 contratos hexagonales), la validación de los **6 contratos OpenAPI**, toda la suite del backend (Gateway, Identity, Catalog, Ticketing, Payments, Recommendation, Waiting Room y E2E Python) y la suite del frontend:
+Un único comando ejecuta localmente —sin instalar Python en el host— `ruff`, `lint-imports` (16 contratos hexagonales), la validación de los **6 contratos OpenAPI**, toda la suite del backend (Gateway, Identity, Catalog, Ticketing, Payments, Recommendation, Waiting Room y E2E Python) y la suite del frontend. Las pruebas usan una base propia (`ticketera_test`) y bases lógicas de Redis propias, así que no modifican los datos de la aplicación:
 
 **macOS y Linux**
 ```bash

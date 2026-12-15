@@ -12,6 +12,7 @@ from httpx import ASGITransport, AsyncClient
 from shared.jwt_factory import TestJWTFactory
 from waiting_room.fakes import FakeClock, FakeTokenSigner, InMemoryEventDirectory, InMemoryQueueStore
 
+from tests.shared.rabbit import wait_for_consumer
 from waiting_room_app.application.admission_controller import AdmissionController
 from waiting_room_app.application.event_handlers import CatalogEventsHandler, OrderEventsHandler
 from waiting_room_app.domain.errors import AuthUnavailable, Unauthenticated
@@ -219,16 +220,10 @@ async def test_los_workers_se_conectan_consumen_y_se_detienen():
     channel = await connection.channel()
     try:
         workers.start()
-        exchange = None
-        for _ in range(100):  # espera a que los workers declaren la topología
-            try:
-                exchange = await channel.declare_exchange(
-                    f"{prefix}.events", aio_pika.ExchangeType.TOPIC, durable=True, passive=True
-                )
-                break
-            except Exception:  # noqa: BLE001 - todavía no existe: el canal se cierra y se abre otro
-                channel = await connection.channel()
-                await asyncio.sleep(0.05)
+        await wait_for_consumer(connection, catalog_spec.queue)
+        exchange = await channel.declare_exchange(
+            f"{prefix}.events", aio_pika.ExchangeType.TOPIC, durable=True, passive=True
+        )
         event_id = str(uuid.uuid4())
         message = {"message_id": "m-1", "type": "catalog.event.published.v1", "occurred_at": "2027-01-01T10:00:00+00:00",
                    "payload": {"event_id": event_id, "status": "PUBLISHED", "requires_queue": True}}

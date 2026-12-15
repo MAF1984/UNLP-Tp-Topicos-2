@@ -26,7 +26,7 @@ done
 
 docker compose run --rm --no-deps \
   -e BOOTSTRAP_ADMIN_EMAIL="${BOOTSTRAP_ADMIN_EMAIL:-admin@ticketera.local}" \
-  -e BOOTSTRAP_ADMIN_PASSWORD="${BOOTSTRAP_ADMIN_PASSWORD:-Admin123456!}" \
+  -e BOOTSTRAP_ADMIN_PASSWORD="${BOOTSTRAP_ADMIN_PASSWORD:-AdminSecret123!}" \
   -v "$PWD/src/backend/e2e:/e2e" \
   ticketing python /e2e/refund_flow.py
 
