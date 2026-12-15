@@ -256,8 +256,8 @@ En la Etapa III se adoptó la separación explícita de PR de código + PR de ar
   - **Experiencia ByteTicket Web v2:** hoja de estilos propia `web_app/static/styles.css` (estética oscura WCAG AA, navbar fija, *hero* con búsqueda multicriterio FTS, grilla responsiva y mapa de butacas con disponibilidad real vía `GET /events/{id}/availability?include=seats`), `Mis tickets` persistente (`GET /orders`, sin QR) y flujo completo de sala de espera virtual (`/events/<id>/waiting-room` con polling HTMX, `X-Admission-Token` y toggle `requires_queue` para organizadores).
   - **Remediación SonarCloud pre-merge (`36f30bd`):** corrección integral de los 55 hallazgos iniciales (reemplazo de `<a role="button">` por `.btn`, `<output>` / `aria-live`, `prefers-reduced-motion`, contraste opaco WCAG AA y reducción de complejidad/literales), logrando **Quality Gate OK**, **`91.1%`** de cobertura y **0 issues** en PR #43.
 
-### Hito 17 — `17-local-test-reliability` (Pruebas locales confiables y filtros completos — issue #50)
-- **Cambio:** [`openspec/changes/17-local-test-reliability/`](../openspec/changes/17-local-test-reliability/)
+### Hito 17 — `17-local-test-reliability` (Pruebas locales confiables y filtros completos — PR #51 y #52)
+- **Archivo histórico:** [`openspec/changes/archive/2026-12-14-17-local-test-reliability/`](../openspec/changes/archive/2026-12-14-17-local-test-reliability/)
 - **Logros:** el `test-runner` usa `ticketera_test` y bases lógicas de Redis propias (antes la suite borraba los eventos locales y dos pruebas de caché fallaban con el stack levantado); `e2e_refund.sh` y Bruno usan la clave de admin de Compose; los filtros de ciudad y categoría de la Home incluyen todos los eventos publicados.
 
 ### Cierre de Calidad y Documentación Consolidada (Etapa III)

@@ -22,4 +22,4 @@
 ## 4. Cierre
 
 - [x] 4.1 `bash scripts/test.sh` y los tres E2E en verde; actualizar README/CONTRIBUTE y bitácora
-- [ ] 4.2 PR a `Development` con `Closes #50`
+- [x] 4.2 PR a `Development` con `Closes #50`
