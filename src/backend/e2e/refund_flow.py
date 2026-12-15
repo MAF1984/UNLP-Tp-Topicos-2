@@ -22,7 +22,7 @@ from datetime import UTC, datetime, timedelta
 
 GATEWAY = os.getenv("GATEWAY_URL", "http://gateway:8000")
 ADMIN_EMAIL = os.getenv("BOOTSTRAP_ADMIN_EMAIL", "admin@ticketera.local")
-ADMIN_PASSWORD = os.getenv("BOOTSTRAP_ADMIN_PASSWORD", "Admin123456!")
+ADMIN_PASSWORD = os.getenv("BOOTSTRAP_ADMIN_PASSWORD", "AdminSecret123!")
 PASSWORD = "E2e-Refund-Password-123!"
 
 

@@ -21,6 +21,8 @@ _LIST_EVENTS_ENDPOINT = "events.list_events"
 
 PAGE_SIZE = 20
 MAX_PAGE = 10_000
+FACET_PAGE_SIZE = 100  # máximo que admite `GET /events`
+FACET_MAX_PAGES = 10
 STATUS_LABELS = {"DRAFT": "Borrador", "CANCELLED": "Cancelado"}
 SORT_OPTIONS = (("", "Automático"), ("relevance", "Relevancia"), ("date", "Próxima fecha"))
 _VALID_SORTS = frozenset({"relevance", "date"})
@@ -50,6 +52,20 @@ def _facet_options(defaults: tuple[str, ...], extracted: list[str], selected: st
     if selected:
         values.add(selected)
     return sorted(values, key=str.casefold)
+
+
+def _load_facet_events_safe() -> list[dict]:
+    """Eventos publicados, sin filtros, para armar los desplegables; ante un fallo devuelve lo que haya juntado."""
+    events: list[dict] = []
+    try:
+        for page in range(1, FACET_MAX_PAGES + 1):
+            data = get_gateway().list_events(page=page, page_size=FACET_PAGE_SIZE)
+            events.extend(data.get("items") or [])
+            if page * FACET_PAGE_SIZE >= int(data.get("total", 0)):
+                break
+    except Exception:
+        return events
+    return events
 
 
 def _page_param() -> int:
@@ -160,14 +176,17 @@ def list_events():
     recommendations, reco_degraded = _load_recommendations_safe(query)
     personalization_enabled = _load_personalization_pref_safe(user)
     items = data.get("items", [])
+    # Si lo mostrado ya es todo el catálogo no hace falta volver a pedirlo
+    is_whole_catalog = not filters and page == 1 and total <= len(items)
+    facet_events = items if is_whole_catalog else [*items, *_load_facet_events_safe()]
     category_options = _facet_options(
         DEFAULT_CATEGORIES,
-        [str(ev.get("category") or "") for ev in items],
+        [str(ev.get("category") or "") for ev in facet_events],
         category,
     )
     city_options = _facet_options(
         DEFAULT_CITIES,
-        [str((ev.get("venue") or {}).get("city") or "") for ev in items],
+        [str((ev.get("venue") or {}).get("city") or "") for ev in facet_events],
         city,
     )
     return render_template(
