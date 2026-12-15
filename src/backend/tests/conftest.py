@@ -6,6 +6,10 @@ import sys
 from pathlib import Path
 
 import pytest
+from shared.isolation import build_database_urls
+
+# Antes de importar cualquier módulo de prueba: varios leen las URL al importarse
+build_database_urls(os.environ)
 
 ROOT = Path(__file__).resolve().parents[3]
 # (servicio, variable con la URL de migración) de los que no preparan su base en su propio conftest
